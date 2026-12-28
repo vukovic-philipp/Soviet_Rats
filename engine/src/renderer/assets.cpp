@@ -3,6 +3,7 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 #include "model.hpp"
 #include "renderer_impl.hpp"
@@ -121,6 +122,32 @@ namespace spaghetti::renderer {
         m->mesh_key = model_path;
         m->tex_key = tex_key;
         m->refs = 1;
+        return &a->impl->models.emplace(name, std::move(m)).first->second->model;
+    }
+
+    RegisteredModel* assets_create_model(Assets* a, Renderer* r, const char* name, const MeshVertex* verts, uint32_t count) {
+        if (!a->impl) a->impl = new Assets::Impl();
+        if (count < 3 || count % 3 != 0 || a->impl->models.contains(name)) return nullptr;
+        std::vector<pipelines::Vertex> v(count);
+        std::vector<uint32_t> idx(count);
+        for (uint32_t i = 0; i < count; i++) {
+            v[i] = {verts[i].pos, verts[i].normal, verts[i].color, glm::vec2(0.0f), verts[i].normal};
+            idx[i] = i;
+        }
+        auto e = std::make_unique<MeshEntry>();
+        if (!mesh::mesh_create(&e->mesh, &r->impl->gpu, v.data(), count, idx.data(), count)) return nullptr;
+        e->refs = 1;
+        TextureEntry* te = texture_acquire(a, r, WHITE_KEY, nullptr, 0);
+        if (!te) { mesh::mesh_destroy(&e->mesh, &r->impl->gpu); return nullptr; }
+        const std::string key = std::string("<code>") + name;
+        auto m = std::make_unique<ModelEntry>();
+        m->model.mesh = &e->mesh;
+        m->model.tex = &te->tex;
+        m->model.material = e->material;
+        m->mesh_key = key;
+        m->tex_key = WHITE_KEY;
+        m->refs = 1;
+        a->impl->meshes.emplace(key, std::move(e));
         return &a->impl->models.emplace(name, std::move(m)).first->second->model;
     }
 

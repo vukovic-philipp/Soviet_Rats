@@ -12,7 +12,7 @@ namespace rats {
     namespace net = spaghetti::net;
 
     constexpr uint32_t PROTOCOL_MAGIC = 0x53544152;   // "RATS"
-    constexpr uint16_t PROTOCOL_VERSION = 1;
+    constexpr uint16_t PROTOCOL_VERSION = 2;
 
     enum class Msg : uint8_t { Hello = 1, Welcome, Reject, Input, Snapshot, Bye };
 
@@ -66,6 +66,7 @@ namespace rats {
         glm::vec3 position{0.0f};
         struct Proxy { uint32_t body; bool slotted; };
         std::unordered_map<uint16_t, Proxy> proxies;
+        uint32_t vehicles[tune::VEHICLES] = {physics::INVALID_BODY, physics::INVALID_BODY, physics::INVALID_BODY};
         struct Past { uint32_t seq = 0; glm::vec3 pos{0.0f}; };
         Past history[128];
     };

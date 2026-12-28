@@ -25,13 +25,31 @@ namespace rats {
     }
 
     void build_level(physics::World* w) {
-        const float H = YARD_HALF;
-        block(w, {0, -1.0f, 0}, {H + 6, 1.0f, H + 6});
-        // fence
-        block(w, {-H - 0.2f, 1.5f, 0}, {0.2f, 1.5f, H});
-        block(w, {H + 0.2f, 1.5f, 0}, {0.2f, 1.5f, H});
-        block(w, {0, 1.5f, -H - 0.2f}, {H, 1.5f, 0.2f});
-        block(w, {0, 1.5f, H + 0.2f}, {H, 1.5f, 0.2f});
+        const std::vector<glm::vec3>& land = terrain_mesh().verts;
+        std::vector<uint32_t> index(land.size());
+        for (size_t i = 0; i < index.size(); i++) index[i] = uint32_t(i);
+        physics::body_create_from_mesh(w, land.data(), sizeof(glm::vec3), uint32_t(land.size()), index.data(),
+                                       uint32_t(index.size()), glm::vec3(0.0f), glm::quat(1, 0, 0, 0),
+                                       physics::Static, 1.0f, 0.8f, STATIC_USER);
+        // the edge of the world
+        for (float s : {-WORLD_HALF, WORLD_HALF}) {
+            block(w, {s, 20.0f, 0}, {1.0f, 30.0f, WORLD_HALF});
+            block(w, {0, 20.0f, s}, {WORLD_HALF, 30.0f, 1.0f});
+        }
+        for (const Placed& p : scenery()) {
+            switch (p.kind) {
+                case Decor::Fence: block(w, p.pos + glm::vec3(0, 0.6f, 0), p.yaw == 0.0f ? glm::vec3(1.25f, 0.9f, 0.08f) : glm::vec3(0.08f, 0.9f, 1.25f)); break;
+                case Decor::Block: block(w, p.pos + glm::vec3(0, 4.0f, 0), {6.0f, 4.0f, 1.5f}); break;
+                case Decor::Pine:
+                case Decor::Birch: block(w, p.pos + glm::vec3(0, 1.5f, 0), glm::vec3(0.17f * p.scale, 1.7f, 0.17f * p.scale)); break;
+                case Decor::Rock: block(w, p.pos + glm::vec3(0, 0.3f * p.scale, 0), glm::vec3(0.5f, 0.4f, 0.45f) * p.scale); break;
+                default: break;
+            }
+        }
+        const glm::vec3 bridge = bridge_centre();
+        block(w, bridge + glm::vec3(0, BRIDGE_TOP - 0.2f, 0), {BRIDGE_HALF, 0.2f, BRIDGE_WIDTH});
+        for (float s : {-1.0f, 1.0f}) block(w, bridge + glm::vec3(0, 0.5f, s * BRIDGE_WIDTH), {BRIDGE_HALF, 0.4f, 0.08f});
+        for (int i = 2; i < 4; i++) block(w, HEAPS[i].pos + glm::vec3(0, 0.5f, 0), {1.1f, 0.5f, 1.1f});
 
         block(w, yard::CEMENT + glm::vec3(0, 0.45f, 0), {0.75f, 0.45f, 0.65f});
         block(w, yard::SAND + glm::vec3(0, 0.35f, 0), {0.55f, 0.35f, 0.55f});
@@ -51,7 +69,7 @@ namespace rats {
         }
         for (const glm::vec3& v : yard::VALVE) block(w, v + glm::vec3(0, 0.4f, 0), {0.2f, 0.4f, 0.2f});
 
-        block(w, yard::FOUNDATION + glm::vec3(0, 0.1f, 0), {3.6f, 0.1f, 2.1f});
+        for (const glm::vec3& site : {yard::FOUNDATION, yard::DACHA}) block(w, site + glm::vec3(0, 0.0f, 0), {3.6f, 0.2f, 2.1f});
 
         for (float x : {-6.0f, 6.0f})
             for (float z : {-6.0f, 6.0f})
@@ -86,10 +104,10 @@ namespace rats {
 
     float prop_mass(Kind k, Content c) {
         switch (k) {
-            case Kind::Cement: return 12.0f;
+            case Kind::Cement: return 25.0f;
             case Kind::Sand:
-            case Kind::Gravel: return 6.0f;
-            case Kind::Rebar: return 8.0f;
+            case Kind::Gravel: return 8.0f;
+            case Kind::Rebar: return 16.0f;
             case Kind::Bucket: return c == Content::Empty ? 3.0f : 14.0f;
             case Kind::Trowel: return 1.0f;
             default: return PANEL_MASS;
@@ -108,25 +126,126 @@ namespace rats {
         return k < Kind::Count ? names[int(k)] : "thing";
     }
 
+    namespace {
+        glm::vec3 closest_in(const std::vector<BoxPart>& parts, glm::vec3 local) {
+            glm::vec3 best(0.0f);
+            float best_d = 1e9f;
+            for (const BoxPart& b : parts) {
+                const glm::vec3 q = b.center + glm::clamp(local - b.center, -b.half, b.half);
+                const float d = glm::distance(q, local);
+                if (d < best_d) { best_d = d; best = q; }
+            }
+            return best;
+        }
+
+        // Distance along the ray to the first of the boxes, or -1.
+        float ray_boxes(const std::vector<BoxPart>& parts, glm::vec3 o, glm::vec3 d, float limit) {
+            float best = -1.0f;
+            for (const BoxPart& b : parts) {
+                float lo = 0.0f, hi = limit;
+                bool hit = true;
+                for (int k = 0; k < 3 && hit; k++) {
+                    const float from = o[k] - b.center[k];
+                    if (std::fabs(d[k]) < 1e-6f) { hit = std::fabs(from) <= b.half[k]; continue; }
+                    const float a = (-b.half[k] - from) / d[k], c = (b.half[k] - from) / d[k];
+                    lo = std::max(lo, std::min(a, c));
+                    hi = std::min(hi, std::max(a, c));
+                    hit = lo <= hi;
+                }
+                if (hit && (best < 0.0f || lo < best)) best = lo;
+            }
+            return best;
+        }
+    }
+
     glm::vec3 closest_point(const Prop& prop, glm::vec3 p) {
-        const glm::vec3 half = prop_half_extents(prop.kind);
-        const glm::vec3 local = glm::inverse(prop.rot) * (p - prop.pos);
-        return prop.pos + prop.rot * glm::clamp(local, -half, half);
+        return prop.pos + prop.rot * closest_in(prop_shape(prop.kind), glm::inverse(prop.rot) * (p - prop.pos));
     }
 
     glm::vec3 forward_of(float yaw) { return {std::sin(yaw), 0.0f, -std::cos(yaw)}; }
     glm::quat yaw_quat(float yaw) { return glm::angleAxis(-yaw, glm::vec3(0, 1, 0)); }
+
+    glm::vec3 look_dir(float yaw, float pitch) {
+        return {std::cos(pitch) * std::sin(yaw), std::sin(pitch), -std::cos(pitch) * std::cos(yaw)};
+    }
+    glm::vec3 eye_of(const Player& p) { return p.pos + glm::vec3(0, RAT_EYE, 0); }
+
+    // --- vehicles ---------------------------------------------------------------------------------
+    const char* vehicle_name(int v) {
+        static const char* names[] = {"mobile crane", "cement truck", "excavator"};
+        return v >= 0 && v < VEHICLES ? names[v] : "vehicle";
+    }
+
+    std::vector<BoxPart> vehicle_shape(int v) {
+        switch (VehicleKind(v)) {
+            case VehicleKind::Crane:
+                return {{{0, 0.8f, 0}, {0.85f, 0.15f, 2.5f}}, {{0, 1.4f, -1.9f}, {0.85f, 0.5f, 0.6f}}, {{0, 1.3f, 1.1f}, {0.7f, 0.4f, 0.9f}}};
+            case VehicleKind::Truck:
+                return {{{0, 0.8f, 0}, {0.85f, 0.15f, 2.5f}}, {{0, 1.5f, -1.9f}, {0.85f, 0.65f, 0.6f}}, {{0, 1.7f, 0.5f}, {0.7f, 0.7f, 1.2f}}};
+            default:
+                return {{{0, 0.5f, 0}, {0.95f, 0.22f, 1.35f}}, {{0, 1.2f, 0.25f}, {0.75f, 0.45f, 0.85f}}};
+        }
+    }
+
+    std::vector<physics::WheelDesc> vehicle_wheels(int v) {
+        std::vector<physics::WheelDesc> out;
+        const auto axle = [&](float z, float radius, bool steer, bool drive) {
+            for (float x : {-0.85f, 0.85f}) out.push_back({{x, radius + 0.3f, z}, radius, 0.28f, steer, drive});
+        };
+        if (VehicleKind(v) == VehicleKind::Digger) {
+            for (float z : {-1.05f, -0.35f, 0.35f, 1.05f}) axle(z, 0.33f, false, true);
+        } else {
+            axle(-1.75f, 0.42f, true, true);
+            axle(0.95f, 0.42f, false, true);
+            axle(1.9f, 0.42f, false, true);
+        }
+        return out;
+    }
+
+    namespace {
+        glm::vec3 from_vehicle(const Vehicle& v, glm::vec3 local) { return v.pos + v.rot * local; }
+    }
+
+    glm::vec3 vehicle_eye(const GameState& s, int i) {
+        const Vehicle& v = s.vehicles[i];
+        switch (VehicleKind(i)) {
+            case VehicleKind::Crane: return from_vehicle(v, {-0.4f, 1.75f, -1.8f});
+            case VehicleKind::Truck: return from_vehicle(v, {-0.4f, 1.75f, -1.8f});
+            default: return from_vehicle(v, yaw_quat(v.swing) * glm::vec3(-0.45f, 1.85f, -0.15f));
+        }
+    }
+    glm::vec3 vehicle_closest(const Vehicle& v, int i, glm::vec3 p) {
+        return from_vehicle(v, closest_in(vehicle_shape(i), glm::inverse(v.rot) * (p - v.pos)));
+    }
+    glm::vec3 boom_tip(const Vehicle& v) {
+        return from_vehicle(v, BOOM_PIVOT + yaw_quat(v.swing) * glm::vec3(0, std::sin(v.lift) * v.reach, -std::cos(v.lift) * v.reach));
+    }
+    glm::vec3 chute_tip(const Vehicle& v) {
+        return from_vehicle(v, CHUTE_PIVOT + yaw_quat(v.swing) * glm::vec3(0, -0.4f, 1.9f));
+    }
+    glm::vec3 hopper(const Vehicle& v) { return from_vehicle(v, {0.0f, 1.9f, 2.2f}); }
+    glm::vec3 bucket_at(const Vehicle& v) { return from_vehicle(v, yaw_quat(v.swing) * glm::vec3(0, v.lift, -v.reach)); }
+
+    std::vector<glm::vec3> lift_points(Kind k) {
+        const glm::vec3 h = prop_half_extents(k);
+        if (k == Kind::PanelSlab) return {{0, 0.7f, 0}, {h.x - 0.1f, 0, 0}, {-h.x + 0.1f, 0, 0}, {0, 0, h.z - 0.1f}, {0, 0, -h.z + 0.1f}};
+        if (is_panel(k)) return {{0, h.y + 0.3f, 0}, {h.x - 0.1f, h.y - 0.1f, 0}, {-h.x + 0.1f, h.y - 0.1f, 0}};
+        if (k == Kind::Rebar) return {{0, 0.4f, 0}, {h.x, 0, 0}, {-h.x, 0, 0}};
+        return {{0, h.y + 0.1f, 0}};
+    }
 
     // --- building plans ---------------------------------------------------------------------------
     namespace {
         constexpr float PITCH = PANEL_W + PANEL_T;            // distance between room centres
         constexpr float STOREY = PANEL_H + SLAB_T;
 
+        glm::vec3 site = yard::FOUNDATION;   // of the plan being written down
+
         int add(std::vector<Slot>& slots, Kind kind, float x, float z, float yaw, int storey,
                 std::vector<int> supports = {}) {
-            const float base = yard::FOUNDATION_TOP + storey * STOREY;
+            const float base = site.y + yard::FOUNDATION_TOP + storey * STOREY;
             const float y = kind == Kind::PanelSlab ? base + PANEL_H + SLAB_T / 2 : base + PANEL_H / 2;
-            slots.push_back({kind, {yard::FOUNDATION.x + x, y, yard::FOUNDATION.z + z}, yaw, storey, std::move(supports)});
+            slots.push_back({kind, {site.x + x, y, site.z + z}, yaw, storey, std::move(supports)});
             return int(slots.size()) - 1;
         }
 
@@ -152,7 +271,7 @@ namespace rats {
             const float h = PITCH / 2;
 
             Contract shelter{"Norm No. 1: The Bus Shelter of the People",
-                             "COMRADES WAIT IN RAIN STOP BUILD SHELTER STOP THREE WALLS ONE ROOF STOP", 600, 0.30f, 800, {}};
+                             "COMRADES WAIT IN RAIN STOP BUILD SHELTER STOP THREE WALLS ONE ROOF STOP", 600, 0.30f, 800, yard::FOUNDATION, {}};
             {
                 auto& s = shelter.slots;
                 const int back = add(s, Kind::PanelWall, 0, -h, 0, 0);
@@ -163,7 +282,7 @@ namespace rats {
             list.push_back(shelter);
 
             Contract bulb{"Housing Unit \"Little Bulb\"",
-                          "FAMILY OF SIX DELIGHTED TO RECEIVE ONE ROOM STOP INCLUDE DOOR STOP WINDOW ALSO STOP", 840, 0.40f, 1500, {}};
+                          "FAMILY OF SIX DELIGHTED TO RECEIVE ONE ROOM STOP INCLUDE DOOR STOP WINDOW ALSO STOP", 840, 0.40f, 1500, yard::FOUNDATION, {}};
             {
                 auto& s = bulb.slots;
                 const int n = add(s, Kind::PanelWindow, 0, -h, 0, 0);
@@ -175,20 +294,35 @@ namespace rats {
             list.push_back(bulb);
 
             Contract stair{"Communal Stairwell Block A",
-                           "STAIRS NOT YET APPROVED STOP BUILD TWO ROOMS ANYWAY STOP ONIONS MUST STAY DRY STOP", 1200, 0.50f, 2800, {}};
+                           "STAIRS NOT YET APPROVED STOP BUILD TWO ROOMS ANYWAY STOP ONIONS MUST STAY DRY STOP", 1200, 0.50f, 2800, yard::FOUNDATION, {}};
             add_flat(stair.slots, 0, {});
             list.push_back(stair);
 
             Contract plan{"Five-Year Plan in One Afternoon",
-                          "TWO FLOORS STOP FOUR ROOMS STOP MINISTER VISITS AT SUPPER STOP NO EXCUSES STOP", 1800, 0.55f, 6000, {}};
+                          "TWO FLOORS STOP FOUR ROOMS STOP MINISTER VISITS AT SUPPER STOP NO EXCUSES STOP", 1800, 0.55f, 6000, yard::FOUNDATION, {}};
             {
                 const std::vector<int> roofs = add_flat(plan.slots, 0, {});
                 add_flat(plan.slots, 1, roofs);
             }
             list.push_back(plan);
 
+            Contract dacha{"Dacha for the Deputy Onion",
+                           "DEPUTY REQUIRES PEACE AND QUIET STOP PLOT IS ACROSS THE RIVER STOP ROOF BY SUNSET STOP BRING THE CRANE STOP",
+                           1800, 0.45f, 5000, yard::DACHA, {}};
+            {
+                site = yard::DACHA;
+                auto& s = dacha.slots;
+                const int n = add(s, Kind::PanelWindow, 0, -h, 0, 0);
+                const int d = add(s, Kind::PanelDoor, 0, h, 0, 0);
+                const int w = add(s, Kind::PanelWindow, -h, 0, SIDE, 0);
+                const int e = add(s, Kind::PanelWall, h, 0, SIDE, 0);
+                add(s, Kind::PanelSlab, 0, 0, 0, 0, {n, d, w, e});
+                site = yard::FOUNDATION;
+            }
+            list.push_back(dacha);
+
             Contract freeplay{"Free Yard",
-                              "NO ORDERS TODAY STOP THE MINISTRY IS ON HOLIDAY STOP BUILD WHAT YOU LIKE STOP", 0, 0.0f, 0, plan.slots};
+                              "NO ORDERS TODAY STOP THE MINISTRY IS ON HOLIDAY STOP BUILD WHAT YOU LIKE STOP", 0, 0.0f, 0, yard::FOUNDATION, plan.slots};
             list.push_back(freeplay);
             return list;
         }
@@ -240,7 +374,8 @@ namespace rats {
         if (good) stars = 1 + (st->quality >= std::min(0.95f, c.min_quality + 0.25f) ? 1 : 0) + (on_time ? 1 : 0);
         st->stars = uint8_t(stars);
         const float late_minutes = on_time ? 0.0f : std::ceil((st->time - c.deadline) / 60.0f);
-        const float factor = std::max(0.0f, 1.0f - late_minutes * LATE_PENALTY_PER_MIN) * (0.5f + st->quality);
+        const float funerals = std::min(FUNERAL_MAX, float(st->deaths) * FUNERAL_COST);
+        const float factor = (1.0f - funerals) * std::max(0.0f, 1.0f - late_minutes * LATE_PENALTY_PER_MIN) * (0.5f + st->quality);
         st->pay = int32_t(std::lround(float(c.base_pay) * factor * (good ? 1.0f : 0.5f)));
     }
 
@@ -252,7 +387,7 @@ namespace rats {
     Interaction find_interaction(const GameState& s, int player) {
         const Player& p = s.players[player];
         Interaction best;
-        if (!p.active || p.knocked > 0.0f || (p.flags & PlayerCrane)) return best;
+        if (!p.active || p.dead > 0.0f || p.knocked > 0.0f || (p.flags & PlayerCrane) || p.vehicle != NOBODY) return best;
         const Prop* held = find_prop(s, p.held);
         const glm::vec3 fwd = forward_of(p.yaw);
         float best_score = 1e9f;
@@ -263,7 +398,8 @@ namespace rats {
             glm::vec3 to = at - p.pos;
             to.y = 0.0f;
             const float facing = glm::length(to) > 0.01f ? glm::dot(glm::normalize(to), fwd) : 1.0f;
-            const float value = d - facing * 0.8f;
+            if (facing < 0.25f && d > 0.8f) return;      // you have to look at it
+            const float value = d - facing * 1.6f;
             if (value < best_score) { best_score = value; best = {act, index}; }
         };
 
@@ -283,6 +419,17 @@ namespace rats {
             consider(Act::FillConcrete, 0, yard::SPOUT, REACH);
             consider(Act::FillConcrete, 0, yard::LEVER, REACH);
         }
+
+        const Vehicle& lorry = s.vehicles[int(VehicleKind::Truck)];
+        if (glm::length(lorry.vel) < 1.0f) {
+            if (lorry.mixer.state == MixerState::Loading && lorry.mixer.count[IngCement] > 0 && !held)
+                consider(Act::StartMixer, 1, hopper(lorry), REACH);
+            if (lorry.mixer.state == MixerState::Ready && empty_bucket) consider(Act::FillConcrete, 1, chute_tip(lorry), REACH);
+        }
+        if (!held)
+            for (int i = 0; i < VEHICLES; i++)
+                if (s.vehicles[i].driver == NOBODY && std::fabs(s.vehicles[i].pos.y - p.pos.y) < 2.5f)
+                    consider(Act::Drive, i, vehicle_eye(s, i), REACH + 0.4f);
 
         for (int i = 0; i < 2; i++) {
             const Mold& m = s.molds[i];
@@ -305,27 +452,43 @@ namespace rats {
         return best;
     }
 
-    uint16_t find_grab_target(const GameState& s, int player) {
+    uint16_t find_grab_target(const GameState& s, int player, glm::vec3* grip) {
         const Player& p = s.players[player];
-        const glm::vec3 chest = p.pos + glm::vec3(0, 0.25f, 0);
-        const glm::vec3 fwd = forward_of(p.yaw);
-        uint16_t best = 0;
+        const glm::vec3 eye = eye_of(p), dir = look_dir(p.yaw, p.pitch);
+        const Prop* best = nullptr;
+        glm::vec3 best_local(0.0f);
         float best_score = 1e9f;
         for (const Prop& prop : s.props) {
-            if (prop.flags & (PropSlotted | PropOnCrane)) continue;
-            if ((prop.flags & PropHeld) && !is_panel(prop.kind)) continue;   // only panels are carried together
-            const glm::vec3 at = closest_point(prop, chest);
-            const float d = glm::distance(at, chest);
-            if (d > GRAB_REACH) continue;
-            glm::vec3 to = at - chest;
-            to.y = 0.0f;
-            const float facing = glm::length(to) > 0.05f ? glm::dot(glm::normalize(to), fwd) : 1.0f;
-            if (facing < 0.1f && d > 0.5f) continue;
-            const float value = d - facing * 0.8f;
-            if (value < best_score) { best_score = value; best = prop.id; }
+            if ((prop.flags & PropSlotted) || glm::distance(prop.pos, eye) > GRAB_REACH + 2.0f) continue;
+            // long and heavy things have room for several rats
+            if ((prop.flags & PropHeld) && !is_panel(prop.kind) && prop.kind != Kind::Rebar) continue;
+            const std::vector<BoxPart> parts = prop_shape(prop.kind);
+            const glm::quat inv = glm::inverse(prop.rot);
+            const glm::vec3 o = inv * (eye - prop.pos), d = inv * dir;
+            float score = ray_boxes(parts, o, d, GRAB_REACH);
+            glm::vec3 local = o + d * score;
+            if (score < 0.0f) {
+                // near misses count too, so small things do not need a steady paw
+                const glm::vec3 beside = o + d * glm::clamp(glm::dot(-o, d), 0.0f, GRAB_REACH);
+                local = closest_in(parts, beside);
+                const float away = glm::length(local - o);
+                if (away > GRAB_REACH || (away > 0.05f && glm::dot((local - o) / away, d) < 0.9f)) continue;
+                score = away + 2.0f;
+            }
+            if (score < best_score) { best_score = score; best = &prop; best_local = local; }
         }
-        return best;
+        if (!best) return 0;
+        if (grip) {
+            if (best->kind == Kind::Bucket) best_local = {0.0f, 0.27f, 0.0f};          // the handle
+            else if (best->kind == Kind::Trowel) best_local = {0.0f, 0.0f, 0.18f};
+            else if (best->kind == Kind::Rebar) best_local = {best_local.x, 0.0f, 0.0f};
+            else if (best->kind == Kind::Sand || best->kind == Kind::Gravel) best_local = glm::vec3(0.0f);
+            *grip = best_local;
+        }
+        return best->id;
     }
+
+    float carry_speed(const Player& p) { return p.held ? 1.0f - 0.78f * glm::clamp(p.drag, 0.0f, 1.0f) : 1.0f; }
 
     std::string interaction_prompt(const GameState& s, const Interaction& i) {
         switch (i.act) {
@@ -342,6 +505,7 @@ namespace rats {
             case Act::Steam: return "hold to open the steam valve";
             case Act::UseCrane: return "operate the crane";
             case Act::Mortar: return "mortar the panel";
+            case Act::Drive: return std::string("drive the ") + vehicle_name(i.index);
             default: return "";
         }
     }
@@ -358,17 +522,28 @@ namespace rats {
             if (glm::length(wish) > 1.0f) wish = glm::normalize(wish);
             wish *= ((in.buttons & BtnSprint) ? RAT_SPRINT : RAT_WALK) * speed_factor;
         }
+        const glm::vec3 before = physics::character_position(w, c);
+        const float depth = WATER_LEVEL - (before.y - RAT_FEET);
+        const bool wading = depth > 0.25f && before.y < WATER_LEVEL + 1.0f && std::fabs(before.x - river_centre(before.z)) < 13.0f;
+        if (wading) {
+            wish *= 0.55f;
+            wish.z += 0.9f * std::min(1.0f, depth);      // the current
+        }
+        if (was_grounded) {
+            const glm::vec3 ground = physics::character_ground_velocity(c);
+            wish += glm::vec3(ground.x, 0.0f, ground.z);
+        }
         if (was_grounded && m->vel_y <= 0.0f) {
             m->vel_y = (!frozen && (in.buttons & BtnJump)) ? RAT_JUMP : -0.5f;
         } else {
-            m->vel_y = std::max(-30.0f, m->vel_y - 9.81f * dt);
+            m->vel_y = std::max(wading ? -2.0f : -30.0f, m->vel_y - 9.81f * dt);
         }
-        const glm::vec3 before = physics::character_position(w, c);
         physics::character_update(w, c, {wish.x, m->vel_y, wish.z}, dt, ignore_body);
         const glm::vec3 after = physics::character_position(w, c);
         if (out_vel) *out_vel = (after - before) / dt;
         const bool grounded = physics::character_grounded(c);
         const bool landed = grounded && !was_grounded && m->vel_y < -2.0f;
+        if (landed) m->impact = -m->vel_y;
         if (grounded && m->vel_y < 0.0f) m->vel_y = -0.5f;
         return landed;
     }

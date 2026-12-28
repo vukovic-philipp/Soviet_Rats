@@ -82,6 +82,8 @@ namespace spaghetti::renderer {
         float far_plane = 500.0f;
         glm::vec3 ambient{0.45f, 0.45f, 0.52f};
         glm::vec3 sky{0.62f, 0.78f, 0.9f};
+        float fog_distance = 0.0f;     // things fade towards the sky colour up to here; 0 = off
+        float outline_distance = 1e9f; // no outlines on things further away than this
         bool shadows_enabled = true;   // light 0 casts shadows when it is directional
         float shadow_extent = 40.0f;   // half size (m) of the area around the camera covered by the shadow map
     };

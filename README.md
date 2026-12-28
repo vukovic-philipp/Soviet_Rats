@@ -3,7 +3,7 @@
 A physics co-op game for 2 to 4 rats in hard hats who build prefabricated apartment blocks for the
 **Soviet Onion**, an invented state with a great many onions and very little patience.
 
-Mix concrete, reinforce the mold, pour, stamp out the bubbles, steam it, crane the panel into place, mortar it.
+You see the yard through a rat's eyes. Mix concrete, reinforce the mold, pour, stamp out the bubbles, steam it, crane the panel into place, mortar it.
 
 ![The build site](docs/screenshot.png)
 
@@ -31,10 +31,33 @@ forward that port, or everyone joins the same virtual LAN.
 1. Take cement, sand and gravel from the piles and drop them into the mixer: **1 : 2 : 2**, plus **1** bucket of water from the tap.
 2. Pull the mixer lever. Holding **E** at the crank doubles the speed.
 3. Carry empty buckets to the chute to fill them.
+   (Or do it wholesale: the excavator shovels sand and gravel, the cement truck mixes and pours.)
 4. At a mold, pick the panel type with its lever. Drop in rebar, then two buckets of concrete.
 5. Jump on the wet concrete. Hold **E** at the steam valve to cure faster.
-6. Pull the mold lever to demold. Carry the panel together, or use the crane, into a blue ghost.
+6. Pull the mold lever to demold. Drag the panel together, or lift it with a crane, into a blue ghost.
 7. Pick up a trowel and press **E** on the panel.
+
+## Weight
+
+Things hang from the point where you grab them. Take a bar at one end and the other end drags; take it in the
+middle and it balances. A panel is too heavy for one rat: alone you can only pull one side of it. Crane loads
+swing on a real cable, and a slab hooked at one edge lifts only there.
+
+## Ways to die
+
+Falling or tipping panels, vehicles, falls from more than about five and a half metres, the river (rats cannot
+swim) and the running mixer. The state sends a replacement after a few seconds and deducts the funeral.
+
+## Vehicles
+
+They are parked in the north of the yard. **E** gets in and out, **right mouse** switches between driving and
+the machine's tool, **F5** has it towed home.
+
+| | Tool |
+|---|---|
+| Mobile crane | A/D swing, W/S lower and raise the boom, Shift+W/S extend, Space/Ctrl hook, left mouse hooks and releases |
+| Cement truck | throw ingredients (or an excavator load) in at the back, **R** starts the drum, A/D swing the chute, hold Space to pour |
+| Excavator | A/D swing, W/S reach, Space/Ctrl up and down, left mouse digs in a heap and dumps |
 
 ## Controls
 
@@ -42,7 +65,7 @@ forward that port, or everyone joins the same virtual LAN.
 |---|---|
 | WASD, mouse | move, look |
 | Space, Shift | jump, sprint |
-| Left / right mouse | grab or put down / throw |
+| Left / right mouse | grab what is under the crosshair or put it down / throw |
 | E | use |
 | R | turn what you carry |
 | Space / Ctrl (crane) | hook up / down |
@@ -52,8 +75,8 @@ A gamepad works too.
 
 ## Status
 
-First playable. The rules and the networking are covered by automated tests; nobody has playtested it yet,
-so expect the tuning to be off.
+First playable. The rules and the networking are covered by automated tests; handling and balance are only as
+good as the last playtest.
 
 ## Documents
 

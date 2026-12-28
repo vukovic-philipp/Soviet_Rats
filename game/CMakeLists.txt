@@ -1,6 +1,8 @@
 # The game as a simulation: no window, no GPU (GDD INV-1).
 add_library(rats_sim STATIC
+        sim/terrain.cpp
         sim/rules.cpp
+        sim/vehicles.cpp
         sim/sim.cpp
 )
 target_include_directories(rats_sim PUBLIC sim)

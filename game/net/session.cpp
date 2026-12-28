@@ -38,6 +38,37 @@ namespace rats {
     }
 
     // --- state ------------------------------------------------------------------------------------
+    namespace {
+        void write_mixer(Writer& w, const Mixer& m) {
+            w.u8(uint8_t(m.state));
+            for (uint8_t c : m.count) w.u8(c);
+            w.unit(m.progress);
+            w.unit(m.quality);
+            w.u8(m.buckets_left);
+        }
+        void read_mixer(Reader& r, Mixer* m) {
+            m->state = MixerState(std::min<uint8_t>(r.u8(), 2));
+            for (uint8_t& c : m->count) c = r.u8();
+            m->progress = r.unit();
+            m->quality = r.unit();
+            m->buckets_left = r.u8();
+        }
+        void write_hoist(Writer& w, const Hoist& h) {
+            w.qvec(h.tip);
+            w.f32(h.rope);
+            w.qvec(h.hook);
+            w.u16(h.attached);
+            w.u8(h.turn);
+        }
+        void read_hoist(Reader& r, Hoist* h) {
+            h->tip = r.qvec();
+            h->rope = r.f32();
+            h->hook = r.qvec();
+            h->attached = r.u16();
+            h->turn = r.u8();
+        }
+    }
+
     void write_state(std::vector<uint8_t>* out, const GameState& s, uint32_t tick, uint32_t ack) {
         Writer w = message(Msg::Snapshot);
         w.u32(tick);
@@ -52,6 +83,11 @@ namespace rats {
             w.f32(p.pitch);
             w.u16(p.held);
             w.unit(p.knocked / 2.0f);
+            w.unit(p.dead / 10.0f);
+            w.u8(uint8_t(p.cause));
+            w.unit(p.drag);
+            w.unit(p.breath);
+            w.u8(p.vehicle);
             w.u8(p.flags);
         }
         w.u16(uint16_t(s.props.size()));
@@ -73,15 +109,25 @@ namespace rats {
             w.f32(m.cure);
         }
         w.u8(uint8_t((s.steam[0] ? 1 : 0) | (s.steam[1] ? 2 : 0)));
-        w.u8(uint8_t(s.mixer.state));
-        for (uint8_t c : s.mixer.count) w.u8(c);
-        w.unit(s.mixer.progress);
-        w.unit(s.mixer.quality);
-        w.u8(s.mixer.buckets_left);
-        w.qvec(s.crane.hook);
+        write_mixer(w, s.mixer);
+        write_hoist(w, s.crane.hoist);
         w.u8(s.crane.operator_player);
-        w.u16(s.crane.attached);
-        w.u8(s.crane.turn);
+        for (int i = 0; i < tune::VEHICLES; i++) {
+            const Vehicle& v = s.vehicles[i];
+            w.vec(v.pos);
+            w.quat(v.rot);
+            w.qvec(v.vel);
+            w.u8(v.driver);
+            w.u8(v.working);
+            w.i16(v.steer, 32767);
+            w.unit(v.wheel_drop);
+            w.f32(v.swing);
+            w.f32(v.lift);
+            w.f32(v.reach);
+            if (VehicleKind(i) == VehicleKind::Crane) write_hoist(w, v.hoist);
+            if (VehicleKind(i) == VehicleKind::Truck) write_mixer(w, v.mixer);
+            if (VehicleKind(i) == VehicleKind::Digger) { w.u8(uint8_t(v.load)); w.u8(v.loads); }
+        }
         w.u8(uint8_t(s.slots.size()));
         for (const SlotState& slot : s.slots) {
             w.u16(slot.prop);
@@ -93,6 +139,7 @@ namespace rats {
         w.u8(s.contract.stars);
         w.i32(s.contract.pay);
         w.unit(s.contract.quality);
+        w.u8(s.contract.deaths);
 
         const uint32_t count = std::min<uint32_t>(s.event_seq, EVENTS_SENT);
         w.u32(s.event_seq);
@@ -122,6 +169,12 @@ namespace rats {
             p.pitch = r.f32();
             p.held = r.u16();
             p.knocked = r.unit() * 2.0f;
+            p.dead = r.unit() * 10.0f;
+            p.cause = Death(std::min<uint8_t>(r.u8(), uint8_t(Death::Count) - 1));
+            p.drag = r.unit();
+            p.breath = r.unit();
+            p.vehicle = r.u8();
+            if (p.vehicle >= tune::VEHICLES) p.vehicle = NOBODY;
             p.flags = r.u8();
         }
         const int props = r.u16();
@@ -151,15 +204,30 @@ namespace rats {
         const uint8_t steam = r.u8();
         s.steam[0] = steam & 1;
         s.steam[1] = steam & 2;
-        s.mixer.state = MixerState(std::min<uint8_t>(r.u8(), 2));
-        for (uint8_t& c : s.mixer.count) c = r.u8();
-        s.mixer.progress = r.unit();
-        s.mixer.quality = r.unit();
-        s.mixer.buckets_left = r.u8();
-        s.crane.hook = r.qvec();
+        read_mixer(r, &s.mixer);
+        read_hoist(r, &s.crane.hoist);
         s.crane.operator_player = r.u8();
-        s.crane.attached = r.u16();
-        s.crane.turn = r.u8();
+        for (int i = 0; i < tune::VEHICLES; i++) {
+            Vehicle& v = s.vehicles[i];
+            v.pos = r.vec();
+            v.rot = r.quat();
+            v.vel = r.qvec();
+            v.driver = r.u8();
+            v.working = r.u8() != 0;
+            v.steer = r.i16(32767);
+            v.wheel_drop = r.unit();
+            v.swing = r.f32();
+            v.lift = r.f32();
+            v.reach = r.f32();
+            if (VehicleKind(i) == VehicleKind::Crane) read_hoist(r, &v.hoist);
+            if (VehicleKind(i) == VehicleKind::Truck) read_mixer(r, &v.mixer);
+            if (VehicleKind(i) == VehicleKind::Digger) {
+                const uint8_t load = r.u8();
+                if (load >= uint8_t(Kind::Count)) return false;
+                v.load = Kind(load);
+                v.loads = r.u8();
+            }
+        }
         const int slots = r.u8();
         for (int i = 0; i < slots && r.ok(); i++) {
             SlotState slot;
@@ -173,6 +241,7 @@ namespace rats {
         s.contract.stars = r.u8();
         s.contract.pay = r.i32();
         s.contract.quality = r.unit();
+        s.contract.deaths = r.u8();
         if (s.contract.id >= contracts().size() || s.slots.size() != contracts()[s.contract.id].slots.size()) return false;
 
         s.event_seq = r.u32();
@@ -180,7 +249,7 @@ namespace rats {
         for (int i = 0; i < events && r.ok(); i++) {
             Event e;
             e.seq = r.u32();
-            e.sound = Sound(std::min<uint8_t>(r.u8(), uint8_t(Sound::Fanfare)));
+            e.sound = Sound(std::min<uint8_t>(r.u8(), uint8_t(Sound::Count) - 1));
             e.pos = r.qvec();
             s.events[e.seq % EVENT_HISTORY] = e;
         }
@@ -354,6 +423,15 @@ namespace rats {
         build_level(&p->world);
         physics::character_create(&p->world, &p->character, start, tune::RAT_RADIUS, tune::RAT_HEIGHT);
         p->position = start;
+        for (int i = 0; i < tune::VEHICLES; i++) {
+            const std::vector<physics::BoxPart> parts = vehicle_shape(i);
+            physics::BoxBodyDesc d;
+            d.parts = parts.data();
+            d.part_count = uint32_t(parts.size());
+            d.pos = yard::PARKING[i];
+            d.type = physics::Kinematic;
+            p->vehicles[i] = physics::body_create(&p->world, d);
+        }
         return true;
     }
 
@@ -387,13 +465,24 @@ namespace rats {
         }
         for (const auto& [id, proxy] : p->proxies) physics::body_destroy(&p->world, proxy.body);
         p->proxies = std::move(keep);
+        for (int i = 0; i < tune::VEHICLES; i++) {
+            physics::body_set_transform(&p->world, p->vehicles[i], s.vehicles[i].pos, s.vehicles[i].rot);
+            physics::body_set_velocity(&p->world, p->vehicles[i], s.vehicles[i].vel);   // carries a rat on its deck
+        }
     }
 
     void predictor_step(Predictor* p, const GameState& s, int player, const PlayerInput& in, uint32_t seq) {
         const Player& me = s.players[player];
+        if (me.vehicle != NOBODY) {
+            p->position = me.pos;
+            p->motion = RatMotion{};
+            physics::character_set_position(&p->world, &p->character, p->position);
+            p->history[seq % 128] = {seq, p->position};
+            return;
+        }
         const Prop* held = find_prop(s, me.held);
-        const float speed = held && is_panel(held->kind) ? 0.55f : 1.0f;
-        const bool frozen = me.knocked > 0.0f || (me.flags & PlayerCrane);
+        const float speed = carry_speed(me);
+        const bool frozen = me.dead > 0.0f || me.knocked > 0.0f || (me.flags & PlayerCrane);
         uint32_t ignore = physics::INVALID_BODY;
         if (held) {
             const auto it = p->proxies.find(held->id);

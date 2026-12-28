@@ -1,0 +1,33 @@
+#pragma once
+// The land around the yard (WLD requirements): one height function everything agrees on, plus the
+// fixed list of things that stand on it. Deterministic, so host and clients build the same world.
+#include <vector>
+
+#include <glm/glm.hpp>
+
+namespace rats {
+    constexpr float TERRAIN_CELL = 2.0f;
+
+    float ground_height(float x, float z);          // exactly the surface of the collision mesh
+    glm::vec3 on_ground(float x, float z);
+    float river_centre(float z);                    // x of the middle of the river
+
+    struct TerrainMesh {
+        std::vector<glm::vec3> verts;               // three per triangle
+    };
+    const TerrainMesh& terrain_mesh();
+
+    enum class Decor : uint8_t { Pine, Birch, Bush, Rock, Grass, Block, Fence, Banner };
+    struct Placed {
+        Decor kind;
+        glm::vec3 pos;
+        float yaw = 0.0f;
+        float scale = 1.0f;
+    };
+    const std::vector<Placed>& scenery();
+
+    // The road from the east gate over the river to the quarry runs along this z.
+    constexpr float ROAD_Z = 12.0f;
+    constexpr float BRIDGE_HALF = 14.0f, BRIDGE_WIDTH = 3.0f, BRIDGE_TOP = 0.12f;
+    glm::vec3 bridge_centre();
+}

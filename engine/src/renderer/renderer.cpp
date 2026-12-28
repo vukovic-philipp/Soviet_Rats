@@ -282,7 +282,7 @@ namespace spaghetti::renderer {
                     im.inst_ghost.push_back(data);
                 } else {
                     add_to_ranges(&im.ranges_visible, rd->model, uint32_t(im.inst_visible.size()));
-                    if (rd->outline) add_to_ranges(&im.ranges_outline, rd->model, uint32_t(im.inst_visible.size()));
+                    if (rd->outline && glm::distance(pos, eye) < r->settings.outline_distance) add_to_ranges(&im.ranges_outline, rd->model, uint32_t(im.inst_visible.size()));
                     im.inst_visible.push_back(data);
                 }
                 r->stats.drawn++;
@@ -327,6 +327,7 @@ namespace spaghetti::renderer {
             frame.cam_pos = glm::vec4(eye, 1.0f);
             frame.params = glm::vec4(float(im.light_count), shadows ? 1.0f : 0.0f,
                                      1.0f / float(SHADOW_MAP_SIZE), 0.0012f);
+            frame.fog = glm::vec4(r->settings.sky, r->settings.fog_distance);
             for (int i = 0; i < im.light_count; i++) {
                 const Light& l = im.lights[i];
                 const glm::vec3 vec = l.type == Light::Directional ? glm::normalize(l.vec) : l.vec;

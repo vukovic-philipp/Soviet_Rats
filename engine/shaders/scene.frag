@@ -19,6 +19,7 @@ layout(set = 3, binding = 0) uniform Frame {   // SDL3 GPU: fragment uniforms ar
     vec4 ambient;
     vec4 cam_pos;
     vec4 params;        // x = light count, y = shadows on, z = shadow texel size, w = depth bias
+    vec4 fog;           // rgb = colour, w = distance where it is thickest (0 = off)
     LightData lights[8];
 } frame;
 
@@ -68,5 +69,8 @@ void main() {
         float band = 0.65 * smoothstep(0.02, 0.08, ndl) + 0.35 * smoothstep(0.55, 0.6, ndl);
         light += frame.lights[i].color_range.rgb * band;
     }
-    out_color = vec4(albedo * light, v_tint.a);
+    vec3 color = albedo * light;
+    if (frame.fog.w > 0.0)
+        color = mix(color, frame.fog.rgb, 0.8 * smoothstep(0.25 * frame.fog.w, frame.fog.w, distance(v_world_pos, frame.cam_pos.xyz)));
+    out_color = vec4(color, v_tint.a);
 }

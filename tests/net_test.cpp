@@ -3,6 +3,8 @@
 #include <cstring>
 #include <thread>
 
+#include <glm/gtc/constants.hpp>
+
 #include "test.hpp"
 #include "session.hpp"
 
@@ -90,6 +92,9 @@ namespace {
         CHECK(tick == 7 && ack == 3 && back.props.size() == sim.state.props.size());
         CHECK(glm::distance(back.props[0].pos, sim.state.props[0].pos) < 0.01f);
         CHECK(std::strcmp(back.players[0].name, "a") == 0);
+        CHECK(glm::distance(back.vehicles[2].pos, sim.state.vehicles[2].pos) < 0.01f);
+        CHECK(std::fabs(back.vehicles[0].hoist.rope - sim.state.vehicles[0].hoist.rope) < 0.01f);
+        CHECK(back.contract.deaths == sim.state.contract.deaths);
         for (size_t cut = 0; cut < packet.size(); cut += 7)
             CHECK(!read_state(packet.data(), cut, &back, &tick, &ack));
         std::vector<uint8_t> noise(packet.size(), 0xFF);
@@ -118,6 +123,25 @@ namespace {
         }
         CHECK(glm::distance(p.position, g.sim.state.players[1].pos) < 0.6f);
         CHECK(p.position.z < 8.0f);
+
+        // at the wheel the prediction sits in the seat, and everybody sees the truck move
+        const int lorry = int(VehicleKind::Truck);
+        g.input[0].move_y = 0.0f;
+        const glm::vec3 seat = vehicle_eye(g.sim.state, lorry);
+        sim_teleport_player(&g.sim, 1, {seat.x, 0.5f, seat.z - 1.3f}, 0.0f);
+        g.input[0].yaw = glm::pi<float>();
+        g.run(20);
+        g.input[0].presses[PressUse]++;
+        g.run(10);
+        CHECK(g.sim.state.players[1].vehicle == lorry);
+        const float x = g.sim.state.vehicles[lorry].pos.x;
+        g.input[0].move_y = 1.0f;
+        g.run(150);
+        CHECK(g.clients[0].state.players[1].vehicle == lorry);
+        CHECK(g.clients[0].state.vehicles[lorry].pos.x > x + 3.0f);
+        predictor_sync(&p, g.clients[0].state);
+        predictor_step(&p, g.clients[0].state, 1, g.input[0], g.seq);
+        CHECK(glm::distance(p.position + glm::vec3(0, tune::RAT_EYE, 0), vehicle_eye(g.clients[0].state, lorry)) < 0.05f);
         predictor_destroy(&p);
     }
 }

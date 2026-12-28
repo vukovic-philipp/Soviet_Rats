@@ -1,6 +1,6 @@
 # Soviet Rats - Game Design Document
 
-Version 0.1 · 2026-12-28
+Version 0.2 · 2026-12-28
 
 This document is the single source of truth for what the game is. It is written to be worked from by AI agents
 as well as people. `AGENTS.md` says how to build and test. This file says what to build.
@@ -27,6 +27,7 @@ yard and set it into place. Everything is physical, so everything can go wrong.
 - Genre: physics co-op construction comedy
 - Players: 2-4 online (host + join by IP). Solo is allowed for practice and testing.
 - Platform: Windows 10/11 first. Linux keeps building.
+- View: first person, from the rat's eyes, on foot and at the wheel.
 - Session: one contract, 10-25 minutes.
 
 **The Soviet Onion is not the USSR.** It is an invented cartoon state. Its emblem is an onion with a
@@ -39,7 +40,8 @@ The only borrowed idea is the architecture: mass-produced five-storey panel hous
 |---|---|---|
 | P1 | Everything is a thing | Ingredients, tools and panels are physical bodies you can grab, drop, throw and fall under. No inventory. |
 | P2 | Two rats beat one rat | Heavy work is faster or only possible together. |
-| P3 | Sloppy is funny, not fatal | Bad work lowers pay and quality. It never soft-locks a contract. |
+| P3 | Sloppy is funny, never final | Bad work and dead rats lower pay and quality. They never soft-lock a contract. |
+| P5 | Weight is real | Things hang, drag, swing and topple from where they are held. |
 | P4 | Read it from across the yard | Chunky shapes, flat colours, big state changes. |
 
 ## 3. Core loop
@@ -56,12 +58,12 @@ what gives four rats four jobs.
 
 | ID | Requirement | Pri | Check |
 |---|---|---|---|
-| MOV-01 | Third-person camera orbiting the rat; mouse or right stick. Camera pulls in when a wall is behind it. | MUST | P |
+| MOV-01 | First-person camera in the rat's eyes; mouse or right stick. Own paws are visible while holding something. A dead rat sees its remains from outside. | MUST | P |
 | MOV-02 | Walk, sprint, jump. Character capsule collides with the world and pushes light bodies. | MUST | H |
-| MOV-03 | Grab the body under the crosshair within reach; it is pulled toward a hold point in front of the rat. | MUST | H |
-| MOV-04 | Each rat contributes a limited carry force. A body too heavy for the holders drags on the ground. | MUST | H |
+| MOV-03 | Grab the body under the crosshair at the exact point aimed at (near misses count); that point is pulled towards the paws. | MUST | H |
+| MOV-04 | Each rat pulls with a limited force at its grip, plus a small wrist torque against tipping. The rest of the thing obeys gravity: a bar held at one end drags the other, a panel needs two rats. The load slows its holders. | MUST | H |
 | MOV-05 | Throw (release with impulse). Rotate held body in 90 degree steps. | MUST | H |
-| MOV-06 | A fast or heavy body hitting a rat knocks it flat for a short time. Nobody dies. | SHOULD | H |
+| MOV-06 | A fast or heavy body hitting a rat knocks it flat for a short time. What kills is in section 7b. | SHOULD | H |
 | MOV-07 | Fall off the world or press Respawn to return to the spawn point. | MUST | H |
 | MOV-08 | Rats are visually distinct by hat colour (red, yellow, blue, green) and a name tag. | MUST | P |
 | MOV-09 | Procedural animation: leg swing, body bob, tail sway, arms up while carrying. No skinning. | SHOULD | P |
@@ -115,7 +117,7 @@ Module size: width `PANEL_W`, height `PANEL_H`, thickness `PANEL_T`.
 | ASM-01 | The building plan is a list of slots (type, position, yaw, storey). Unfilled slots show a translucent ghost. | MUST | H |
 | ASM-02 | A panel of the right type, released within `SNAP_DIST` and `SNAP_ANGLE` of its slot, snaps in and becomes static. | MUST | H |
 | ASM-03 | A slot is only open when the slots supporting it are filled (slab needs the walls below; upper walls need the slab). | MUST | H |
-| ASM-04 | **Crane.** A gantry crane over the molds and foundation with a control box: Use starts and stops operating, WASD and Space/Ctrl move the hook, Grab attaches or releases the panel under it, R turns it. | MUST | H |
+| ASM-04 | **Crane.** A gantry over the molds and foundation with a control box: Use starts and stops operating, WASD and Space/Ctrl move the hook, Grab hooks or releases, R steers the load by quarter turns. Loads swing on a cable. Every thing has lifting points: the middle one carries it level, the ones at the edges lift only that side. Rats can guide a hanging load by paw. | MUST | H |
 | ASM-05 | A placed panel is **loose** until mortared: use a mortar trowel (or filled mortar bucket) on it. A loose panel hit hard enough falls out of its slot. | SHOULD | H |
 | ASM-06 | Mortared panels are permanent. The contract completes when every slot is filled and mortared. | MUST | H |
 
@@ -138,17 +140,51 @@ Module size: width `PANEL_W`, height `PANEL_H`, thickness `PANEL_T`.
 | 2 | Housing Unit "Little Bulb" | 1 room: door, window, 2 walls, roof | 14 min | 0.40 |
 | 3 | Communal Stairwell Block A | 2 rooms side by side, roof | 20 min | 0.50 |
 | 4 | Five-Year Plan in One Afternoon | 2 storeys, 2 rooms each | 30 min | 0.55 |
+| 5 | Dacha for the Deputy Onion | 1 room on the plot across the river | 30 min | 0.45 |
+| 6 | Free Yard (CON-06) | plan of contract 4 | none | - |
 
 ## 7. The yard (level)
 
-One fenced construction yard, `YARD_HALF` metres each way, origin at the centre, +Y up.
+A levelled, fenced construction yard, `YARD_HALF` metres each way, origin at the centre, +Y up, in the middle of a
+hilly landscape of `WORLD_HALF` metres each way.
 
 - West: raw materials (cement pallet, sand, gravel, water tap, rebar rack)
 - Centre-west: mixer
 - Centre: two molds with steam valves
 - East: foundation with ghost slots, gantry crane spanning it and the molds
 - South: rat spawn, contract board hut, scrap bin
-- Around: fence, a few finished grey blocks and onion banners as backdrop
+- North: vehicle parking
+- Gates: east (road), west, south
+
+| ID | Requirement | Pri | Check |
+|---|---|---|---|
+| WLD-01 | Hills, a crag and rising ground at the edge of the world, from one deterministic height function. Collision and drawing use the same mesh. | MUST | H |
+| WLD-02 | Trees, rocks, bushes and grass; trunks and rocks are solid. | SHOULD | P |
+| WLD-03 | A river deep enough to drown in, with a current, crossed by a bridge that carries the vehicles. The road leads over it to a quarry with sand and gravel heaps, and to a second building plot. | MUST | H |
+
+## 7a. Vehicles
+
+| ID | Requirement | Pri | Check |
+|---|---|---|---|
+| VEH-01 | Wheeled or tracked physics vehicles, one driver each, first person in an open cab. Throw switches between driving and the tool. | MUST | H |
+| VEH-02 | **Mobile crane.** Boom swings, luffs and extends; same cable and hooking as ASM-04; the chassis feels the load. | MUST | H |
+| VEH-03 | **Cement truck.** A second mixer with `TRUCK_CAPACITY`; loaded through the hopper at the back by paw or excavator. | MUST | H |
+| VEH-04 | Its chute swings and pours straight into a mold or bucket below. | MUST | H |
+| VEH-05 | **Excavator.** Digs `DIG_SCOOPS` scoops from a sand or gravel heap and dumps them into a drum or on the ground. Its bucket shoves things. | MUST | H |
+| VEH-06 | A sunk or overturned vehicle returns to its parking spot; the driver can have it towed any time (Respawn). | MUST | H |
+| VEH-07 | Digging into the terrain itself, felling trees. | LATER | - |
+
+## 7b. Death
+
+| ID | Requirement | Pri | Check |
+|---|---|---|---|
+| DTH-01 | Things of `KILL_MASS` or more that hit a rat at `KILL_SPEED` crush it; lighter ones need `KILL_LIGHT_SPEED`. Openings are real: a door panel can fall around you. | MUST | H |
+| DTH-02 | A vehicle or the excavator bucket hitting a rat at `KILL_SPEED` kills it. Riding along does not. | MUST | H |
+| DTH-03 | Landing faster than `FALL_KNOCK` flattens, faster than `FALL_KILL` kills. | MUST | H |
+| DTH-04 | Under water breath lasts `DROWN_SECONDS`. | MUST | H |
+| DTH-05 | Standing in the running mixer kills. | SHOULD | H |
+| DTH-06 | A dead rat drops everything and is replaced at the spawn after `RESPAWN_SECONDS`, with an obituary. | MUST | H |
+| DTH-07 | Every death costs `FUNERAL_COST` of the pay, at most `FUNERAL_MAX`. | MUST | H |
 
 ## 8. Art direction
 
@@ -164,7 +200,7 @@ One fenced construction yard, `YARD_HALF` metres each way, origin at the centre,
 ## 9. Audio
 
 Synthesised by `tools/make_sounds.py`, original only: grab, drop/thud, splash, mixer running, pour, ding
-(cured), clunk (snap), squeak, fanfare, buzzer.
+(cured), clunk (snap), squeak, fanfare, buzzer, splat, dig, engine.
 
 ## 10. Controls
 
@@ -179,7 +215,8 @@ Synthesised by `tools/make_sounds.py`, original only: grab, drop/thud, splash, m
 | Throw | right mouse | left trigger |
 | Use | E | X |
 | Rotate held | R | right shoulder |
-| Crane down | Ctrl or C | B |
+| Hook / bucket down | Ctrl or C | B |
+| Vehicle tool on/off | right mouse | left trigger |
 | Respawn | F5 | back |
 | Menu | Esc | start |
 
@@ -224,33 +261,50 @@ Invariants (do not break):
 | PANEL_W / PANEL_H / PANEL_T | 2.4 / 2.0 / 0.24 | m |
 | SLAB_T | 0.2 | m |
 | PANEL_MASS | 120 | kg |
-| RAT_CARRY_FORCE | 900 | N |
+| RAT_CARRY_FORCE | 700 | N |
+| RAT_WRIST / RAT_WRIST_PANEL | 30 / 150 | Nm |
+| RAT_EYE | 0.35 | m above the character position |
 | RAT_WALK / RAT_SPRINT | 3.8 / 6.0 | m/s |
 | RAT_JUMP | 5.0 | m/s |
-| GRAB_REACH | 1.5 | m |
+| GRAB_REACH / GRIP_BREAK | 1.9 / 1.8 | m |
+| HOLD_NEAR / HOLD_FAR | 0.7 / 1.4 | m |
 | MORTAR_REACH | 2.8 | m |
 | REACH | 2.2 | m |
 | THROW_SPEED | 8 | m/s |
 | KNOCK_SPEED / KNOCK_TIME | 5.5 / 1.5 | m/s / s |
+| KILL_MASS / KILL_SPEED | 40 / 2.2 | kg / m/s |
+| KILL_LIGHT_MASS / KILL_LIGHT_SPEED | 8 / 10.5 | kg / m/s |
+| FALL_KNOCK / FALL_KILL | 7.5 / 10.5 | m/s |
+| DROWN_SECONDS / RESPAWN_SECONDS | 4 / 6 | s |
+| FUNERAL_COST / FUNERAL_MAX | 0.05 / 0.5 | of pay |
 | MIX_SECONDS | 8 | s |
 | MIX_MIN_QUALITY | 0.5 | - |
 | RECIPE_ITEMS | 6 | - |
 | MIXER_CAPACITY | 12 | items |
 | BUCKETS_PER_BATCH | 4 | - |
 | BUCKETS_PER_PANEL | 2 | - |
-| ITEMS_PER_KIND / MAX_PANELS | 8 / 20 | - |
+| ITEMS_PER_KIND / MAX_PANELS | 12 / 20 | - |
 | REBAR_PENALTY | 0.25 | - |
 | TAMP_PER_JUMP / TAMP_MAX | 0.05 / 0.2 | quality |
 | CURE_SECONDS / STEAM_MULTIPLIER | 25 / 2.5 | s / x |
 | SNAP_DIST / SNAP_ANGLE | 0.6 / 20 | m / deg |
 | LATE_PENALTY_PER_MIN | 0.1 | of base pay |
 | CRANE_SPEED / CRANE_LIFT_SPEED | 2.8 / 1.8 | m/s |
-| CRANE_HEIGHT / HOOK_MIN / HOOK_MAX | 7.2 / 0.5 / 6.8 | m |
+| CRANE_HEIGHT / CRANE_TIP | 7.2 / 7.0 | m |
 | CRANE_GRAB_RADIUS | 1.4 | m |
+| ROPE_MIN / ROPE_MAX / CABLE_FORCE | 0.6 / 11 / 6000 | m / m / N |
+| DRIVE_SPEED / DIGGER_SPEED | 9 / 3.5 | m/s |
+| BOOM_MIN / BOOM_MAX / BOOM_LOW / BOOM_HIGH | 4.5 / 9 / 0.12 / 1.25 | m / rad |
+| BOOM_SLEW / BOOM_LUFF / BOOM_TELESCOPE | 0.55 / 0.35 / 1.2 | rad/s / rad/s / m/s |
+| DIG_REACH_MIN / MAX / DIG_LOW / HIGH | 2.1 / 4.0 / -0.3 / 3.2 | m |
+| DIG_SPEED / DIG_SWING / DIG_SCOOPS | 1.6 / 0.9 / 4 | m/s / rad/s / - |
+| TRUCK_CAPACITY / POUR_SECONDS | 24 / 1.2 | items / s |
+| VEHICLE_LOST_SECONDS | 5 | s |
 | NET_PORT | 27015 | UDP |
 | SNAPSHOT_HZ | 30 | Hz |
 | NET_TIMEOUT | 5 | s |
-| YARD_HALF | 24 | m |
+| YARD_HALF / WORLD_HALF | 24 / 100 | m |
+| WATER_LEVEL | -0.8 | m |
 
 ## 14. Milestones
 
@@ -271,12 +325,15 @@ utilities (plumbing, wiring), console ports.
 
 ## 16. Status (2026-12-28)
 
-Implemented: every MUST and SHOULD requirement above. CON-05 and NET-07 (LATER) are not.
+Implemented: every MUST and SHOULD requirement above. CON-05, NET-07 and VEH-07 (LATER) are not.
 **H** checks live in `tests/sim_test.cpp` and `tests/net_test.cpp`. No **P** check has been done by a human.
 
 ## 17. Open questions for playtesting (P)
 
-- Is `RAT_CARRY_FORCE` right: should one rat be able to drag a panel at all?
+- Is `RAT_CARRY_FORCE` right? One rat can drag a panel by one side, slowly.
 - Is curing long enough to force parallel work, short enough not to bore?
+- Do KILL_SPEED and the funeral cost make death funny or annoying?
+- Can two rats steer a panel into its slot by paw, or does it need more help lining up?
+- Is the excavator worth driving compared to carrying sand by paw?
 - Is the crane fun for the operator, or should it move faster?
 - Is tamping by jumping readable without a tutorial?

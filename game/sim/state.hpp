@@ -35,6 +35,8 @@ namespace rats {
 
     enum PlayerFlags : uint8_t { PlayerGrounded = 1, PlayerCrane = 2, PlayerUsing = 4 };
 
+    enum class Death : uint8_t { None, Crushed, RunOver, Fell, Drowned, Mixed, Count };
+
     struct Player {
         bool active = false;
         char name[16] = {};
@@ -43,6 +45,11 @@ namespace rats {
         float yaw = 0.0f, pitch = 0.0f;
         uint16_t held = 0;         // prop id, 0 = empty paws
         float knocked = 0.0f;      // seconds left flat on the back
+        float dead = 0.0f;         // seconds until the state sends a replacement
+        Death cause = Death::None; // of the current or last death
+        float drag = 0.0f;         // 0..1: how much the held thing slows this rat down
+        float breath = 1.0f;       // 1 = full, 0 = drowned
+        uint8_t vehicle = NOBODY;  // the one this rat drives
         uint8_t flags = 0;
     };
 
@@ -66,11 +73,38 @@ namespace rats {
         uint8_t buckets_left = 0;
     };
 
-    struct Crane {
+    // A cable with a hook. The load hangs freely from the point it was hooked at.
+    struct Hoist {
+        glm::vec3 tip{4.0f, tune::CRANE_TIP, 0.0f};   // where the cable leaves the crane
+        float rope = 3.0f;
         glm::vec3 hook{4.0f, 4.0f, 0.0f};
-        uint8_t operator_player = NOBODY;
         uint16_t attached = 0;
-        uint8_t turn = 0;          // quarter turns of the load
+        uint8_t turn = 0;          // quarter turn the tag line steers the load to
+    };
+
+    struct Crane {                 // the gantry over the yard
+        Hoist hoist;
+        uint8_t operator_player = NOBODY;
+    };
+
+    enum class VehicleKind : uint8_t { Crane, Truck, Digger };
+
+    // One struct for all three; each kind uses its part. Index in GameState::vehicles == kind.
+    struct Vehicle {
+        glm::vec3 pos{0.0f};
+        glm::quat rot{1.0f, 0.0f, 0.0f, 0.0f};
+        glm::vec3 vel{0.0f};
+        uint8_t driver = NOBODY;
+        bool working = false;      // false: driving, true: boom / chute / arm
+        float steer = 0.0f;        // -1..1
+        float wheel_drop = 0.0f;   // mean suspension length (m)
+        float swing = 0.0f;        // radians: boom, chute or digger house
+        float lift = 0.2f;         // boom elevation (rad) / bucket height (m)
+        float reach = 5.0f;        // boom length / bucket distance (m)
+        Hoist hoist;               // mobile crane
+        Mixer mixer;               // cement truck
+        Kind load = Kind::Sand;    // digger bucket
+        uint8_t loads = 0;
     };
 
     struct SlotState {
@@ -85,9 +119,10 @@ namespace rats {
         uint8_t stars = 0;
         int32_t pay = 0;
         float quality = 0.0f;      // average over the placed panels
+        uint8_t deaths = 0;
     };
 
-    enum class Sound : uint8_t { Grab, Throw, Thud, Splash, Pour, Ding, Clunk, Squeak, Click, Jump, Tamp, Buzzer, Fanfare };
+    enum class Sound : uint8_t { Grab, Throw, Thud, Splash, Pour, Ding, Clunk, Squeak, Click, Jump, Tamp, Buzzer, Fanfare, Splat, Dig, Engine, Count };
 
     struct Event {
         uint32_t seq = 0;
@@ -103,6 +138,7 @@ namespace rats {
         bool steam[2] = {};
         Mixer mixer;
         Crane crane;
+        Vehicle vehicles[tune::VEHICLES];
         std::vector<SlotState> slots;
         ContractState contract;
         Event events[EVENT_HISTORY];

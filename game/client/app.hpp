@@ -29,7 +29,7 @@ namespace rats::client {
         int contract = 0;
         bool host = false, join = false;
         std::string screenshot;        // render a staged scene to this BMP and quit
-        std::string view = "yard";     // menu | yard | site | crane
+        std::string view = "yard";     // menu | yard | site | crane | eyes | cab | seat | truck | river | hill | dacha | grave
         float seconds = 0.0f;          // > 0: hidden window, quit after this long (automated runs)
         bool hidden() const { return seconds > 0.0f || !screenshot.empty(); }
         bool staged() const { return !screenshot.empty() && seconds <= 0.0f; }
@@ -67,17 +67,20 @@ namespace rats::client {
 
         // local controls
         PlayerInput input;
-        float yaw = 0.0f, pitch = LEVEL_PITCH;
+        float yaw = 0.0f, pitch = 0.0f;
+        int seat = -1;                     // vehicle we sat in last frame
+        float seat_yaw = 0.0f;
         bool paused = false, show_help = true;
         glm::vec3 camera{0.0f, 6.0f, 16.0f};
 
         // presentation
         Scene scene;
         RatAnim anim[tune::MAX_PLAYERS];
-        float drum_angle = 0.0f, wheel_angle[2] = {};
+        float drum_angle = 0.0f, truck_drum = 0.0f, wheel_angle[2] = {};
         audio::Audio audio;
         std::vector<int> sounds;
-        int loop_mixer = -1, loop_steam = -1, loop_crane = -1;
+        int loop_mixer = -1, loop_steam = -1, loop_crane = -1, loop_motor = -1;
+        float wheel_spin[tune::VEHICLES] = {};
         uint32_t heard = 0;                // newest event already played
         glm::vec3 last_hook{0.0f};
 
@@ -92,6 +95,7 @@ namespace rats::client {
     engine::GameHooks app_hooks(App* app);
 
     // scene.cpp
+    float vehicle_yaw(const GameState& s, int vehicle);   // where its cab looks
     void draw_world(App* app, engine::Engine* e, const GameState& view, float dt);
     // hud.cpp
     void draw_hud(App* app, engine::Engine* e, const GameState& view);

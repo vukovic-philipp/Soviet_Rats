@@ -111,6 +111,13 @@ namespace rats::client {
             }
         }
 
+        std::string drum_text(const Mixer& m) {
+            if (m.state == MixerState::Loading)
+                return format("drum: cement %d  sand %d  gravel %d  water %d", m.count[IngCement], m.count[IngSand], m.count[IngGravel], m.count[IngWater]);
+            if (m.state == MixerState::Mixing) return format("mixing %d%%", int(m.progress * 100));
+            return format("concrete: %d buckets, quality %d%%", m.buckets_left, int(m.quality * 100));
+        }
+
         void station_signs(Ui& ui, const App& app, const GameState& s) {
             const auto near = [&](glm::vec3 p) { return glm::distance(p, app.camera) < 17.0f; };
             // PRD-02: the mixer sign
@@ -136,11 +143,54 @@ namespace rats::client {
                 else sign += format("\nrebar %s   concrete %d/%d", m.rebar ? "yes" : "NO", m.buckets, tune::BUCKETS_PER_PANEL);
                 ui.world_label(yard::MOLD[i] + glm::vec3(0, 1.4f, 0), 0.45f, m.cure >= 1.0f ? GREEN : WHITE, sign);
             }
+            for (int i = 0; i < tune::VEHICLES; i++) {
+                const Vehicle& v = s.vehicles[i];
+                if (v.driver != NOBODY || !near(v.pos) || s.players[app.local].vehicle == i) continue;
+                std::string sign = vehicle_name(i);
+                if (VehicleKind(i) == VehicleKind::Truck && (v.mixer.state != MixerState::Loading || v.mixer.count[IngCement] || v.mixer.count[IngSand]))
+                    sign += "\n" + drum_text(v.mixer);
+                ui.world_label(v.pos + glm::vec3(0, 2.9f, 0), 0.42f, MUSTARD, sign);
+            }
             const struct { glm::vec3 at; const char* name; } signs[] = {
                 {yard::CEMENT, "CEMENT"}, {yard::SAND, "SAND"}, {yard::GRAVEL, "GRAVEL"}, {yard::REBAR, "REBAR"},
-                {yard::TAP, "WATER"}, {yard::SCRAP, "SCRAP"}, {yard::CONSOLE, "CRANE"}};
+                {yard::TAP, "WATER"}, {yard::SCRAP, "SCRAP"}, {yard::CONSOLE, "CRANE"},
+                {HEAPS[2].pos, "SAND"}, {HEAPS[3].pos, "GRAVEL"}};
             for (const auto& sg : signs)
                 if (near(sg.at)) ui.world_label(sg.at + glm::vec3(0, 1.55f, 0), 0.42f, MUSTARD, sg.name);
+        }
+
+        std::string driver_prompt(const Vehicle& v, int k) {
+            std::string p;
+            switch (VehicleKind(k)) {
+                case VehicleKind::Crane:
+                    p = v.working ? "BOOM   A/D swing   W/S lower, raise   Shift+W/S extend   Space/Ctrl hook up, down\n" : "";
+                    if (v.working || v.hoist.attached) p += v.hoist.attached ? "[LMB] release   [R] turn the load   " : "[LMB] hook what is below   ";
+                    break;
+                case VehicleKind::Truck:
+                    p = drum_text(v.mixer) + "\n";
+                    if (v.working) p += "CHUTE   A/D swing   hold Space to pour   ";
+                    else if (v.mixer.state == MixerState::Loading && v.mixer.count[IngCement]) p += "[R] start the drum   ";
+                    break;
+                case VehicleKind::Digger:
+                    if (v.working) p = "ARM   A/D swing   W/S reach   Space/Ctrl up, down\n" + (v.loads ? format("[LMB] dump the %s   ", kind_name(v.load)) : std::string("[LMB] dig in a sand or gravel heap   "));
+                    break;
+            }
+            if (!v.working) p += "WASD drive   Space brake   ";
+            const char* tools[] = {"boom", "chute", "arm"};
+            return p + (v.working ? "[RMB] drive" : std::string("[RMB] use the ") + tools[k]) + "   [E] get out   [F5] tow home";
+        }
+
+        void obituary(Ui& ui, const Player& me) {
+            const char* titles[] = {"", "FLATTENED BY HOUSING", "RUN OVER", "GRAVITY WAS ON TIME", "SWIMMING WAS NOT APPROVED", "NOW PART OF THE BUILDING"};
+            const char* notes[] = {"", "THE PANEL IS UNDAMAGED STOP WELL DONE STOP", "THE VEHICLE HAD PRIORITY STOP IT ALWAYS HAS STOP",
+                                   "LADDERS ARE EXPECTED NEXT YEAR STOP", "THE RIVER BELONGS TO THE STATE STOP", "PLEASE DO NOT IMPROVE THE RECIPE STOP"};
+            const int c = std::min(int(me.cause), int(Death::Count) - 1);
+            const float w = 560 * ui.k, h = 128 * ui.k, x = ui.w / 2 - w / 2, y = ui.h * 0.16f;
+            ui.rect(x, y, w, h, PAPER);
+            ui.rect(x, y, w, 40 * ui.k, INK);
+            ui.centred(ui.w / 2, y + 6 * ui.k, 0.8f, WHITE, titles[c]);
+            ui.centred(ui.w / 2, y + 54 * ui.k, 0.5f, INK, notes[c]);
+            ui.centred(ui.w / 2, y + 90 * ui.k, 0.55f, RED, format("A replacement rat arrives in %d", int(std::ceil(me.dead))));
         }
 
         void results(Ui& ui, const GameState& s) {
@@ -163,6 +213,7 @@ namespace rats::client {
                                                         : "ACCEPTABLE STOP FAMILY WILL MOVE IN MONDAY STOP BRING OWN DOORKNOB STOP";
             ui.text(x + 18 * ui.k, y + 165 * ui.k, 0.5f, INK, wrap(verdict, 56));
             ui.centred(ui.w / 2, y + h - 28 * ui.k, 0.45f, RED,
+                       s.contract.deaths ? format("Funeral costs for %d rat%s deducted.  ", s.contract.deaths, s.contract.deaths > 1 ? "s" : "") + "Esc: next order" :
                        c.deadline > 0 ? "Esc: back to the menu for the next order" : "");
         }
 
@@ -203,9 +254,12 @@ namespace rats::client {
         // prompts
         std::string prompt;
         if (me.flags & PlayerCrane) {
-            prompt = "WASD move   Space / Ctrl up and down   R turn\n";
-            prompt += s.crane.attached ? "[LMB] release the panel" : "[LMB] hook the panel below";
+            prompt = "WASD move   Space / Ctrl hook up and down   R turn the load\n";
+            prompt += s.crane.hoist.attached ? "[LMB] release" : "[LMB] hook what is below";
             prompt += "   [E] leave the crane";
+        } else if (me.vehicle < tune::VEHICLES) {
+            prompt = driver_prompt(s.vehicles[me.vehicle], me.vehicle);
+        } else if (me.dead > 0.0f) {
         } else {
             const Interaction it = find_interaction(s, app->local);
             if (it.act != Act::None) prompt = "[E] " + interaction_prompt(s, it);
@@ -213,7 +267,7 @@ namespace rats::client {
             const Prop* near = held ? nullptr : find_prop(s, find_grab_target(s, app->local));
             if (held) {
                 prompt += (prompt.empty() ? "" : "\n") + format("[LMB] put down   [RMB] throw   [R] turn the %s", kind_name(held->kind));
-                if (is_panel(held->kind)) prompt += "\nheavy: two rats lift it";
+                if (is_panel(held->kind)) prompt += "\nheavy: alone you can only drag it by one side";
             } else if (near) {
                 prompt += (prompt.empty() ? "" : "\n") + format("[LMB] grab the %s", kind_name(near->kind));
                 if (near->kind == Kind::Bucket)
@@ -222,6 +276,22 @@ namespace rats::client {
             }
         }
         if (!prompt.empty()) ui.label(ui.w / 2, ui.h - 110 * ui.k, 0.55f, WHITE, prompt);
+        const bool watching = me.dead > 0.0f;
+        if (!watching) {
+            const float r = 3 * ui.k;
+            ui.rect(ui.w / 2 - r, ui.h / 2 - r, 2 * r, 2 * r, {0, 0, 0, 0.45f});
+            ui.rect(ui.w / 2 - r / 2, ui.h / 2 - r / 2, r, r, {1, 1, 1, 0.9f});
+        } else {
+            obituary(ui, me);
+        }
+        if (app->camera.y < tune::WATER_LEVEL && ground_height(app->camera.x, app->camera.z) < tune::WATER_LEVEL)
+            ui.rect(0, 0, ui.w, ui.h, {0.1f, 0.35f, 0.5f, 0.5f});
+        if (me.breath < 0.98f && !watching) {
+            const float w = 240 * ui.k;
+            ui.rect(ui.w / 2 - w / 2 - 3, ui.h * 0.62f - 3, w + 6, 16 * ui.k + 6, SHADE);
+            ui.rect(ui.w / 2 - w / 2, ui.h * 0.62f, w * me.breath, 16 * ui.k, me.breath < 0.35f ? RED : glm::vec4(0.5f, 0.8f, 0.95f, 1));
+            ui.centred(ui.w / 2, ui.h * 0.62f - 24 * ui.k, 0.45f, WHITE, "rats cannot swim");
+        }
         if (me.knocked > 0) ui.label(ui.w / 2, ui.h * 0.4f, 0.8f, MUSTARD, "Flattened!");
 
         if (app->show_help) {
@@ -231,9 +301,10 @@ namespace rats::client {
                                "4. Jump on it, open the steam, demold\n"
                                "5. Haul or crane it into a blue ghost\n"
                                "6. Mortar it with a trowel\n"
-                               "F1 hides this   F5 respawn   Esc menu";
-            const float w = ui.width(0.45f, "1. Fill the mixer: 1 cement, 2 sand, 2 gravel, 1 water") + 20 * ui.k;
-            ui.rect(ui.w - w - 14 * ui.k, 14 * ui.k, w, 130 * ui.k, SHADE);
+                               "Vehicles are parked in the north, the quarry is over the bridge.\n"
+                               "Heavy things kill. F1 hides this   F5 respawn   Esc menu";
+            const float w = ui.width(0.45f, "Vehicles are parked in the north, the quarry is over the bridge.") + 20 * ui.k;
+            ui.rect(ui.w - w - 14 * ui.k, 14 * ui.k, w, 148 * ui.k, SHADE);
             ui.text(ui.w - w - 4 * ui.k, 20 * ui.k, 0.45f, WHITE, help);
         }
         if (app->mode == Mode::Hosting && !app->options.staged())

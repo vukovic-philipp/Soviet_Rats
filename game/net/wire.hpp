@@ -28,7 +28,7 @@ namespace rats::wire {
         void i16(float v, float scale) { raw(int16_t(std::lround(std::clamp(v * scale, -32767.0f, 32767.0f)))); }
         void unit(float v) { u8(uint8_t(std::lround(std::clamp(v, 0.0f, 1.0f) * 255.0f))); }
         void vec(glm::vec3 v) { f32(v.x); f32(v.y); f32(v.z); }
-        void qvec(glm::vec3 v) { i16(v.x, 500); i16(v.y, 500); i16(v.z, 500); }   // +-65 m, 2 mm
+        void qvec(glm::vec3 v) { i16(v.x, 300); i16(v.y, 300); i16(v.z, 300); }   // +-109 m, 3 mm
         void quat(glm::quat q) { i16(q.w, 32767); i16(q.x, 32767); i16(q.y, 32767); i16(q.z, 32767); }
         void str(const char* s) {
             const size_t n = std::min<size_t>(std::strlen(s), 255);
@@ -66,7 +66,7 @@ namespace rats::wire {
         float i16(float scale) { return float(raw<int16_t>()) / scale; }
         float unit() { return float(u8()) / 255.0f; }
         glm::vec3 vec() { const float x = f32(), y = f32(), z = f32(); return {x, y, z}; }
-        glm::vec3 qvec() { const float x = i16(500), y = i16(500), z = i16(500); return {x, y, z}; }
+        glm::vec3 qvec() { const float x = i16(300), y = i16(300), z = i16(300); return {x, y, z}; }
         glm::quat quat() {
             const float w = i16(32767), x = i16(32767), y = i16(32767), z = i16(32767);
             const glm::quat q(w, x, y, z);

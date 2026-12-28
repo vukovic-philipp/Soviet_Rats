@@ -65,6 +65,9 @@ def main():
     write("click", tone(0.05, 900, 0.4, 5, "square"))
     write("jump", tone(0.16, 260, 0.35, 3, end_freq=520))
     write("tamp", noise(0.14, 0.7, 7, 0.9))
+    write("splat", mix(noise(0.3, 0.9, 5, 0.55), tone(0.25, 150, 0.7, 6, end_freq=40)))
+    write("dig", mix(noise(0.45, 0.8, 3, 0.7), tone(0.3, 70, 0.4, 4, end_freq=50)))
+    write("engine", mix(tone(0.5, 60, 0.6, 2, "square", 95), noise(0.4, 0.3, 3, 0.9)))
     write("buzzer", tone(0.5, 130, 0.5, 1, "square", 115))
     fanfare = []
     for f, d in ((392, 0.16), (392, 0.16), (523, 0.18), (659, 0.18), (784, 0.7)):
@@ -87,6 +90,12 @@ def main():
     crane = [0.12 * math.sin(math.tau * 70 * i / RATE) + 0.05 * (1 if math.sin(math.tau * 140 * i / RATE) > 0 else -1)
              for i in range(RATE // 2)]
     write("crane_loop", crane)
+    motor = []
+    for i in range(RATE):
+        t = i / RATE
+        beat = 0.55 + 0.45 * math.sin(math.tau * 22 * t)
+        motor.append(0.2 * beat * math.sin(math.tau * 44 * t) + 0.08 * (1 if math.sin(math.tau * 88 * t) > 0 else -1) * beat)
+    write("motor_loop", motor)
     print("sounds written:", len(os.listdir(OUT)))
 
 

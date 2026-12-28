@@ -73,6 +73,7 @@ namespace spaghetti::renderer {
         glm::vec4 ambient;
         glm::vec4 cam_pos;
         glm::vec4 params;
+        glm::vec4 fog;
         LightGPU lights[MAX_LIGHTS];
     };
 

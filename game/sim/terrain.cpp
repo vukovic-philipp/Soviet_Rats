@@ -1,0 +1,150 @@
+#include "terrain.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+#include <glm/gtc/constants.hpp>
+
+#include "rules.hpp"
+
+namespace rats {
+    using namespace tune;
+
+    namespace {
+        constexpr int CELLS = int(2.0f * WORLD_HALF / TERRAIN_CELL);
+
+        float hash(int x, int z) {
+            uint32_t h = uint32_t(x) * 374761393u + uint32_t(z) * 668265263u + 1337u;
+            h = (h ^ (h >> 13)) * 1274126177u;
+            return float((h ^ (h >> 16)) & 0xFFFFu) / 65535.0f;
+        }
+        float smooth(float lo, float hi, float v) {
+            const float t = glm::clamp((v - lo) / (hi - lo), 0.0f, 1.0f);
+            return t * t * (3.0f - 2.0f * t);
+        }
+        float noise(float x, float z) {
+            const float fx = std::floor(x), fz = std::floor(z);
+            const int ix = int(fx), iz = int(fz);
+            const float u = smooth(0, 1, x - fx), v = smooth(0, 1, z - fz);
+            return glm::mix(glm::mix(hash(ix, iz), hash(ix + 1, iz), u), glm::mix(hash(ix, iz + 1), hash(ix + 1, iz + 1), u), v);
+        }
+        float rect_distance(float x, float z, float x0, float x1, float z0, float z1) {
+            const float dx = std::max({x0 - x, 0.0f, x - x1}), dz = std::max({z0 - z, 0.0f, z - z1});
+            return std::sqrt(dx * dx + dz * dz);
+        }
+
+        // The shape of the land, sampled only at grid points.
+        float shape(float x, float z) {
+            const float river = std::fabs(x - river_centre(z));
+            float h = noise(x / 26.0f, z / 26.0f) * 5.5f + noise(x / 9.0f + 50.0f, z / 9.0f) * 1.3f;
+            h = glm::mix(0.3f, h, smooth(9.0f, 30.0f, river));
+            // the crag in the west: a long ramp up, then straight down
+            const float side = 1.0f - smooth(12.0f, 24.0f, std::fabs(z + 20.0f));
+            h += 8.0f * side * smooth(-34.0f, -58.0f, x) * (1.0f - smooth(-62.0f, -64.0f, x));
+            // hills all around the edge
+            h += 14.0f * smooth(78.0f, WORLD_HALF, std::max(std::fabs(x), std::fabs(z)));
+            // levelled ground: the town, the dacha plot, the quarry floor
+            h = glm::mix(1.0f, h, smooth(0.0f, 10.0f, rect_distance(x, z, -52.0f, 28.0f, -62.0f, -52.0f)));
+            h = glm::mix(yard::DACHA.y, h, smooth(8.0f, 18.0f, glm::length(glm::vec2(x - yard::DACHA.x, z - yard::DACHA.z))));
+            h = glm::mix(0.0f, h, smooth(10.0f, 15.0f, glm::length(glm::vec2(x - 74.0f, z - ROAD_Z))));
+            // road and yard
+            if (x > 0.0f) h = glm::mix(0.0f, h, std::max(smooth(3.0f, 9.0f, std::fabs(z - ROAD_Z)), smooth(74.0f, 82.0f, x)));
+            h *= smooth(0.0f, 24.0f, rect_distance(x, z, -19.0f, 16.0f, -18.0f, 18.0f));
+            return glm::mix(-2.8f, h, smooth(3.0f, 11.0f, river));
+        }
+
+        const std::vector<float>& grid() {
+            static const std::vector<float> heights = [] {
+                std::vector<float> g(size_t((CELLS + 1) * (CELLS + 1)));
+                for (int j = 0; j <= CELLS; j++)
+                    for (int i = 0; i <= CELLS; i++)
+                        g[size_t(j * (CELLS + 1) + i)] = shape(float(i) * TERRAIN_CELL - WORLD_HALF, float(j) * TERRAIN_CELL - WORLD_HALF);
+                return g;
+            }();
+            return heights;
+        }
+        float grid_at(int i, int j) { return grid()[size_t(j * (CELLS + 1) + i)]; }
+    }
+
+    float river_centre(float z) { return 40.0f + 7.0f * std::sin(z * 0.06f) + 3.0f * std::sin(z * 0.13f); }
+
+    glm::vec3 bridge_centre() { return {std::round(river_centre(ROAD_Z)), 0.0f, ROAD_Z}; }
+
+    float ground_height(float x, float z) {
+        const float gx = glm::clamp((x + WORLD_HALF) / TERRAIN_CELL, 0.0f, float(CELLS) - 0.001f);
+        const float gz = glm::clamp((z + WORLD_HALF) / TERRAIN_CELL, 0.0f, float(CELLS) - 0.001f);
+        const int i = int(gx), j = int(gz);
+        const float u = gx - float(i), v = gz - float(j);
+        const float h10 = grid_at(i + 1, j), h01 = grid_at(i, j + 1);
+        if (u + v <= 1.0f) {
+            const float h00 = grid_at(i, j);
+            return h00 + u * (h10 - h00) + v * (h01 - h00);
+        }
+        const float h11 = grid_at(i + 1, j + 1);
+        return h11 + (1.0f - u) * (h01 - h11) + (1.0f - v) * (h10 - h11);
+    }
+
+    glm::vec3 on_ground(float x, float z) { return {x, ground_height(x, z), z}; }
+
+    const TerrainMesh& terrain_mesh() {
+        static const TerrainMesh mesh = [] {
+            TerrainMesh m;
+            m.verts.reserve(size_t(CELLS * CELLS * 6));
+            const auto at = [](int i, int j) {
+                return glm::vec3(float(i) * TERRAIN_CELL - WORLD_HALF, grid_at(i, j), float(j) * TERRAIN_CELL - WORLD_HALF);
+            };
+            for (int j = 0; j < CELLS; j++)
+                for (int i = 0; i < CELLS; i++) {
+                    for (const glm::vec3& v : {at(i, j), at(i, j + 1), at(i + 1, j)}) m.verts.push_back(v);
+                    for (const glm::vec3& v : {at(i + 1, j), at(i, j + 1), at(i + 1, j + 1)}) m.verts.push_back(v);
+                }
+            return m;
+        }();
+        return mesh;
+    }
+
+    const std::vector<Placed>& scenery() {
+        static const std::vector<Placed> list = [] {
+            std::vector<Placed> out;
+            constexpr float QUARTER = glm::half_pi<float>();
+            const float H = YARD_HALF;
+            // the fence follows the ground; gates: road (east), forest (west), south
+            for (float t = -H + 1.25f; t < H; t += 2.5f) {
+                out.push_back({Decor::Fence, on_ground(t, -H)});
+                if (std::fabs(t) > 3.5f) {
+                    out.push_back({Decor::Fence, on_ground(t, H)});
+                    out.push_back({Decor::Fence, on_ground(-H, t), QUARTER});
+                }
+                if (std::fabs(t - ROAD_Z) > 4.5f) out.push_back({Decor::Fence, on_ground(H, t), QUARTER});
+            }
+            for (float x : {-18.0f, -6.0f, 6.0f, 18.0f}) out.push_back({Decor::Banner, on_ground(x, -H + 1.0f)});
+            out.push_back({Decor::Banner, on_ground(-59.0f, -20.0f)});
+            for (int i = 0; i < 5; i++)
+                out.push_back({Decor::Block, on_ground(-44.0f + 16.0f * float(i), -57.0f) - glm::vec3(0, 0.1f, 0), glm::pi<float>()});
+
+            const size_t fixed = out.size();
+            int salt = 0;
+            for (int n = 0; n < 1500 && out.size() < fixed + 420; n++) {
+                const float x = (hash(n, 1) * 2.0f - 1.0f) * (WORLD_HALF - 6.0f);
+                const float z = (hash(n, 2) * 2.0f - 1.0f) * (WORLD_HALF - 6.0f);
+                if (rect_distance(x, z, -H - 2, H + 2, -H - 2, H + 2) <= 0.0f) continue;
+                if (std::fabs(x - river_centre(z)) < 9.0f || (x > 0 && std::fabs(z - ROAD_Z) < 6.0f)) continue;
+                if (glm::length(glm::vec2(x - 74.0f, z - ROAD_Z)) < 13.0f) continue;
+                if (glm::length(glm::vec2(x - yard::DACHA.x, z - yard::DACHA.z)) < 11.0f) continue;
+                if (rect_distance(x, z, -54.0f, 30.0f, -64.0f, -50.0f) <= 0.0f) continue;
+                const float pick = hash(n, 3);
+                const Decor kind = pick < 0.34f ? Decor::Pine : pick < 0.52f ? Decor::Birch : pick < 0.68f ? Decor::Bush
+                                 : pick < 0.77f ? Decor::Rock : Decor::Grass;
+                const bool big = kind == Decor::Pine || kind == Decor::Birch;
+                bool crowded = false;
+                for (size_t k = fixed; k < out.size() && !crowded; k++)
+                    crowded = glm::length(glm::vec2(out[k].pos.x - x, out[k].pos.z - z)) < (big ? 3.2f : 1.8f);
+                if (crowded) continue;
+                out.push_back({kind, on_ground(x, z) - glm::vec3(0, 0.05f, 0), hash(n, 4) * glm::two_pi<float>(),
+                               0.75f + 0.6f * hash(n, 5 + salt)});
+            }
+            return out;
+        }();
+        return list;
+    }
+}

@@ -1,5 +1,6 @@
 // Headless checks for the H requirements of docs/GDD.md. Each test names the IDs it covers.
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 
 #include <glm/gtc/constants.hpp>
@@ -37,8 +38,57 @@ namespace {
         }
         void stand(glm::vec3 at, float yaw, int player = 0) {
             in[player].yaw = yaw;
+            in[player].pitch = 0.0f;
             sim_teleport_player(&sim, player, at + glm::vec3(0, 0.5f, 0), yaw);
             run(0.3f);
+        }
+        void look_at(glm::vec3 target, int player = 0) {
+            const glm::vec3 d = glm::normalize(target - eye_of(s().players[player]));
+            in[player].yaw = std::atan2(d.x, -d.z);
+            in[player].pitch = std::asin(d.y);
+            run(1.0f / 60.0f);
+        }
+        void grab(uint16_t id, int player = 0) {
+            look_at(find_prop(s(), id)->pos, player);
+            press(PressGrab, player);
+            CHECK(s().players[player].held == id);
+        }
+        // Gantry: moves the trolley over x, z and pays the cable out to put the hook at height y.
+        void gantry(glm::vec3 to) {
+            for (int i = 0; i < 1200; i++) {
+                const Hoist& h = s().crane.hoist;
+                const float dx = to.x - h.tip.x, dz = to.z - h.tip.z, dy = to.y - (h.tip.y - h.rope);
+                if (std::fabs(dx) + std::fabs(dz) + std::fabs(dy) < 0.08f) break;
+                in[0].yaw = 0.0f;
+                in[0].move_x = glm::clamp(dx * 1.2f, -1.0f, 1.0f);
+                in[0].move_y = glm::clamp(-dz * 1.2f, -1.0f, 1.0f);
+                in[0].buttons = uint8_t(dy > 0.03f ? BtnJump : dy < -0.03f ? BtnDown : 0);
+                run(1.0f / 60.0f);
+            }
+            in[0].move_x = in[0].move_y = 0.0f;
+            in[0].buttons = 0;
+            run(2.0f);
+        }
+        void take_console() {
+            stand(yard::CONSOLE + glm::vec3(0, 0, 1.0f), 0.0f);
+            press(PressUse);
+            CHECK(s().crane.operator_player == 0);
+        }
+        void drive(int vehicle, int player = 0) {
+            const glm::vec3 seat = vehicle_eye(s(), vehicle);
+            const glm::vec3 left = s().vehicles[vehicle].rot * glm::vec3(-1, 0, 0);
+            glm::vec3 at = seat + left * 1.3f;
+            at.y = ground_height(at.x, at.z);
+            stand(at, 0.0f, player);
+            look_at(seat, player);
+            press(PressUse, player);
+            CHECK(s().players[player].vehicle == vehicle);
+        }
+        void park(int vehicle, glm::vec3 pos, float yaw) {
+            sim.state.vehicles[vehicle].pos = pos;
+            sim.state.vehicles[vehicle].rot = yaw_quat(yaw);
+            physics::body_set_transform(&sim.world, sim.vehicles[vehicle].body.body, pos, yaw_quat(yaw));
+            run(0.5f);
         }
         // Puts a thing somewhere and lets the stations notice it.
         void drop(uint16_t id, glm::vec3 at) {
@@ -62,7 +112,7 @@ namespace {
                 const uint16_t b = bucket_with(Content::Empty);
                 stand(yard::TAP + glm::vec3(0, 0, -1.3f), glm::pi<float>());
                 drop(b, s().players[0].pos + forward_of(glm::pi<float>()) * 0.7f);
-                press(PressGrab);
+                grab(b);
                 press(PressUse);       // fill at the tap
                 CHECK(find_prop(s(), b)->content == Content::Water);
                 press(PressGrab);
@@ -103,14 +153,14 @@ namespace {
         y.stand({8, 0, 9}, 0.0f);
         const uint16_t id = sim_spawn_prop(&y.sim, Kind::Sand, y.s().players[0].pos + glm::vec3(0, 0, -0.9f));
         y.run(0.5f);
-        y.press(PressGrab);
-        CHECK(y.s().players[0].held == id);
+        y.grab(id);
+        y.in[0].pitch = 0.0f;
         y.in[0].move_y = 1.0f;
         y.run(1.5f);
         y.in[0].move_y = 0.0f;
         y.run(0.5f);
-        CHECK(glm::distance(find_prop(y.s(), id)->pos, y.s().players[0].pos) < 1.4f);
-        CHECK(find_prop(y.s(), id)->pos.y > 0.5f);
+        CHECK(glm::distance(find_prop(y.s(), id)->pos, y.s().players[0].pos) < 1.5f);
+        CHECK(find_prop(y.s(), id)->pos.y > 0.4f);
         const float z = find_prop(y.s(), id)->pos.z;
         y.press(PressThrow);
         y.run(1.0f);
@@ -118,24 +168,59 @@ namespace {
         CHECK(z - find_prop(y.s(), id)->pos.z > 2.0f);
     }
 
+    // MOV-04: grabbed at one end a bar trails the other end over the ground; in the middle it balances.
+    void test_things_hang_from_where_they_are_held() {
+        for (const bool middle : {false, true}) {
+            Yard y;
+            y.stand({9, 0, 14}, 0.0f);
+            const uint16_t id = sim_spawn_prop(&y.sim, Kind::Rebar, middle ? glm::vec3(9, 0.1f, 12.9f) : glm::vec3(9, 0.1f, 12.1f),
+                                               middle ? glm::quat(1, 0, 0, 0) : yaw_quat(glm::half_pi<float>()));
+            y.run(0.5f);
+            const auto end = [&](float side) {
+                const Prop* p = find_prop(y.s(), id);
+                return p->pos + p->rot * glm::vec3(0.8f * side, 0, 0);
+            };
+            const float near_side = end(1).z > end(-1).z ? 1.0f : -1.0f;
+            y.look_at(middle ? find_prop(y.s(), id)->pos : end(near_side) * 0.98f + find_prop(y.s(), id)->pos * 0.02f);
+            y.press(PressGrab);
+            CHECK(y.s().players[0].held == id);
+            y.in[0].pitch = 0.1f;
+            y.in[0].yaw = middle ? 0.0f : glm::pi<float>();          // turn round and pull it along
+            y.run(1.0f);
+            const glm::vec3 from = find_prop(y.s(), id)->pos;
+            y.in[0].move_y = 1.0f;
+            y.run(1.5f);
+            CHECK(y.s().players[0].held == id);
+            CHECK(glm::distance(from, find_prop(y.s(), id)->pos) > 2.0f);
+            const float high = std::max(end(1).y, end(-1).y), low = std::min(end(1).y, end(-1).y);
+            if (middle) CHECK(high - low < 0.25f && low > 0.4f);
+            else CHECK(low < 0.2f && high > 0.5f);
+        }
+    }
+
     void test_panel_needs_two() {   // MOV-04
-        float height[2];
+        float bottom[2], pace[2];
         for (int n = 1; n <= 2; n++) {
             Yard y(0, n);
-            const uint16_t id = sim_spawn_prop(&y.sim, Kind::PanelWall, {10, 1.02f, 10});
+            const uint16_t id = sim_spawn_prop(&y.sim, Kind::PanelWall, {12, 1.02f, 10});
             y.run(0.5f);
             for (int p = 0; p < n; p++) {
-                const float side = p ? 1.0f : -1.0f;
-                y.stand({10 + side * (n == 2 ? 0.8f : 0.0f), 0, 11.0f}, 0.0f, p);
+                const float side = p ? 0.9f : -0.9f;
+                y.stand({12 + side, 0, 11.0f}, 0.0f, p);
+                y.look_at({12 + side, 1.0f, 10.1f}, p);
                 y.press(PressGrab, p);
                 CHECK(y.s().players[p].held == id);
             }
-            for (int p = 0; p < n; p++) y.in[p].pitch = 0.4f;
+            for (int p = 0; p < n; p++) { y.in[p].yaw = 0.0f; y.in[p].pitch = 0.4f; }
             y.run(2.0f);
-            height[n - 1] = find_prop(y.s(), id)->pos.y;
+            const Prop* wall = find_prop(y.s(), id);
+            bottom[n - 1] = 1e9f;
+            for (float x : {-1.2f, 1.2f}) bottom[n - 1] = std::min(bottom[n - 1], (wall->pos + wall->rot * glm::vec3(x, -1.0f, 0)).y);
+            pace[n - 1] = carry_speed(y.s().players[0]);
         }
-        CHECK(height[0] < 1.25f);                 // one rat cannot lift it off the ground
-        CHECK(height[1] > height[0] + 0.3f);      // two can
+        CHECK(bottom[0] < 0.08f);                 // alone, one side stays on the ground
+        CHECK(bottom[1] > 0.15f);                 // two carry it
+        CHECK(pace[0] < pace[1] && pace[1] < 0.95f);
     }
 
     void test_dispenser_and_scrap() {   // PRD-12 and the sources
@@ -260,35 +345,41 @@ namespace {
         const Slot& back = contracts()[0].slots[0];
         const uint16_t wall = spawn_panel(y, Kind::PanelWall, {1.0f, 1.05f, -1.32f}, 0.0f);
         y.run(0.5f);
-        y.stand(yard::CONSOLE + glm::vec3(0, 0, 1.0f), 0.0f);
-        y.press(PressUse);
-        CHECK(y.s().crane.operator_player == 0);
-
-        const auto drive = [&](glm::vec3 target) {
-            for (int i = 0; i < 600; i++) {
-                const glm::vec3 d = target - y.s().crane.hook;
-                if (glm::length(d) < 0.08f) break;
-                y.in[0].move_x = glm::clamp(d.x * 3.0f, -1.0f, 1.0f);    // yaw 0: right = +X, forward = -Z
-                y.in[0].move_y = glm::clamp(-d.z * 3.0f, -1.0f, 1.0f);
-                y.in[0].buttons = uint8_t(d.y > 0.04f ? BtnJump : d.y < -0.04f ? BtnDown : 0);
-                y.run(1.0f / 60.0f);
-            }
-            y.in[0].move_x = y.in[0].move_y = 0.0f;
-            y.in[0].buttons = 0;
-            y.run(1.0f);
-        };
-        drive({1.0f, 2.4f, -1.32f});
+        y.take_console();
+        y.gantry({1.0f, 2.4f, -1.32f});
         y.press(PressGrab);
-        CHECK(y.s().crane.attached == wall);
-        drive({1.0f, 4.5f, -1.32f});
+        CHECK(y.s().crane.hoist.attached == wall);
+        y.gantry({1.0f, 4.5f, -1.32f});
         CHECK(find_prop(y.s(), wall)->pos.y > 2.5f);
-        drive({back.pos.x, 4.5f, back.pos.z});
-        drive({back.pos.x, back.pos.y + 1.3f, back.pos.z});
+        CHECK((find_prop(y.s(), wall)->rot * glm::vec3(0, 1, 0)).y > 0.98f);
+        y.gantry({back.pos.x, 4.5f, back.pos.z});
+        y.gantry({back.pos.x, back.pos.y + 1.35f, back.pos.z});
+        y.run(3.0f);
         y.press(PressGrab);
         y.run(1.0f);
         CHECK(y.s().slots[0].prop == wall);
         y.press(PressUse);
         CHECK(y.s().crane.operator_player == NOBODY);
+    }
+
+    // ASM-04: hooked at one edge, a slab lifts there and drags the opposite edge.
+    void test_crane_drags_what_it_hooks_at_one_side() {
+        Yard y;
+        const uint16_t slab = spawn_panel(y, Kind::PanelSlab, {1.4f, 0.15f, -2.5f}, 0.0f);
+        y.run(0.3f);
+        y.take_console();
+        y.gantry({1.4f, 0.4f, -1.1f});
+        y.press(PressGrab);
+        CHECK(y.s().crane.hoist.attached == slab);
+        y.gantry({1.4f, 1.5f, -1.1f});
+        const Prop* p = find_prop(y.s(), slab);
+        const float a = (p->pos + p->rot * glm::vec3(0, 0, 1.32f)).y, b = (p->pos + p->rot * glm::vec3(0, 0, -1.32f)).y;
+        CHECK(a > 1.1f && b < 0.45f);
+        const float z = p->pos.z;
+        y.in[0].move_y = -1.0f;                   // south, back towards the console
+        y.run(1.5f);
+        CHECK(find_prop(y.s(), slab)->pos.z > z + 1.5f);
+        CHECK(y.s().crane.hoist.attached == slab);
     }
 
     void test_mortar_and_loose_panels() {   // ASM-05
@@ -309,7 +400,8 @@ namespace {
         const uint16_t trowel = y.first(Kind::Trowel);
         y.stand({back.pos.x, 0.2f, back.pos.z + 1.2f}, 0.0f);
         y.drop(trowel, y.s().players[0].pos + glm::vec3(0, 0.1f, -0.5f));
-        y.press(PressGrab);
+        y.grab(trowel);
+        y.in[0].yaw = 0.0f;
         CHECK(y.s().players[0].held == trowel);
         y.press(PressUse);
         CHECK(y.s().slots[0].mortared);
@@ -319,9 +411,245 @@ namespace {
         Yard y;
         y.stand({10, 0, 10}, 0.0f);
         const uint16_t sack = sim_spawn_prop(&y.sim, Kind::Cement, y.s().players[0].pos + glm::vec3(0, 0.3f, -1.5f));
-        physics::body_set_velocity(&y.sim.world, y.sim.bodies[sack].handle, {0, 0.5f, 10.0f});
+        physics::body_set_velocity(&y.sim.world, y.sim.bodies[sack].handle, {0, 0.5f, 8.0f});
         y.run(0.3f);
         CHECK(y.s().players[0].knocked > 0.0f);
+        CHECK(y.s().players[0].dead <= 0.0f);
+    }
+
+    void test_deaths() {   // DTH-01 .. DTH-07
+        {
+            Yard y;                                             // a slab from the crane
+            y.stand({12, 0, 10}, 0.0f);
+            const uint16_t slab = spawn_panel(y, Kind::PanelSlab, {12, 5.0f, 10}, 0.0f);
+            y.run(1.0f);
+            CHECK(y.s().players[0].dead > 0.0f && y.s().players[0].cause == Death::Crushed);
+            CHECK(y.s().contract.deaths == 1);
+            sim_remove_prop(&y.sim, slab);
+            y.run(tune::RESPAWN_SECONDS + 0.2f);
+            CHECK(y.s().players[0].dead <= 0.0f);
+            CHECK(glm::distance(y.s().players[0].pos, yard::SPAWN) < 2.5f);
+        }
+        {
+            Yard y;                                             // a wall tips over onto a rat ...
+            y.stand({12, 0, 10}, 0.0f);
+            const uint16_t wall = spawn_panel(y, Kind::PanelWall, {12, 1.05f, 8.9f}, 0.0f);
+            physics::body_set_angular_velocity(&y.sim.world, y.sim.bodies[wall].handle, {1.2f, 0, 0});
+            y.run(2.0f);
+            CHECK(y.s().players[0].dead > 0.0f);
+        }
+        {
+            Yard y;                                             // ... unless the doorway comes down around it
+            y.stand({12, 0, 10}, 0.0f);
+            const uint16_t door = spawn_panel(y, Kind::PanelDoor, {12, 1.05f, 9.2f}, 0.0f);
+            physics::body_set_angular_velocity(&y.sim.world, y.sim.bodies[door].handle, {1.2f, 0, 0});
+            y.run(2.0f);
+            CHECK(find_prop(y.s(), door)->pos.y < 0.4f);
+            CHECK(y.s().players[0].dead <= 0.0f);
+        }
+        {
+            Yard y;                                             // resting and gently carried things are harmless
+            y.stand({12, 0, 10}, 0.0f);
+            spawn_panel(y, Kind::PanelWall, {12, 1.02f, 8.5f}, 0.0f);
+            y.in[0].move_y = 1.0f;
+            y.in[0].buttons = BtnSprint;
+            y.run(2.0f);
+            CHECK(y.s().players[0].dead <= 0.0f && y.s().players[0].knocked <= 0.0f);
+        }
+        {
+            Yard y;                                             // falls
+            y.stand({12, 7.0f, 10}, 0.0f);
+            y.run(1.5f);
+            CHECK(y.s().players[0].dead > 0.0f && y.s().players[0].cause == Death::Fell);
+        }
+        {
+            Yard y;                                             // the river
+            const float z = -30.0f, x = river_centre(z);
+            y.stand({x, ground_height(x, z), z}, 0.0f);
+            y.run(tune::DROWN_SECONDS + 0.5f);
+            CHECK(y.s().players[0].dead > 0.0f && y.s().players[0].cause == Death::Drowned);
+        }
+        {
+            Yard y;                                             // the drum
+            y.s().mixer.state = MixerState::Mixing;
+            y.stand(yard::MIXER + glm::vec3(0, 1.3f, 0), 0.0f);
+            CHECK(y.s().players[0].dead > 0.0f && y.s().players[0].cause == Death::Mixed);
+        }
+        ContractState clean{0, 100.0f, true, 0, 0, 0.9f}, bloody = clean;
+        bloody.deaths = 4;
+        score(contracts()[0], &clean);
+        score(contracts()[0], &bloody);
+        CHECK(bloody.pay < clean.pay && bloody.pay > clean.pay / 2);
+    }
+
+    void test_terrain() {   // WLD-01 .. WLD-03
+        Yard y;
+        float lowest = 1e9f, highest = -1e9f;
+        for (float x = -94.7f; x < 96; x += 7.31f) {
+            for (float z = -94.3f; z < 96; z += 7.13f) {
+                const float h = ground_height(x, z);
+                lowest = std::min(lowest, h);
+                highest = std::max(highest, h);
+                physics::RayHit hit{};
+                CHECK(physics::world_raycast(&y.sim.world, {x, 40, z}, {0, -1, 0}, 60.0f, &hit));
+                CHECK(40.0f - hit.distance > h - 0.05f);            // the mesh, or something standing on it
+            }
+        }
+        CHECK(highest - lowest > 12.0f);
+        CHECK(lowest < tune::WATER_LEVEL - 1.0f);
+        for (const glm::vec3& at : {yard::MIXER, yard::MOLD[0], yard::MOLD[1], yard::FOUNDATION, yard::SPAWN, yard::PARKING[0]})
+            CHECK(std::fabs(ground_height(at.x, at.z)) < 0.001f);
+        CHECK(ground_height(yard::DACHA.x, yard::DACHA.z) == yard::DACHA.y);
+
+        // a sack rolling down a hill stays on top of the ground
+        const uint16_t sack = sim_spawn_prop(&y.sim, Kind::Cement, on_ground(-50.0f, 40.0f) + glm::vec3(0, 6, 0));
+        y.run(4.0f);
+        const Prop* p = find_prop(y.s(), sack);
+        CHECK(p && p->pos.y > ground_height(p->pos.x, p->pos.z) - 0.05f);
+    }
+
+    void test_driving() {   // VEH-01, VEH-06
+        for (int v = 0; v < tune::VEHICLES; v++) {
+            Yard y;
+            y.run(1.0f);
+            const float rest = y.s().vehicles[v].pos.y;
+            CHECK(std::fabs(rest) < 0.15f);
+            y.drive(v);
+            const glm::vec3 from = y.s().vehicles[v].pos;
+            y.in[0].move_y = 1.0f;
+            y.run(2.5f);
+            const glm::vec3 moved = y.s().vehicles[v].pos - from;
+            CHECK(moved.x > 3.0f && std::fabs(moved.z) < 1.0f);       // parked facing east
+            y.in[0].move_x = 1.0f;                                     // right is south from there
+            y.run(1.5f);
+            CHECK(y.s().vehicles[v].pos.z > from.z + 0.3f);
+            y.in[0].move_y = y.in[0].move_x = 0.0f;
+            y.in[0].buttons = BtnJump;
+            y.run(2.0f);
+            CHECK(glm::length(y.s().vehicles[v].vel) < 0.3f);
+            CHECK(glm::distance(eye_of(y.s().players[0]), vehicle_eye(y.s(), v)) < 0.01f);
+            y.in[0].buttons = 0;
+            y.press(PressRespawn);                                     // towed home
+            CHECK(glm::distance(y.s().vehicles[v].pos, yard::PARKING[v]) < 0.5f);
+            y.press(PressUse);
+            CHECK(y.s().players[0].vehicle == NOBODY && y.s().vehicles[v].driver == NOBODY);
+            y.run(0.5f);
+            CHECK(glm::distance(y.s().players[0].pos, y.s().vehicles[v].pos) > 1.2f);
+            CHECK(y.s().players[0].pos.y > 0.3f && y.s().players[0].pos.y < 0.8f);
+        }
+    }
+
+    void test_run_over() {   // DTH-02
+        Yard y(0, 2);
+        y.drive(1);
+        const glm::vec3 lorry = y.s().vehicles[1].pos;
+        y.stand({lorry.x + 11.0f, 0, lorry.z}, 0.0f, 1);
+        y.in[0].move_y = 1.0f;
+        for (int i = 0; i < 40 && y.s().players[1].dead <= 0.0f; i++) y.run(0.1f);
+        CHECK(y.s().players[1].dead > 0.0f && y.s().players[1].cause == Death::RunOver);
+        CHECK(y.s().players[0].dead <= 0.0f);
+    }
+
+    void test_bridge() {   // WLD-03: a loaded crane can cross the river
+        Yard y;
+        const int k = int(VehicleKind::Crane);
+        const float x = bridge_centre().x;
+        y.park(k, {x - 18.0f, 0.2f, ROAD_Z}, EAST);
+        y.drive(k);
+        y.in[0].move_y = 1.0f;
+        y.run(8.0f);
+        CHECK(y.s().vehicles[k].pos.x > x + 14.0f);
+        CHECK(y.s().vehicles[k].pos.y > -0.5f);
+    }
+
+    void test_digger_and_truck() {   // VEH-03, VEH-04, VEH-05
+        Yard y;
+        const int dig = int(VehicleKind::Digger), lorry = int(VehicleKind::Truck);
+        // the digger stands between the sand heap and the truck's hopper
+        y.park(lorry, {-14.0f, 0.1f, -9.2f}, 0.0f);
+        const glm::vec3 hop = hopper(y.s().vehicles[lorry]);
+        y.park(dig, {-14.0f, 0.1f, -3.4f}, glm::pi<float>());           // faces the sand
+        y.drive(dig);
+        y.press(PressThrow);
+        CHECK(y.s().vehicles[dig].working);
+        const auto arm = [&](float reach, float lift) {
+            for (int i = 0; i < 400; i++) {
+                const Vehicle& v = y.s().vehicles[dig];
+                const float dr = reach - v.reach, dl = lift - v.lift;
+                if (std::fabs(dr) + std::fabs(dl) < 0.08f) break;
+                y.in[0].move_y = glm::clamp(dr * 4.0f, -1.0f, 1.0f);
+                y.in[0].buttons = uint8_t(dl > 0.04f ? BtnJump : dl < -0.04f ? BtnDown : 0);
+                y.run(1.0f / 60.0f);
+            }
+            y.in[0].move_y = 0.0f;
+            y.in[0].buttons = 0;
+        };
+        arm(3.2f, 0.6f);
+        y.press(PressGrab);
+        CHECK(y.s().vehicles[dig].loads == tune::DIG_SCOOPS && y.s().vehicles[dig].load == Kind::Sand);
+        arm(2.6f, 3.0f);
+        for (int i = 0; i < 600; i++) {                                  // swing round to the hopper
+            const glm::vec3 b = bucket_at(y.s().vehicles[dig]) - y.s().vehicles[dig].pos, h = hop - y.s().vehicles[dig].pos;
+            const float error = std::remainder(std::atan2(h.x, -h.z) - std::atan2(b.x, -b.z), glm::two_pi<float>());
+            if (std::fabs(error) < 0.03f) break;
+            y.in[0].move_x = glm::clamp(error * 3.0f, -1.0f, 1.0f);
+            y.run(1.0f / 60.0f);
+        }
+        y.in[0].move_x = 0.0f;
+        arm(glm::length(glm::vec2(hop.x - y.s().vehicles[dig].pos.x, hop.z - y.s().vehicles[dig].pos.z)), 3.0f);
+        y.press(PressGrab);
+        CHECK(y.s().vehicles[dig].loads == 0);
+        CHECK(y.s().vehicles[lorry].mixer.count[IngSand] == tune::DIG_SCOOPS);
+        y.press(PressUse);
+
+        Mixer& m = y.s().vehicles[lorry].mixer;
+        m.count[IngCement] = 2;
+        m.count[IngGravel] = 4;
+        m.count[IngWater] = 2;
+        y.drive(lorry);
+        y.press(PressRotate);
+        CHECK(m.state == MixerState::Mixing);
+        y.run(tune::MIX_SECONDS + 0.5f);
+        CHECK(m.state == MixerState::Ready && m.quality > 0.99f && m.buckets_left == 8);
+        y.press(PressUse);
+
+        // back it up to mold 0 and pour from the chute
+        y.park(lorry, {yard::MOLD[0].x, 0.1f, yard::MOLD[0].z - 5.0f}, 0.0f);
+        y.drive(lorry);
+        y.press(PressThrow);
+        y.in[0].buttons = BtnJump;
+        y.run(tune::POUR_SECONDS * 1.5f);
+        CHECK(y.s().molds[0].buckets == tune::BUCKETS_PER_PANEL);
+        CHECK(m.buckets_left == 6);
+    }
+
+    void test_mobile_crane() {   // VEH-02
+        Yard y;
+        const int k = int(VehicleKind::Crane);
+        y.park(k, {-30.0f + 45.0f, 0.1f, -13.0f}, 0.0f);
+        const glm::vec3 tip = boom_tip(y.s().vehicles[k]);
+        const uint16_t wall = spawn_panel(y, Kind::PanelWall, {tip.x, 1.05f, tip.z}, 0.0f);
+        y.drive(k);
+        y.press(PressThrow);
+        const auto hold = [&](Buttons b, float seconds) { y.in[0].buttons = b; y.run(seconds); y.in[0].buttons = 0; y.run(0.5f); };
+        for (int i = 0; i < 40 && y.s().vehicles[k].hoist.hook.y > 2.4f; i++) hold(BtnDown, 0.1f);
+        y.press(PressGrab);
+        CHECK(y.s().vehicles[k].hoist.attached == wall);
+        y.in[0].move_y = -1.0f;                                         // boom up
+        y.run(2.0f);
+        y.in[0].move_y = 0.0f;
+        y.run(2.0f);
+        CHECK(find_prop(y.s(), wall)->pos.y > 1.8f);
+        const float before = std::atan2(y.s().vehicles[k].hoist.hook.x - 15.0f, 13.0f);
+        y.in[0].move_x = 1.0f;
+        y.run(2.0f);
+        y.in[0].move_x = 0.0f;
+        y.run(1.0f);
+        CHECK(std::atan2(y.s().vehicles[k].hoist.hook.x - 15.0f, 13.0f) > before + 0.1f);
+        CHECK((y.s().vehicles[k].rot * glm::vec3(0, 1, 0)).y > 0.97f);     // it does not tip over
+        CHECK(y.s().vehicles[k].hoist.attached == wall);
+        y.press(PressGrab);
+        CHECK(y.s().vehicles[k].hoist.attached == 0);
     }
 
     void test_contracts_and_scoring() {   // ASM-06, CON-01, CON-03, CON-04, CON-06
@@ -375,19 +703,6 @@ namespace {
             y.press(PressUse);
             y.run(1.0f);
         };
-        const auto drive = [&](glm::vec3 target) {
-            for (int i = 0; i < 900; i++) {
-                const glm::vec3 d = target - y.s().crane.hook;
-                if (glm::length(d) < 0.06f) break;
-                y.in[0].move_x = glm::clamp(d.x * 3.0f, -1.0f, 1.0f);
-                y.in[0].move_y = glm::clamp(-d.z * 3.0f, -1.0f, 1.0f);
-                y.in[0].buttons = uint8_t(d.y > 0.04f ? BtnJump : d.y < -0.04f ? BtnDown : 0);
-                y.run(1.0f / 60.0f);
-            }
-            y.in[0].move_x = y.in[0].move_y = 0.0f;
-            y.in[0].buttons = 0;
-            y.run(1.5f);
-        };
         const auto crane_to_slot = [&](int slot) {
             const Slot& s = c.slots[size_t(slot)];
             uint16_t id = 0;
@@ -395,19 +710,20 @@ namespace {
                 if (p.kind == s.kind && !(p.flags & PropSlotted)) id = p.id;
             CHECK(id != 0);
             if (!id) return;
-            y.stand(yard::CONSOLE + glm::vec3(0, 0, 1.0f), 0.0f);
-            y.press(PressUse);
+            y.take_console();
             const glm::vec3 at = find_prop(y.s(), id)->pos;
-            const float top = prop_half_extents(s.kind).y + 0.25f;
-            drive({at.x, 6.0f, at.z});
-            drive({at.x, at.y + top, at.z});
+            const float top = lift_points(s.kind)[0].y;
+            y.gantry({at.x, 5.5f, at.z});
+            y.gantry({at.x, at.y + top + 0.1f, at.z});
             y.press(PressGrab);
-            CHECK(y.s().crane.attached == id);
-            drive({y.s().crane.hook.x, 6.5f, y.s().crane.hook.z});
+            CHECK(y.s().crane.hoist.attached == id);
+            y.gantry({at.x, 6.2f, at.z});
             const int turn = std::fabs(s.yaw) > 0.1f ? 1 : 0;
-            while ((y.s().crane.turn & 1) != turn) y.press(PressRotate);
-            drive({s.pos.x, 6.5f, s.pos.z});
-            drive({s.pos.x, s.pos.y + top + 0.1f, s.pos.z});
+            while ((y.s().crane.hoist.turn & 1) != turn) y.press(PressRotate);
+            y.gantry({s.pos.x, 6.2f, s.pos.z});
+            y.run(4.0f);
+            y.gantry({s.pos.x, s.pos.y + top + 0.1f, s.pos.z});
+            y.run(3.0f);
             y.press(PressGrab);
             y.run(2.0f);
             CHECK(y.s().slots[size_t(slot)].prop == id);
@@ -434,8 +750,9 @@ namespace {
             y.stand({s.pos.x + out[i].x, 0.0f, s.pos.z + out[i].z}, yaw[i]);
             if (y.s().players[0].held != trowel) {
                 y.drop(trowel, y.s().players[0].pos + forward_of(yaw[i]) * 0.5f);
-                y.press(PressGrab);
+                y.grab(trowel);
             }
+            y.in[0].yaw = yaw[i];
             y.press(PressUse);
             CHECK(y.s().slots[size_t(i)].mortared);
         }
@@ -450,8 +767,7 @@ namespace {
         CHECK(sim_add_player(&y.sim, "fifth") == -1);
         const uint16_t id = sim_spawn_prop(&y.sim, Kind::Sand, y.s().players[3].pos + glm::vec3(0, 0, -0.8f));
         y.run(0.3f);
-        y.press(PressGrab, 3);
-        CHECK(y.s().players[3].held == id);
+        y.grab(id, 3);
         sim_remove_player(&y.sim, 3);
         y.run(0.3f);
         CHECK((find_prop(y.s(), id)->flags & PropHeld) == 0);
@@ -459,22 +775,24 @@ namespace {
     }
 }
 
-#define RUN(t) do { const int before = g_failures; t(); std::printf("%s %s\n", g_failures == before ? "pass" : "FAIL", #t); std::fflush(stdout); } while (0)
-
-int main() {
-    RUN(test_walk_and_jump);
-    RUN(test_respawn);
-    RUN(test_grab_carry_throw);
-    RUN(test_panel_needs_two);
-    RUN(test_dispenser_and_scrap);
-    RUN(test_mixing);
-    RUN(test_molding);
-    RUN(test_snap_and_order);
-    RUN(test_crane);
-    RUN(test_mortar_and_loose_panels);
-    RUN(test_knockdown);
-    RUN(test_contracts_and_scoring);
-    RUN(test_players_come_and_go);
-    RUN(test_full_contract_with_the_crane);
+// sim_test [part parts]: runs every parts-th test, so ctest can run them side by side.
+int main(int argc, char** argv) {
+    const int part = argc > 2 ? std::atoi(argv[1]) : 0, parts = argc > 2 ? std::atoi(argv[2]) : 1;
+#define T(t) {#t, t}
+    const struct { const char* name; void (*run)(); } tests[] = {
+        T(test_full_contract_with_the_crane), T(test_molding), T(test_deaths), T(test_driving), T(test_crane),
+        T(test_mixing), T(test_digger_and_truck), T(test_mobile_crane), T(test_contracts_and_scoring),
+        T(test_crane_drags_what_it_hooks_at_one_side), T(test_walk_and_jump), T(test_respawn), T(test_grab_carry_throw),
+        T(test_things_hang_from_where_they_are_held), T(test_panel_needs_two), T(test_dispenser_and_scrap),
+        T(test_snap_and_order), T(test_mortar_and_loose_panels), T(test_knockdown), T(test_players_come_and_go),
+        T(test_terrain), T(test_run_over), T(test_bridge)};
+    int n = 0;
+    for (const auto& t : tests) {
+        if (n++ % parts != part) continue;
+        const int before = g_failures;
+        t.run();
+        std::printf("%s %s\n", g_failures == before ? "pass" : "FAIL", t.name);
+        std::fflush(stdout);
+    }
     return TEST_RESULT();
 }

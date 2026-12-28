@@ -49,6 +49,8 @@ namespace spaghetti::physics {
         float friction = 0.6f;
         float restitution = 0.0f;
         uint32_t user = 0;
+        glm::vec3 com_offset{0.0f}; // moves the centre of mass away from the shape's own
+        bool continuous = false;    // see body_set_continuous
     };
     uint32_t body_create(World* w, const BoxBodyDesc& desc);
 
@@ -58,6 +60,13 @@ namespace spaghetti::physics {
     // Force (N) applied at a world space point for the next step. Wakes the body.
     void body_add_force_at(World* w, uint32_t handle, glm::vec3 force, glm::vec3 world_point);
     void body_activate(World* w, uint32_t handle);
+    // Impulses change the velocity at once, so several pulls on one body can be solved one after another.
+    void body_add_impulse_at(World* w, uint32_t handle, glm::vec3 impulse, glm::vec3 world_point);
+    void body_add_angular_impulse(World* w, uint32_t handle, glm::vec3 impulse);
+    // Velocity change of `world_point` per unit of impulse applied there (its inverse is the effective
+    // mass). Zero for bodies that are not dynamic.
+    glm::mat3 body_inverse_mass_at(World* w, uint32_t handle, glm::vec3 world_point);
+    glm::mat3 body_inverse_inertia(World* w, uint32_t handle);   // world space
 
     struct RayHit {
         float distance;
@@ -82,7 +91,8 @@ namespace spaghetti::physics {
     // Triangles are single-sided: keep the winding of the render mesh (counter-clockwise front faces).
     uint32_t body_create_from_mesh(World* w, const glm::vec3* positions, size_t stride_bytes, uint32_t vertex_count,
                                    const uint32_t* indices, uint32_t index_count,
-                                   glm::vec3 pos, glm::quat rot, BodyType type, float scale = 1.0f);
+                                   glm::vec3 pos, glm::quat rot, BodyType type, float scale = 1.0f,
+                                   float friction = 0.2f, uint32_t user = 0);
 
     void body_destroy(World* w, uint32_t handle);
     void body_set_transform(World* w, uint32_t handle, glm::vec3 pos, glm::quat rot);
@@ -120,4 +130,28 @@ namespace spaghetti::physics {
     void character_set_position(World* w, Character* c, glm::vec3 pos);
     // Force (N) the character can push dynamic bodies with.
     void character_set_strength(Character* c, float newtons);
+    // Velocity of whatever the character stands on (0 on static ground or in the air).
+    glm::vec3 character_ground_velocity(Character* c);
+
+    // --- vehicles: a dynamic box body on sprung wheels or tracks. Forward is local -Z ---------------
+    struct WheelDesc {
+        glm::vec3 pos{0.0f};        // where the suspension is attached, local
+        float radius = 0.4f, width = 0.25f;
+        bool steer = false, drive = false;
+    };
+    struct VehicleDesc {
+        BoxBodyDesc chassis;
+        const WheelDesc* wheels = nullptr;   // in left/right pairs (left first) for tracked vehicles
+        uint32_t wheel_count = 0;
+        float suspension_min = 0.05f, suspension_max = 0.35f;
+        float torque = 500.0f;
+        float max_steer = 0.6f;     // radians
+        bool tracked = false;       // steers by driving the tracks at different speeds
+    };
+    struct VehicleImpl;
+    struct Vehicle { VehicleImpl* impl = nullptr; uint32_t body = INVALID_BODY; };
+    bool vehicle_create(World* w, Vehicle* v, const VehicleDesc& d);
+    void vehicle_destroy(World* w, Vehicle* v);          // also destroys the body
+    void vehicle_drive(World* w, Vehicle* v, float forward, float right, float brake);   // -1..1, -1..1, 0..1
+    float vehicle_wheel_drop(const Vehicle* v, uint32_t wheel);   // current suspension length (m)
 }

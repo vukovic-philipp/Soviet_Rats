@@ -27,6 +27,10 @@
 #include "Jolt/Physics/Collision/CastResult.h"
 #include "Jolt/Physics/Collision/NarrowPhaseQuery.h"
 #include "Jolt/Physics/Body/BodyLock.h"
+#include "Jolt/Physics/Collision/Shape/OffsetCenterOfMassShape.h"
+#include "Jolt/Physics/Vehicle/VehicleConstraint.h"
+#include "Jolt/Physics/Vehicle/WheeledVehicleController.h"
+#include "Jolt/Physics/Vehicle/TrackedVehicleController.h"
 
 JPH_SUPPRESS_WARNINGS
 
@@ -155,7 +159,8 @@ namespace spaghetti::physics {
 
     uint32_t body_create_from_mesh(World* w, const glm::vec3* positions, size_t stride_bytes, uint32_t vertex_count,
                                    const uint32_t* indices, uint32_t index_count,
-                                   glm::vec3 pos, glm::quat rot, BodyType type, float scale) {
+                                   glm::vec3 pos, glm::quat rot, BodyType type, float scale,
+                                   float friction, uint32_t user) {
         if (type == BodyType::Dynamic) {
             SDL_Log("body_create_from_mesh: mesh bodies must be Static or Kinematic");
             return INVALID_BODY;
@@ -194,6 +199,8 @@ namespace spaghetti::physics {
             JPH::Quat(rot.x, rot.y, rot.z, rot.w),
             type == BodyType::Static ? JPH::EMotionType::Static : JPH::EMotionType::Kinematic,
             type == BodyType::Static ? L::STATIC : L::MOVING);
+        bcs.mFriction = friction;
+        bcs.mUserData = user;
         JPH::BodyID id = w->impl->sys.GetBodyInterface().CreateAndAddBody(bcs, JPH::EActivation::Activate);
         if (id.IsInvalid()) {
             SDL_Log("body_create_from_mesh: body creation failed (out of bodies?)");
@@ -316,6 +323,8 @@ namespace spaghetti::physics {
             if (r.HasError()) { SDL_Log("body_create: %s", r.GetError().c_str()); return INVALID_BODY; }
             shape = r.Get();
         }
+        if (d.com_offset != glm::vec3(0.0f))
+            shape = new JPH::OffsetCenterOfMassShape(shape, JPH::Vec3(d.com_offset.x, d.com_offset.y, d.com_offset.z));
 
         JPH::BodyCreationSettings bcs(shape, JPH::RVec3(d.pos.x, d.pos.y, d.pos.z),
             JPH::Quat(d.rot.x, d.rot.y, d.rot.z, d.rot.w).Normalized(),
@@ -325,6 +334,9 @@ namespace spaghetti::physics {
         bcs.mFriction = d.friction;
         bcs.mRestitution = d.restitution;
         bcs.mUserData = d.user;
+        if (d.continuous) bcs.mMotionQuality = JPH::EMotionQuality::LinearCast;
+        // sliding over the seams of the terrain mesh must not trip things up
+        bcs.mEnhancedInternalEdgeRemoval = d.type == Dynamic;
         if (d.type == Dynamic && d.mass > 0.0f) {
             bcs.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;
             bcs.mMassPropertiesOverride.mMass = d.mass;
@@ -383,4 +395,143 @@ namespace spaghetti::physics {
     }
 
     void character_set_strength(Character* c, float newtons) { c->impl->ch->SetMaxStrength(newtons); }
+
+    glm::vec3 character_ground_velocity(Character* c) {
+        const JPH::Vec3 v = c->impl->ch->GetGroundVelocity();
+        return {v.GetX(), v.GetY(), v.GetZ()};
+    }
+
+    void body_add_impulse_at(World* w, uint32_t handle, glm::vec3 j, glm::vec3 p) {
+        w->impl->sys.GetBodyInterface().AddImpulse(JPH::BodyID(handle), JPH::Vec3(j.x, j.y, j.z), JPH::RVec3(p.x, p.y, p.z));
+    }
+
+    void body_add_angular_impulse(World* w, uint32_t handle, glm::vec3 j) {
+        w->impl->sys.GetBodyInterface().AddAngularImpulse(JPH::BodyID(handle), JPH::Vec3(j.x, j.y, j.z));
+    }
+
+    glm::mat3 body_inverse_inertia(World* w, uint32_t handle) {
+        const JPH::BodyLockRead lock(w->impl->sys.GetBodyLockInterface(), JPH::BodyID(handle));
+        if (!lock.Succeeded() || !lock.GetBody().IsDynamic()) return glm::mat3(0.0f);
+        const JPH::Mat44 m = lock.GetBody().GetInverseInertia();
+        glm::mat3 out;
+        for (int c = 0; c < 3; c++) {
+            const JPH::Vec3 col = m.GetColumn3(JPH::uint(c));
+            out[c] = {col.GetX(), col.GetY(), col.GetZ()};
+        }
+        return out;
+    }
+
+    glm::mat3 body_inverse_mass_at(World* w, uint32_t handle, glm::vec3 p) {
+        glm::vec3 com;
+        float inv_mass;
+        {
+            const JPH::BodyLockRead lock(w->impl->sys.GetBodyLockInterface(), JPH::BodyID(handle));
+            if (!lock.Succeeded() || !lock.GetBody().IsDynamic()) return glm::mat3(0.0f);
+            const JPH::RVec3 c = lock.GetBody().GetCenterOfMassPosition();
+            com = {c.GetX(), c.GetY(), c.GetZ()};
+            inv_mass = lock.GetBody().GetMotionProperties()->GetInverseMass();
+        }
+        const glm::vec3 r = p - com;
+        const glm::mat3 cross(0.0f, r.z, -r.y, -r.z, 0.0f, r.x, r.y, -r.x, 0.0f);   // cross * v = r x v
+        return glm::mat3(inv_mass) - cross * body_inverse_inertia(w, handle) * cross;
+    }
+
+    // --- vehicles ---------------------------------------------------------------------------------
+    struct VehicleImpl {
+        JPH::Ref<JPH::VehicleConstraint> constraint;
+        bool tracked = false;
+    };
+
+    bool vehicle_create(World* w, Vehicle* v, const VehicleDesc& d) {
+        v->body = body_create(w, d.chassis);
+        if (v->body == INVALID_BODY) return false;
+
+        JPH::VehicleConstraintSettings vs;
+        vs.mForward = JPH::Vec3(0, 0, -1);
+        const auto common = [&](JPH::WheelSettings* ws, const WheelDesc& wd) {
+            ws->mPosition = JPH::Vec3(wd.pos.x, wd.pos.y, wd.pos.z);
+            ws->mWheelForward = JPH::Vec3(0, 0, -1);
+            ws->mSuspensionMinLength = d.suspension_min;
+            ws->mSuspensionMaxLength = d.suspension_max;
+            ws->mSuspensionSpring = JPH::SpringSettings(JPH::ESpringMode::FrequencyAndDamping, 2.2f, 0.7f);
+            ws->mRadius = wd.radius;
+            ws->mWidth = wd.width;
+            vs.mWheels.push_back(ws);
+        };
+        if (d.tracked) {
+            auto* c = new JPH::TrackedVehicleControllerSettings;
+            c->mEngine.mMaxTorque = d.torque;
+            for (int side = 0; side < 2; side++) c->mTracks[side].mDrivenWheel = JPH::uint(side);
+            for (uint32_t i = 0; i < d.wheel_count; i++) {
+                c->mTracks[i % 2].mWheels.push_back(i);
+                common(new JPH::WheelSettingsTV, d.wheels[i]);
+            }
+            vs.mController = c;
+        } else {
+            auto* c = new JPH::WheeledVehicleControllerSettings;
+            c->mEngine.mMaxTorque = d.torque;
+            int driven = 0;
+            for (uint32_t i = 0; i < d.wheel_count; i++) {
+                auto* ws = new JPH::WheelSettingsWV;
+                ws->mMaxSteerAngle = d.wheels[i].steer ? d.max_steer : 0.0f;
+                ws->mMaxBrakeTorque = 3000.0f;
+                common(ws, d.wheels[i]);
+                if (i % 2 == 0 && i + 1 < d.wheel_count && d.wheels[i].drive) {
+                    JPH::VehicleDifferentialSettings diff;
+                    diff.mLeftWheel = int(i);
+                    diff.mRightWheel = int(i) + 1;
+                    c->mDifferentials.push_back(diff);
+                    driven++;
+                }
+            }
+            for (JPH::VehicleDifferentialSettings& diff : c->mDifferentials) diff.mEngineTorqueRatio = 1.0f / float(driven);
+            vs.mController = c;
+        }
+
+        {
+            const JPH::BodyLockWrite lock(w->impl->sys.GetBodyLockInterface(), JPH::BodyID(v->body));
+            if (!lock.Succeeded()) return false;
+            v->impl = new VehicleImpl{new JPH::VehicleConstraint(lock.GetBody(), vs), d.tracked};
+        }
+        v->impl->constraint->SetVehicleCollisionTester(new JPH::VehicleCollisionTesterCastCylinder(L::MOVING));
+        w->impl->sys.AddConstraint(v->impl->constraint);
+        w->impl->sys.AddStepListener(v->impl->constraint);
+        return true;
+    }
+
+    void vehicle_destroy(World* w, Vehicle* v) {
+        if (v->impl) {
+            w->impl->sys.RemoveStepListener(v->impl->constraint);
+            w->impl->sys.RemoveConstraint(v->impl->constraint);
+            delete v->impl;
+            v->impl = nullptr;
+        }
+        if (v->body != INVALID_BODY) body_destroy(w, v->body);
+        v->body = INVALID_BODY;
+    }
+
+    void vehicle_drive(World* w, Vehicle* v, float forward, float right, float brake) {
+        if (!v->impl) return;
+        if (forward != 0.0f || right != 0.0f) body_activate(w, v->body);
+        if (v->impl->tracked) {
+            auto* c = static_cast<JPH::TrackedVehicleController*>(v->impl->constraint->GetController());
+            float left_ratio = 1.0f, right_ratio = 1.0f;
+            if (std::fabs(forward) < 0.05f && std::fabs(right) > 0.05f) {
+                // spin on the spot
+                forward = std::fabs(right);
+                (right > 0.0f ? right_ratio : left_ratio) = -1.0f;
+            } else if (std::fabs(right) > 0.05f) {
+                (right > 0.0f ? right_ratio : left_ratio) = 1.0f - 0.6f * std::fabs(right);
+            }
+            c->SetDriverInput(forward, left_ratio, right_ratio, brake);
+        } else {
+            static_cast<JPH::WheeledVehicleController*>(v->impl->constraint->GetController())
+                ->SetDriverInput(forward, right, brake, 0.0f);
+        }
+    }
+
+    float vehicle_wheel_drop(const Vehicle* v, uint32_t wheel) {
+        if (!v->impl || wheel >= v->impl->constraint->GetWheels().size()) return 0.0f;
+        return v->impl->constraint->GetWheel(wheel)->GetSuspensionLength();
+    }
 }

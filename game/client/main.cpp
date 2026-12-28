@@ -7,12 +7,12 @@
 namespace {
     const char* USAGE =
         "Soviet Rats\n"
-        "  --host [contract 1-5]   start hosting at once\n"
+        "  --host [contract 1-6]   start hosting at once\n"
         "  --join <address>        join a host at once\n"
         "  --name <name>\n"
         "  --port <udp port>       default 27015\n"
         "  --assets <folder>\n"
-        "  --screenshot <file.bmp> [--view menu|yard|site|crane]   render a staged scene and quit\n"
+        "  --screenshot <file.bmp> [--view menu|yard|site|crane|eyes|cab|seat|truck|river|hill|dacha|grave]   render a staged scene and quit\n"
         "  --seconds <n>           hidden window, quit after n seconds (automated checks)\n";
 
     bool exists(const std::string& path) { return SDL_GetPathInfo(path.c_str(), nullptr); }
@@ -53,7 +53,7 @@ int main(int argc, char** argv) {
             return is("--help") ? 0 : 1;
         }
     }
-    if (o.staged() && o.view != "menu") o.contract = 2;
+    if (o.staged() && o.view != "menu") o.contract = o.view == "dacha" ? 4 : 2;
 
     spaghetti::engine::Engine engine{};
     if (!spaghetti::engine::engine_create(&engine, "Soviet Rats", o.hidden())) {

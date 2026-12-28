@@ -7,11 +7,12 @@ Read `docs/GDD.md` first: requirement IDs, constants and invariants live there.
     powershell -ExecutionPolicy Bypass -File tools\setup_windows.ps1   # once: local toolchain into .deps\
     powershell -ExecutionPolicy Bypass -File tools\build.ps1           # configure, build, run all tests
     build\bin\SovietRats.exe                                           # play
-    build\bin\sim_test.exe                                             # game rules, headless
+    build\bin\sim_test.exe                                             # game rules, headless; "sim_test 0 4" runs a quarter
+    tools\build.ps1 -BuildDir build_dev                                # when build\ is in use by a running game
 
 Automated checks without a visible window:
 
-    build\bin\SovietRats.exe --screenshot shot.bmp --view site         # menu | yard | site | crane
+    build\bin\SovietRats.exe --screenshot shot.bmp --view site         # menu | yard | site | crane | eyes | cab | seat | truck | river | hill | dacha | grave
     build\bin\SovietRats.exe --host 2 --seconds 10
     build\bin\SovietRats.exe --join 127.0.0.1 --seconds 5 --screenshot join.bmp
 
@@ -24,7 +25,9 @@ Look at a screenshot after any change to rendering, HUD or assets.
 | `engine/` | forked SpaghettiEngine (renderer, physics, input, audio, sockets) |
 | `game/sim/state.hpp` | replicated state: plain data |
 | `game/sim/rules.cpp` | yard layout, shapes, contracts, snapping, interaction, movement (shared by host and client) |
-| `game/sim/sim.cpp` | authoritative simulation |
+| `game/sim/terrain.cpp` | height of the land, river, trees, fence: shared, deterministic |
+| `game/sim/sim.cpp` | authoritative simulation: rats, pulls (paws and cables), stations, deaths |
+| `game/sim/vehicles.cpp` | hoists, mobile crane, cement truck, excavator |
 | `game/sim/tuning.hpp` | every tunable number |
 | `game/net/` | wire format, host, client, prediction |
 | `game/client/` | menu, camera, drawing, HUD, sound |
@@ -35,6 +38,8 @@ Look at a screenshot after any change to rendering, HUD or assets.
 - A new field in `GameState` must also be added to `write_state` / `read_state` and bump `PROTOCOL_VERSION`.
 - A new station needs: collision in `build_level`, a model in `make_assets.py`, its name in `MODELS`
   (`client/scene.cpp`), drawing in `draw_stations`, and a test.
+- Ground is not flat: use `ground_height(x, z)`, never y = 0, outside the levelled yard.
+- Move held or hanging things only through `apply_pulls`; do not set their velocity.
 - Panel openings are defined twice and must match: `prop_shape` (rules.cpp) and `panels()` (make_assets.py).
 - Regenerate models: `blender --background --factory-startup --python tools\make_assets.py`
 - A human does the playtesting. Never report a **P** check as verified.

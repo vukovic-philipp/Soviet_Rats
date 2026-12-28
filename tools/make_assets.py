@@ -20,7 +20,8 @@ C = {
     "paper": "#d8b98a", "red": "#c8463a", "mustard": "#e0a526", "blue": "#3f6f9e", "water": "#5fb4e6",
     "metal": "#79838c", "metal_dark": "#4b5258", "rust": "#a65a32", "wood": "#9a6a3c", "white": "#f2efe6",
     "fur": "#9a8577", "fur_light": "#d9cbbb", "pink": "#e89a9a", "black": "#241d1d", "green": "#5b8c4a",
-    "glass": "#9fd0e8", "onion": "#d9a441", "onion_dark": "#b97f2c", "overall": "#4f6d8a",
+    "glass": "#9fd0e8", "pine": "#3f6b45", "pine_light": "#4f8052", "leaf": "#8fb04a", "bark": "#6e4a2f",
+    "rubber": "#2f2d2e", "grass": "#7f9a48", "onion": "#d9a441", "onion_dark": "#b97f2c", "overall": "#4f6d8a",
 }
 
 
@@ -384,7 +385,7 @@ def mold_and_crane():
             box((x, 0.08, z), (0.7, 0.16, 0.7), "concrete_dark")
             for k in range(4):
                 rod((x - 0.14, 0.4 + k * 1.6, z), (x + 0.14, 1.7 + k * 1.6, z), 0.03, "black", 4)
-        box((0, 7.2, z), (12.6, 0.2, 0.24), "metal_dark")
+        box((-0.75, 7.2, z), (14.1, 0.2, 0.24), "metal_dark")   # reaches out over the molds
     export("crane_runway")
 
     for x in (-0.18, 0.18):
@@ -419,13 +420,6 @@ def mold_and_crane():
 
 
 def scenery():
-    box((0, -0.25, 0), (60, 0.5, 60), "ground")
-    for _ in range(90):
-        x, z = random.uniform(-28, 28), random.uniform(-28, 28)
-        s = random.uniform(0.5, 2.6)
-        cylinder((x, 0.002 + random.random() * 0.004, z), s, 0.004, "ground_dark", sides=7)
-    export("ground")
-
     box((0, 0.1, 0), (7.2, 0.2, 4.2), "concrete_dark")
     for x in (-3.6, 3.6):
         for z in (-2.1, 2.1):
@@ -484,6 +478,184 @@ def scenery():
     export("block")
 
 
+# --- vehicles, origin on the ground between the wheels, facing -Z -------------------------------
+def cab(color, roof=True):
+    """An open cab: the driver looks out between the pillars (first person)."""
+    box((0, 0.98, -1.9), (1.7, 0.08, 1.2), "metal_dark")
+    box((0, 1.17, -2.47), (1.7, 0.42, 0.08), color)
+    box((0, 1.2, -1.3), (1.7, 0.5, 0.08), color)
+    for x in (-0.82, 0.82):
+        box((x, 1.12, -1.9), (0.06, 0.3, 1.2), color)
+        for z in (-2.46, -1.32):
+            rod((x, 1.2, z), (x, 2.38, z), 0.018, "metal_dark", 6)
+        rod((x, 2.38, -2.46), (x, 2.38, -1.32), 0.02, "metal_dark", 6)
+    if roof:
+        box((0, 2.42, -1.89), (1.76, 0.08, 1.26), color)
+    else:
+        rod((-0.82, 2.38, -2.46), (0.82, 2.38, -2.46), 0.035, "metal_dark", 6)
+        rod((-0.82, 2.38, -1.32), (0.82, 2.38, -1.32), 0.035, "metal_dark", 6)
+    for x in (-0.4, 0.4):
+        box((x, 1.12, -1.65), (0.5, 0.16, 0.45), "black")
+        box((x, 1.36, -1.42), (0.5, 0.4, 0.1), "black")
+    rod((-0.4, 1.1, -2.4), (-0.4, 1.32, -2.25), 0.025, "metal_dark", 6)
+    cylinder((-0.4, 1.34, -2.23), 0.17, 0.03, "black", (0.7, 0, 0), sides=12)
+    for x in (-0.6, 0.6):
+        cylinder((x, 1.12, -2.53), 0.11, 0.05, "mustard", (math.pi / 2, 0, 0), sides=10)
+    onion((0, 1.18, -2.51), 0.26)
+    box((0, 0.86, -2.55), (1.75, 0.16, 0.12), "metal_dark")
+
+
+def chassis():
+    for x in (-0.45, 0.45):
+        box((x, 0.8, 0), (0.18, 0.22, 4.9), "metal_dark")
+    for z in (-1.75, 0.95, 1.9):
+        rod((-0.8, 0.5, z), (0.8, 0.5, z), 0.06, "black", 6)
+    for x in (-0.85, 0.85):
+        box((x, 0.98, 1.42), (0.34, 0.05, 2.0), "metal_dark")
+
+
+def vehicles():
+    chassis()
+    cab("blue")
+    for z in (-0.6, 1.7):
+        rod((-0.6, 0.9, z), (-0.35, 1.35, z), 0.06, "metal_dark", 6)
+        rod((0.6, 0.9, z), (0.35, 1.35, z), 0.06, "metal_dark", 6)
+    cylinder((0, 2.08, 2.2), 0.2, 0.3, "metal", top=0.48, sides=10)
+    for x in (-0.35, 0.35):
+        rod((x, 0.95, 2.35), (x, 2.0, 2.25), 0.035, "metal_dark", 6)
+    export("truck_body")
+
+    # chute: origin at its pivot, pours towards +Z
+    box((0, -0.24, 0.95), (0.42, 0.04, 1.95), "metal", (0.2, 0, 0))
+    for x in (-0.21, 0.21):
+        box((x, -0.16, 0.95), (0.04, 0.18, 1.95), "metal", (0.2, 0, 0))
+    export("truck_chute")
+
+    chassis()
+    cab("mustard", roof=False)
+    box((0, 0.98, 1.1), (1.5, 0.12, 2.0), "metal_dark")
+    for x in (-1.0, 1.0):
+        for z in (-0.4, 2.3):
+            box((x, 0.8, z), (0.5, 0.12, 0.16), "mustard")
+            rod((x * 1.2, 0.75, z), (x * 1.2, 0.3, z), 0.05, "metal", 6)
+    export("crane_body")
+
+    # turns with the boom; origin on the ground under the boom pivot
+    cylinder((0, 1.12, 0), 0.6, 0.16, "black", sides=16)
+    box((0, 1.5, 0.35), (1.3, 0.6, 1.1), "mustard")
+    box((0, 1.5, 0.95), (1.4, 0.7, 0.3), "concrete_dark")
+    for x in (-0.28, 0.28):
+        box((x, 1.85, 0), (0.1, 0.4, 0.5), "mustard")
+    onion((0.0, 1.55, 1.13), 0.3)
+    export("crane_house")
+
+    box((0, 0, -2.1), (0.36, 0.4, 4.3), "mustard")
+    for k in range(5):
+        box((0, 0, -0.5 - k * 0.8), (0.38, 0.3, 0.12), "black")
+    export("boom_outer")
+    # origin at the tip, runs back along +Z
+    box((0, 0, 2.3), (0.24, 0.28, 4.6), "red")
+    cylinder((0, -0.05, 0), 0.17, 0.16, "metal_dark", (0, 0, math.pi / 2), sides=10)
+    export("boom_inner")
+
+    for x in (-0.8, 0.8):
+        box((x, 0.36, 0), (0.36, 0.5, 2.2), "rubber")
+        for z in (-1.1, 1.1):
+            cylinder((x, 0.36, z), 0.25, 0.36, "rubber", (0, 0, math.pi / 2), sides=12)
+        for z in (-0.95, -0.32, 0.32, 0.95):
+            cylinder((x * 1.23, 0.34, z), 0.17, 0.04, "metal", (0, 0, math.pi / 2), sides=10)
+    box((0, 0.5, 0), (1.2, 0.3, 1.6), "metal_dark")
+    cylinder((0, 0.72, 0), 0.5, 0.14, "black", sides=14)
+    export("digger_tracks")
+
+    # turns with the arm
+    box((0, 0.88, 0.2), (1.5, 0.18, 1.7), "metal_dark")
+    box((0.3, 1.25, 0.75), (0.9, 0.6, 0.6), "red")
+    box((0, 1.2, 1.08), (1.5, 0.5, 0.2), "concrete_dark")
+    box((0, 1.05, -0.5), (0.3, 0.4, 0.3), "red")
+    for x in (-0.74, -0.16):
+        for z in (-0.6, 0.42):
+            rod((x, 0.95, z), (x, 2.3, z), 0.015, "metal_dark", 6)
+    box((-0.45, 2.34, -0.09), (0.68, 0.07, 1.14), "red")
+    box((-0.45, 1.05, -0.6), (0.6, 0.2, 0.05), "red")
+    box((-0.45, 1.2, 0.1), (0.46, 0.14, 0.42), "black")
+    box((-0.45, 1.45, 0.32), (0.46, 0.42, 0.08), "black")
+    for x in (-0.6, -0.3):
+        rod((x, 1.0, -0.4), (x, 1.4, -0.42), 0.02, "metal_dark", 6)
+        ball((x, 1.42, -0.42), (0.07, 0.07, 0.07), "black", detail=1)
+    export("digger_house")
+
+    rod((0, 0, 0), (0, 0.34, -1.15), 0.12, "red", 6)
+    rod((0, 0.34, -1.15), (0, 0, -2.3), 0.11, "red", 6)
+    rod((0, -0.12, -0.25), (0, 0.18, -1.3), 0.05, "metal", 6)
+    export("digger_boom")
+    rod((0, 0, 0), (0, 0, -2.0), 0.09, "red", 6)
+    rod((0, 0.16, -0.2), (0, 0.14, -1.4), 0.04, "metal", 6)
+    export("digger_stick")
+
+    # bucket: origin at the middle, opening upwards, teeth at the front
+    box((0, -0.22, 0), (0.66, 0.05, 0.5), "metal_dark")
+    box((0, 0, 0.25), (0.66, 0.46, 0.05), "metal_dark", (0.12, 0, 0))
+    box((0, -0.06, -0.26), (0.66, 0.34, 0.05), "metal_dark", (-0.35, 0, 0))
+    for x in (-0.32, 0.32):
+        box((x, 0, 0), (0.04, 0.44, 0.52), "metal_dark")
+    for x in (-0.24, -0.08, 0.08, 0.24):
+        box((x, 0.08, -0.34), (0.06, 0.16, 0.05), "metal", (-0.35, 0, 0))
+    export("digger_bucket")
+
+    # wheel of radius 1 (scaled), axle along X
+    cylinder((0, 0, 0), 1.0, 0.62, "rubber", (0, 0, math.pi / 2), sides=16)
+    cylinder((0, 0, 0), 0.55, 0.68, "metal", (0, 0, math.pi / 2), sides=10)
+    for i in range(5):
+        a = i * math.tau / 5
+        box((0, math.cos(a) * 0.36, math.sin(a) * 0.36), (0.72, 0.12, 0.12), "metal_dark")
+    export("wheel")
+
+
+# --- the land ----------------------------------------------------------------------------------
+def nature():
+    cylinder((0, 0.6, 0), 0.17, 1.4, "bark", top=0.12, sides=7)
+    for i, (y, r1, h) in enumerate(((1.9, 1.25, 1.7), (2.9, 1.0, 1.5), (3.8, 0.7, 1.4))):
+        cylinder((0, y, 0), r1, h, "pine" if i % 2 == 0 else "pine_light", (0, i * 0.4, 0), sides=8, top=0.04)
+    export("pine")
+
+    cylinder((0, 1.5, 0), 0.13, 3.2, "white", top=0.07, sides=7)
+    for y, a in ((0.5, 0.2), (1.1, 2.1), (1.7, 4.0), (2.2, 1.0)):
+        box((math.cos(a) * 0.09, y, math.sin(a) * 0.09), (0.12, 0.05, 0.12), "black")
+    for p, k in (((0, 3.3, 0), 1.7), ((0.55, 2.8, 0.2), 1.1), ((-0.45, 2.9, -0.35), 1.15), ((0.1, 2.6, -0.5), 0.9)):
+        ball(p, (k, k * 0.9, k), "leaf", detail=1)
+    export("birch")
+
+    for p, k in (((0, 0.3, 0), 0.9), ((0.4, 0.22, 0.15), 0.6), ((-0.35, 0.24, -0.2), 0.65)):
+        ball(p, (k, k * 0.8, k), "green", detail=1)
+    for p in ((0.2, 0.62, -0.25), (-0.3, 0.5, 0.05), (0.45, 0.42, 0.35)):
+        ball(p, (0.09, 0.09, 0.09), "red", detail=1)
+    export("bush")
+
+    ball((0, 0.28, 0), (1.1, 0.85, 0.95), "gravel", (0.2, 0.5, 0.1), detail=1)
+    ball((0.45, 0.12, 0.3), (0.5, 0.4, 0.5), "gravel2", detail=1)
+    export("rock")
+
+    for i in range(7):
+        a, d = i * math.tau / 7, 0.12
+        cylinder((math.cos(a) * d, 0.17, math.sin(a) * d), 0.035, 0.4, "grass", (math.sin(a) * 0.35, 0, -math.cos(a) * 0.35), sides=4, top=0.0)
+    export("grass")
+
+    # bridge along X, deck top at 0.12, origin at water-road level in the middle
+    for i in range(35):
+        box((-13.6 + i * 0.8, 0.06, 0), (0.74, 0.12, 6.2), "wood")
+    for z in (-2.6, 2.6):
+        box((0, -0.12, z), (28, 0.26, 0.3), "bark")
+    for z in (-3.0, 3.0):
+        box((0, 0.82, z), (28, 0.12, 0.12), "wood")
+        for i in range(12):
+            box((-13.2 + i * 2.4, 0.45, z), (0.14, 0.75, 0.14), "bark")
+    for x in (-5.0, 5.0):
+        for z in (-2.4, 2.4):
+            cylinder((x, -1.8, z), 0.22, 3.4, "bark", sides=8)
+    export("bridge")
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -494,6 +666,8 @@ def main():
     yard_sources()
     mold_and_crane()
     scenery()
+    vehicles()
+    nature()
     print("models written:", len([f for f in os.listdir(OUT) if f.endswith(".glb")]))
 
 

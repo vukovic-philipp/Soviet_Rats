@@ -16,6 +16,10 @@ namespace spaghetti::renderer {
     RegisteredModel* assets_load_model(Assets* a, Renderer* r, const char* name,
                                        const char* model_path, const char* tex_path = nullptr);
 
+    // A mesh built in code (terrain). Three vertices per triangle, counter-clockwise.
+    struct MeshVertex { glm::vec3 pos, normal, color; };
+    RegisteredModel* assets_create_model(Assets* a, Renderer* r, const char* name, const MeshVertex* verts, uint32_t count);
+
     RegisteredModel* assets_find_model(Assets* a, const char* name);          // no reference taken; nullptr if unknown
     void assets_release_model(Assets* a, Renderer* r, const char* name);     // drops a reference, frees GPU data at zero
     void assets_destroy(Assets* a, Renderer* r);                               // frees everything that is left
