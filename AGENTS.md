@@ -12,7 +12,8 @@ Read `docs/GDD.md` first: requirement IDs, constants and invariants live there.
 
 ## Commands (Linux, repository root)
 
-    nix develop --command bash -c 'cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build && ctest --test-dir build --output-on-failure -j 4'
+    tools/build.sh                                                      # configure, build, run all tests (enters nix develop itself)
+    tools/build.sh --build-dir build_dev                                # when build/ is in use by a running game
     build/bin/SovietRats                                                # same flags as below, without .exe
 
 Automated checks without a visible window:
