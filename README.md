@@ -48,8 +48,12 @@ Whoever loses the connection is let back in automatically if it returns within a
 
 ## Contracts
 
-You start in the bureau, a locked container with a desk and an old computer. Press **E** at the computer, choose with
-**W/S** and **A/D**, press **E** to take out the contract and again to sign it. Then everybody is on the site.
+You start in the bureau, a locked container with a desk and an old computer. Press **E** at the computer. It has three pages:
+
+- **Contracts:** choose with **W/S** and **A/D**, press **E** to take out the paper, once more for the packing list, and again to sign.
+  On the packing list you decide which machines, molds and tools come along. Then everybody is on the site.
+- **Motor pool:** the machines you own. You start with a crane and a cement truck.
+- **Motor shop:** excavators, cargo trucks and heavier models, for bulbles.
 
 - **Small:** a bus stop or a single room.
 - **Medium:** one or two floors.
@@ -68,6 +72,7 @@ inspection you are taken back to the bureau; stars and bulbles are kept on the h
 4. At a mold, pick the panel type with its lever. Drop in rebar, then two buckets of concrete.
 5. Jump on the wet concrete. Hold **E** at the steam valve to cure faster.
    Molds have casters: grab one to push it, or put it on a truck and cast where you build.
+   The **wide mold** (2x1) takes four buckets and casts two neighbouring panels in one piece.
 6. Pull the mold lever to demold. Drag the panel together, or lift it with the mobile crane, into a blue ghost.
 7. Take a trowel from the rack on the blue container (the buckets are there too) and press **E** on the panel.
 

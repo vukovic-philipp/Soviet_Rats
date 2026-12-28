@@ -11,10 +11,10 @@ namespace rats::client {
         const char* const MODELS[] = {
             "rat", "rat_hat", "rat_arm",
             "sack", "sand", "gravel", "bucket", "bucket_water", "bucket_concrete", "rebar", "trowel",
-            "panel_wall", "panel_door", "panel_window", "panel_slab", "mortar_post",
+            "panel_wall", "panel_door", "panel_window", "panel_slab", "panel_wall2", "panel_door2", "panel_window2", "panel_slab2", "mortar_post",
             "lever", "truck_drum", "cargo_body", "axle",
             "pile_cement", "pile_sand", "pile_gravel", "rebar_rack", "tap", "tool_rack",
-            "mold", "rebar_grid", "concrete_fill", "valve_wheel", "crane_cable", "crane_hook",
+            "mold", "mold2", "rebar_grid", "concrete_fill", "valve_wheel", "crane_cable", "crane_hook",
             "foundation", "fence", "scrap_bin", "banner", "block",
             "truck_body", "truck_chute", "crane_body", "crane_house", "boom_outer", "boom_inner",
             "digger_tracks", "digger_house", "digger_boom", "digger_stick", "digger_bucket", "wheel",
@@ -249,7 +249,7 @@ namespace rats::client {
             const Prop* load = find_prop(s, h.attached);
             if (!load || glm::distance(load->pos + load->rot * lift_points(load->kind)[0], h.hook) > 0.25f) return;
             const glm::vec3 half = prop_half_extents(load->kind);
-            const float z = load->kind == Kind::PanelSlab ? half.z * 0.75f : 0.0f;
+            const float z = is_slab(load->kind) ? half.z * 0.75f : 0.0f;
             for (float a : {-1.0f, 1.0f})
                 for (float b : {-1.0f, 1.0f}) {
                     if (z == 0.0f && b > 0.0f) continue;
@@ -301,6 +301,7 @@ namespace rats::client {
             App& app = *p.app;
             for (int i = 0; i < tune::VEHICLES; i++) {
                 const Vehicle& v = s.vehicles[i];
+                if (!v.model) continue;
                 const auto at = [&](glm::vec3 local) { return v.pos + v.rot * local; };
                 const glm::quat house = v.rot * yaw_quat(v.swing);
                 draw_beacons(p, v, i);
@@ -317,19 +318,26 @@ namespace rats::client {
                         p.draw("axle", at(middle), v.rot)->stretch = {w.pos.x - left.x, 1.0f, 1.0f};
                     }
                 }
+                // SHOP-02: the heavy ones have a paint of their own
+                const glm::vec4 paints[tune::VEHICLES] = {{1.25f, 0.6f, 0.45f, 1}, {1.9f, 1.15f, 0.6f, 1}, {1.15f, 2.1f, 0.6f, 1}, {0.7f, 0.9f, 1.9f, 1}};
+                const auto body = [&](const char* model, glm::vec3 pos, glm::quat rot) {
+                    if (v.model > 1) p.draw(model, pos, rot)->tint = paints[i];
+                    else p.draw(model, pos, rot);
+                };
                 switch (VehicleKind(i)) {
                     case VehicleKind::Crane: {
-                        p.draw("crane_body", v.pos, v.rot);
-                        p.draw("crane_house", at({BOOM_PIVOT.x, 0, BOOM_PIVOT.z}), house);
+                        body("crane_body", v.pos, v.rot);
+                        body("crane_house", at({BOOM_PIVOT.x, 0, BOOM_PIVOT.z}), house);
                         const glm::quat boom = house * about(X, v.lift);
-                        p.draw("boom_outer", at(BOOM_PIVOT), boom);
-                        p.draw("boom_inner", boom_tip(v), boom);
+                        body("boom_outer", at(BOOM_PIVOT), boom);
+                        // sections slide out of each other until they reach the outer one
+                        for (float back = 0.0f; back == 0.0f || v.reach - back > 4.0f; back += 4.8f) p.draw("boom_inner", boom_tip(v) + boom * glm::vec3(0, 0, back), boom);
                         draw_cable(p, v.hoist);
                         draw_sling(p, s, v.hoist);
                         break;
                     }
                     case VehicleKind::Truck: {
-                        p.draw("truck_body", v.pos, v.rot);
+                        body("truck_body", v.pos, v.rot);
                         if (v.mixer.state == MixerState::Mixing) app.truck_drum += dt * 4.0f;
                         else if (v.driver != NOBODY) app.truck_drum += dt * 0.8f;
                         p.draw("truck_drum", at({0, 1.66f, 0.52f}), v.rot * about(X, 1.33f) * about(Y, app.truck_drum));
@@ -343,11 +351,11 @@ namespace rats::client {
                         break;
                     }
                     case VehicleKind::Cargo:
-                        p.draw("cargo_body", v.pos, v.rot);
+                        body("cargo_body", v.pos, v.rot);
                         break;
                     case VehicleKind::Digger: {
                         p.draw("digger_tracks", v.pos, v.rot);
-                        p.draw("digger_house", v.pos, house);
+                        body("digger_house", v.pos, house);
                         // two-bone arm in the plane of the house
                         constexpr float L1 = 2.3f, L2 = 2.0f;
                         const glm::vec3 root = ARM_PIVOT, wrist(0.0f, v.lift + 0.3f, -v.reach + 0.1f);
@@ -356,7 +364,7 @@ namespace rats::client {
                         const float up = std::atan2(to.y, -to.z);
                         const float bend = std::acos(glm::clamp((L1 * L1 + d * d - L2 * L2) / (2.0f * L1 * d), -1.0f, 1.0f));
                         const glm::vec3 elbow = root + glm::vec3(0, std::sin(up + bend) * L1, -std::cos(up + bend) * L1);
-                        p.draw("digger_boom", v.pos + house * root, house * about(X, up + bend));
+                        body("digger_boom", v.pos + house * root, house * about(X, up + bend));
                         p.draw("digger_stick", v.pos + house * elbow, house * aim(wrist - elbow));
                         const glm::vec3 scoop = bucket_at(v);
                         p.draw("digger_bucket", scoop, house);
@@ -374,20 +382,18 @@ namespace rats::client {
                 const Prop* body = find_prop(s, m.prop);
                 if (!body) continue;
                 const auto at = [&](glm::vec3 local) { return body->pos + body->rot * local; };
-                const float floor = MOLD_FLOOR;
-                if (m.rebar) p.draw("rebar_grid", at({0, floor + 0.04f, 0}), body->rot);
+                const float floor = MOLD_FLOOR, length = is_wide(m.type) ? 2.0f : 1.0f;
+                if (m.rebar) p.draw("rebar_grid", at({0, floor + 0.04f, 0}), body->rot)->stretch = {1.0f, 1.0f, length};
                 if (m.buckets > 0) {
-                    const float depth = 0.07f * float(std::min<int>(m.buckets, 2));
+                    const float depth = 0.14f * std::min(1.0f, float(m.buckets) / float(buckets_for(m)));
                     renderer::Renderable* fill = p.draw("concrete_fill", at({0, floor + depth / 2, 0}), body->rot);
-                    fill->stretch = {2.66f, depth, 2.66f};
+                    fill->stretch = {2.66f, depth, 2.66f + (length - 1.0f) * tune::PANEL_PITCH};
                     fill->outline = false;
                     const float dry = 1.0f + m.cure * 0.45f;
                     fill->tint = {dry, dry, dry, 1.0f};
                 } else {
                     // a faint preview of what the mold is set to
-                    const bool slab = m.type == Kind::PanelSlab;
-                    renderer::Renderable* ghost = p.draw(prop_model(m.type), at({0, floor + 0.13f, 0}),
-                                                         slab ? body->rot : body->rot * about(X, -glm::half_pi<float>()));
+                    renderer::Renderable* ghost = p.draw(prop_model(m.type), at({0, floor + 0.13f, 0}), body->rot * cast_pose(m.type));
                     ghost->tint = {1.0f, 0.85f, 0.45f, 0.28f};
                 }
                 p.draw("lever", at(MOLD_LEVER + glm::vec3(0, 0.03f, 0)), body->rot * about(Z, m.cure >= 1.0f ? -0.5f : 0.5f));
@@ -418,10 +424,10 @@ namespace rats::client {
             const Contract& c = contract_of(s);
             if (s.slots.size() != c.slots.size()) return;
             // the slot the panel in our paws (or on our crane) would snap into
-            int target = -1;
+            std::array<int, 2> target = {-1, -1};
             const Player& me = s.players[local];
             const uint16_t carried = me.vehicle == uint8_t(VehicleKind::Crane) ? s.vehicles[0].hoist.attached : me.held;
-            if (const Prop* prop = find_prop(s, carried)) target = snap_slot(s, *prop);
+            if (const Prop* prop = find_prop(s, carried)) target = snap_slots(s, *prop);
 
             for (int i = 0; i < int(c.slots.size()); i++) {
                 const Slot& slot = c.slots[size_t(i)];
@@ -430,7 +436,7 @@ namespace rats::client {
                 // upper floors only show once they can be built, to keep the site readable
                 if (!open && slot.storey > 0) continue;
                 renderer::Renderable* ghost = p.draw(prop_model(slot.kind), slot.pos, yaw_quat(slot.yaw));
-                ghost->tint = i == target ? glm::vec4(0.3f, 1.8f, 0.4f, 0.65f)
+                ghost->tint = i == target[0] || i == target[1] ? glm::vec4(0.3f, 1.8f, 0.4f, 0.65f)
                             : open ? glm::vec4(0.6f, 1.1f, 1.8f, 0.26f) : glm::vec4(0.6f, 1.1f, 1.8f, 0.08f);
             }
             // mortar fills the corner between two finished walls
@@ -444,6 +450,11 @@ namespace rats::client {
                     const glm::vec3 corner(along_z.pos.x, along_x.pos.y, along_x.pos.z);
                     const float half = (tune::PANEL_W + tune::PANEL_T) / 2;
                     if (std::fabs(corner.x - along_x.pos.x) > half + 0.05f || std::fabs(corner.z - along_z.pos.z) > half + 0.05f) continue;
+                    const auto fills = [&](uint16_t id) {               // a wide wall has no gap there
+                        const Prop* wall = find_prop(s, id);
+                        return wall && is_wide(wall->kind) && glm::distance(wall->pos, corner) < 0.2f;
+                    };
+                    if (fills(s.slots[a].prop) || fills(s.slots[b].prop)) continue;
                     p.draw("mortar_post", corner);
                 }
             }

@@ -52,9 +52,9 @@ namespace rats {
         uint16_t next_id = 1;
     };
 
-    bool sim_create(Sim* sim, int level);                     // a contract's site, or BUREAU
+    bool sim_create(Sim* sim, int level, const Loadout& loadout = Loadout{});      // a contract's site, or BUREAU
     void sim_destroy(Sim* sim);
-    // CON-08: everybody moves to another level. Players and ledger stay, everything else starts afresh.
+    // CON-08: everybody moves to another level. Players, ledger and packing list stay, everything else starts afresh.
     bool sim_load(Sim* sim, int level);
     int  sim_add_player(Sim* sim, const char* name);          // -1 when the yard is full
     void sim_remove_player(Sim* sim, int player);
@@ -66,5 +66,6 @@ namespace rats {
     void sim_move_prop(Sim* sim, uint16_t id, glm::vec3 pos, glm::quat rot = glm::quat(1, 0, 0, 0));
     void sim_remove_prop(Sim* sim, uint16_t id);
     void sim_teleport_player(Sim* sim, int player, glm::vec3 pos, float yaw = 0.0f);
-    bool sim_place_panel(Sim* sim, uint16_t id, int slot);    // seats a panel; false if the slot is taken
+    // Seats a panel; false if the slot is taken. A wide one also needs the slot next to it (or `second`).
+    bool sim_place_panel(Sim* sim, uint16_t id, int slot, int second = -1);
 }

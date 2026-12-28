@@ -507,37 +507,57 @@ def seams(x0, x1, y0, y1, t):
 
 
 def panels():
-    w, h, t = 2.4, 2.0, 0.24
-    box((0, 0, 0), (w, h, t), "concrete")
-    seams(-1.2, 1.2, -1.0, 1.0, t)
-    for x in (-0.8, 0.8):
-        for z in (-0.125, 0.125):
-            ball((x, 0.72, z), (0.09, 0.09, 0.03), "metal_dark")
+    # Single ones, and wide ones over two slots (ASM-10): the same twice, with the corner between them filled.
+    h, t, pitch = 2.0, 0.24, 2.64
+
+    def wall(x, w=2.4):
+        box((x, 0, 0), (w, h, t), "concrete")
+        seams(x - w / 2, x + w / 2, -1.0, 1.0, t)
+        for dx in (-w / 2 + 0.4, w / 2 - 0.4):
+            for z in (-0.125, 0.125):
+                ball((x + dx, 0.72, z), (0.09, 0.09, 0.03), "metal_dark")
+
+    def door(at):                         # opening 1.0 x 1.55
+        for x in (-0.85, 0.85):
+            box((at + x, 0, 0), (0.7, h, t), "concrete")
+        box((at, 0.775, 0), (1.0, 0.45, t), "concrete")
+        for x in (-0.47, 0.47):
+            box((at + x, -0.225, 0), (0.06, 1.55, t + 0.04), "wood")
+        box((at, 0.52, 0), (1.0, 0.06, t + 0.04), "wood")
+        seams(at - 1.2, at + 1.2, 0.55, 1.0, t)
+
+    def window(at):                       # opening 1.1 x 0.8, sill 0.7 above the bottom
+        for x in (-0.875, 0.875):
+            box((at + x, 0, 0), (0.65, h, t), "concrete")
+        box((at, -0.65, 0), (1.1, 0.7, t), "concrete")
+        box((at, 0.75, 0), (1.1, 0.5, t), "concrete")
+        for x in (-0.53, 0.53):
+            box((at + x, 0.1, 0), (0.05, 0.8, t * 0.6), "white")
+        for y in (-0.275, 0.475):
+            box((at, y, 0), (1.1, 0.05, t * 0.6), "white")
+        box((at, 0.1, 0), (0.04, 0.8, t * 0.4), "white")
+        box((at, -0.32, 0), (1.2, 0.05, t + 0.1), "white")
+        seams(at - 1.2, at + 1.2, -1.0, 1.0, t)
+
+    for name, part in (("door", door), ("window", window)):
+        part(0)
+        export("panel_" + name)
+        part(-pitch / 2)
+        part(pitch / 2)
+        box((0, 0, 0), (t, h, t), "concrete_dark")
+        export("panel_" + name + "2")
+    wall(0)
     export("panel_wall")
+    wall(0, pitch + 2.4)
+    export("panel_wall2")
 
-    # door: opening 1.0 x 1.55
-    for x in (-0.85, 0.85):
-        box((x, 0, 0), (0.7, h, t), "concrete")
-    box((0, 0.775, 0), (1.0, 0.45, t), "concrete")
-    for x in (-0.47, 0.47):
-        box((x, -0.225, 0), (0.06, 1.55, t + 0.04), "wood")
-    box((0, 0.52, 0), (1.0, 0.06, t + 0.04), "wood")
-    seams(-1.2, 1.2, 0.55, 1.0, t)
-    export("panel_door")
-
-    # window: opening 1.1 x 0.8, sill 0.7 above the bottom
-    for x in (-0.875, 0.875):
-        box((x, 0, 0), (0.65, h, t), "concrete")
-    box((0, -0.65, 0), (1.1, 0.7, t), "concrete")
-    box((0, 0.75, 0), (1.1, 0.5, t), "concrete")
-    for x in (-0.53, 0.53):
-        box((x, 0.1, 0), (0.05, 0.8, t * 0.6), "white")
-    for y in (-0.275, 0.475):
-        box((0, y, 0), (1.1, 0.05, t * 0.6), "white")
-    box((0, 0.1, 0), (0.04, 0.8, t * 0.4), "white")
-    box((0, -0.32, 0), (1.2, 0.05, t + 0.1), "white")
-    seams(-1.2, 1.2, -1.0, 1.0, t)
-    export("panel_window")
+    box((0, 0, 0), (2 * pitch, 0.2, pitch), "concrete")
+    for z in (-0.66, 0.0, 0.66):
+        box((0, 0.103, z), (2 * pitch - 0.14, 0.008, 0.03), "concrete_dark")
+    for x in (-2.3, 0.0, 2.3):
+        for z in (-1.0, 1.0):
+            ball((x, 0.1, z), (0.12, 0.05, 0.12), "metal_dark")
+    export("panel_slab2")
 
     box((0, 0, 0), (2.64, 0.2, 2.64), "concrete")
     for z in (-0.66, 0.0, 0.66):
@@ -617,26 +637,31 @@ def yard_sources():
 
 
 def mold_and_crane():
-    # Mold on casters; origin on the ground, tray floor at 0.22. Boxes in prop_shape(Kind::Mold).
-    box((0, 0.13, 0), (2.84, 0.18, 2.84), "metal_dark")
-    for s in (-1.37, 1.37):
-        box((s, 0.3, 0), (0.1, 0.2, 2.84), "metal")
-        box((0, 0.3, s), (2.66, 0.2, 0.1), "metal")
-        for k in (-0.95, 0.0, 0.95):
-            box((s * 1.03, 0.27, k), (0.09, 0.24, 0.16), "mustard")
-            box((k, 0.27, s * 1.03), (0.16, 0.24, 0.09), "mustard")
-    for x in (-1.2, 1.2):
-        for z in (-1.2, 1.2):
-            cylinder((x * 0.8, 0.11, z * 1.19), 0.11, 0.1, "rubber", (0, 0, math.pi / 2), sides=12)
-            ball((x * 1.1, 0.4, z * 1.1), (0.13, 0.13, 0.13), "red", detail=1)      # lifting eyes
-    # console on the side: lever socket and a small steam boiler
-    box((-1.6, 0.17, 0), (0.42, 0.24, 1.6), "mustard")
-    cylinder((-1.6, 0.31, -0.45), 0.11, 0.08, "metal_dark", sides=10)
-    cylinder((-1.6, 0.53, 0.45), 0.15, 0.5, "metal", sides=12)
-    ball((-1.6, 0.78, 0.45), (0.3, 0.16, 0.3), "metal")
-    rod((-1.6, 0.6, 0.45), (-1.33, 0.36, 0.45), 0.045, "metal_dark")
-    box((-1.6, 0.52, 0.29), (0.14, 0.14, 0.03), "white")
-    export("mold")
+    # Molds on casters; origin on the ground, tray floor at 0.22. Boxes in prop_shape(Kind::Mold, Kind::MoldWide).
+    for name, l in (("mold", 1.42), ("mold2", 2.74)):               # l: half the length, along Z
+        box((0, 0.13, 0), (2.84, 0.18, 2 * l), "metal_dark")
+        for s in (-1.37, 1.37):
+            box((s, 0.3, 0), (0.1, 0.2, 2 * l), "metal")
+            end = math.copysign(l - 0.05, s)
+            box((0, 0.3, end), (2.66, 0.2, 0.1), "metal")
+            for k in (-0.95, 0.0, 0.95):
+                box((s * 1.03, 0.27, k * l / 1.42), (0.09, 0.24, 0.16), "mustard")
+                box((k, 0.27, end + s * 0.03), (0.16, 0.24, 0.09), "mustard")
+        for x in (-1.2, 1.2):
+            for z in (-1, 0, 1) if l > 2 else (-1, 1):
+                cylinder((x * 0.8, 0.11, z * l), 0.11, 0.1, "rubber", (0, 0, math.pi / 2), sides=12)
+                if z:
+                    ball((x * 1.1, 0.4, z * (l - 0.1)), (0.13, 0.13, 0.13), "red", detail=1)      # lifting eyes
+        if l > 2:                                                    # the seam between the two halves
+            box((0, 0.225, 0), (2.64, 0.012, 0.05), "mustard")
+        # console on the side: lever socket and a small steam boiler
+        box((-1.6, 0.17, 0), (0.42, 0.24, 1.6), "mustard")
+        cylinder((-1.6, 0.31, -0.45), 0.11, 0.08, "metal_dark", sides=10)
+        cylinder((-1.6, 0.53, 0.45), 0.15, 0.5, "metal", sides=12)
+        ball((-1.6, 0.78, 0.45), (0.3, 0.16, 0.3), "metal")
+        rod((-1.6, 0.6, 0.45), (-1.33, 0.36, 0.45), 0.045, "metal_dark")
+        box((-1.6, 0.52, 0.29), (0.14, 0.14, 0.03), "white")
+        export(name)
 
     rod((0, 0, 0), (0, 0.55, 0), 0.035, "metal_dark")
     ball((0, 0.58, 0), (0.16, 0.16, 0.16), "red")

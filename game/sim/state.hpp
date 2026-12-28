@@ -14,11 +14,19 @@ namespace rats {
     enum class Kind : uint8_t {
         Cement, Sand, Gravel, Rebar, Bucket, Trowel,
         PanelWall, PanelWindow, PanelDoor, PanelSlab,
-        Mold,
+        PanelWall2, PanelWindow2, PanelDoor2, PanelSlab2,     // ASM-10: twice as wide, same order
+        Mold, MoldWide,
         Count
     };
-    inline bool is_panel(Kind k) { return k >= Kind::PanelWall && k <= Kind::PanelSlab; }
-    inline bool is_heavy(Kind k) { return is_panel(k) || k == Kind::Mold; }
+    inline bool is_panel(Kind k) { return k >= Kind::PanelWall && k <= Kind::PanelSlab2; }
+    inline bool is_wide(Kind k) { return (k >= Kind::PanelWall2 && k <= Kind::PanelSlab2) || k == Kind::MoldWide; }
+    inline bool is_slab(Kind k) { return k == Kind::PanelSlab || k == Kind::PanelSlab2; }
+    inline bool is_mold(Kind k) { return k == Kind::Mold || k == Kind::MoldWide; }
+    constexpr int PANEL_KINDS = 4;
+    // The panel a slot asks for, and the wide one that fills two such slots.
+    inline Kind narrow(Kind k) { return is_panel(k) && is_wide(k) ? Kind(int(k) - PANEL_KINDS) : k; }
+    inline Kind widened(Kind k) { return is_panel(k) && !is_wide(k) ? Kind(int(k) + PANEL_KINDS) : k; }
+    inline bool is_heavy(Kind k) { return is_panel(k) || is_mold(k); }
     inline bool is_tool(Kind k) { return k == Kind::Bucket || k == Kind::Trowel; }
 
     enum class Content : uint8_t { Empty, Water, Concrete };   // bucket
@@ -90,6 +98,7 @@ namespace rats {
 
     // One struct for all of them; each kind uses its part. Index in GameState::vehicles == kind.
     struct Vehicle {
+        uint8_t model = 1;         // SHOP-01: 0 = stayed at home, 1 = standard, 2 = heavy
         glm::vec3 pos{0.0f};
         glm::quat rot{1.0f, 0.0f, 0.0f, 0.0f};
         glm::vec3 vel{0.0f};
@@ -108,7 +117,7 @@ namespace rats {
     };
 
     struct SlotState {
-        uint16_t prop = 0;         // 0 = empty
+        uint16_t prop = 0;         // 0 = empty; two slots name the same wide panel
         bool mortared = false;
     };
 
@@ -123,11 +132,24 @@ namespace rats {
         float home = 0.0f;         // seconds until everybody returns to the bureau, once done
     };
 
+    // LOAD: what comes along to the site.
+    struct Loadout {
+        uint8_t machine[tune::VEHICLES] = {1, 1, 1, 1};    // per VehicleKind, as Vehicle::model
+        uint8_t molds = tune::MOLDS;                       // the contract says how many fit
+        uint8_t wide = 0;                                  // wide molds, they take up a place each
+        uint8_t buckets = tune::BUCKETS, trowels = tune::TROWELS;
+    };
+    enum LoadRow { LoadCrane, LoadTruck, LoadDigger, LoadCargo, LoadMolds, LoadWide, LoadBuckets, LoadTrowels, LoadRows };
+
+    enum class DeskPage : uint8_t { Home, Contracts, Paper, Packing, Pool, Shop, Count };
+    enum HomeRow { HomeContracts, HomePool, HomeShop, HomeRows };
+
     // The computer in the bureau (BUR-02). One rat works it, everybody sees what it does.
     struct Desk {
         uint8_t user = NOBODY;
+        DeskPage page = DeskPage::Home;
+        uint8_t row = 0;           // chosen line of the page
         uint8_t contract = 0;      // the one under the cursor
-        bool paper = false;        // its paper is on the table
         float signing = 0.0f;      // seconds until the site is loaded, once signed
     };
 
@@ -135,6 +157,7 @@ namespace rats {
     struct Ledger {
         uint8_t stars[tune::MAX_CONTRACTS] = {};   // best so far + 1, 0 = never finished
         int32_t bulbles = 0;
+        uint8_t owned = tune::FIRST_FLEET;         // a bit per entry of machines()
     };
 
     enum class Sound : uint8_t { Grab, Throw, Thud, Splash, Pour, Ding, Clunk, Squeak, Click, Jump, Tamp, Buzzer, Fanfare, Splat, Dig, Engine, Horn, Count };
@@ -157,6 +180,7 @@ namespace rats {
         bool bureau = false;       // in the container, not on a site
         Desk desk;
         Ledger ledger;
+        Loadout loadout;           // on the packing list, then on the site
         Event events[EVENT_HISTORY];
         uint32_t event_seq = 0;
     };

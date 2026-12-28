@@ -1,4 +1,5 @@
 // CON: the orders of the Ministry and the plans that belong to them.
+#include <algorithm>
 #include <cmath>
 
 #include <glm/gtc/constants.hpp>
@@ -9,7 +10,7 @@ namespace rats {
     using namespace tune;
 
     namespace {
-        constexpr float PITCH = PANEL_W + PANEL_T;            // distance between room centres
+        constexpr float PITCH = PANEL_PITCH;                  // distance between room centres
         constexpr float SIDE = glm::half_pi<float>();
 
         int add(Contract& c, Kind kind, float x, float z, float yaw, int storey, std::vector<int> supports = {}) {
@@ -163,6 +164,21 @@ namespace rats {
                 Category::Giant, Land::Tundra, 100, 0.55f, 34000, tundra);
             add_block(colossus, 5, 3);
             list.push_back(colossus);
+
+            Contract depot = order("Onion Depot No. 3",
+                "ONIONS PREFER THE DARK STOP NO WINDOWS STOP WALLS MAY BE CAST IN ONE PIECE STOP BRING THE WIDE MOLD STOP",
+                Category::Medium, Land::Meadow, 18, 0.45f, 3400, meadow);
+            {
+                const int n0 = add(depot, Kind::PanelWall, -h, -h, 0, 0), n1 = add(depot, Kind::PanelWall, h, -h, 0, 0);
+                const int s0 = add(depot, Kind::PanelDoor, -h, h, 0, 0), s1 = add(depot, Kind::PanelDoor, h, h, 0, 0);
+                const int w = add(depot, Kind::PanelWall, -PITCH, 0, SIDE, 0);
+                const int m = add(depot, Kind::PanelDoor, 0, 0, SIDE, 0);
+                const int e = add(depot, Kind::PanelWall, PITCH, 0, SIDE, 0);
+                add(depot, Kind::PanelSlab, -h, 0, 0, 0, {n0, s0, w, m});
+                add(depot, Kind::PanelSlab, h, 0, 0, 0, {n1, s1, m, e});
+                depot.rooms = 2;
+            }
+            list.push_back(depot);
             return list;
         }
     }
@@ -200,6 +216,15 @@ namespace rats {
         return true;
     }
 
+    int next_slot(const Contract& c, int index, glm::vec3 along) {
+        const Slot& from = c.slots[size_t(index)];
+        for (int i = 0; i < int(c.slots.size()); i++) {
+            const Slot& to = c.slots[size_t(i)];
+            if (to.kind == from.kind && std::fabs(to.yaw - from.yaw) < 0.01f && glm::distance(to.pos, from.pos + along * PANEL_PITCH) < 0.05f) return i;
+        }
+        return -1;
+    }
+
     std::vector<int> carriers(const Contract& c, int index) {
         const Slot& slot = c.slots[size_t(index)];
         std::vector<int> out;
@@ -211,7 +236,12 @@ namespace rats {
     }
 
     bool slot_stands(const Contract& c, const std::vector<SlotState>& slots, int index) {
-        const std::vector<int> on = carriers(c, index);
+        std::vector<int> on = carriers(c, index);
+        // a wide part stands on whatever is below either half
+        for (int i = 0; i < int(c.slots.size()); i++)
+            if (i != index && slots[size_t(index)].prop && slots[size_t(i)].prop == slots[size_t(index)].prop)
+                for (int k : carriers(c, i))
+                    if (std::find(on.begin(), on.end(), k) == on.end()) on.push_back(k);
         size_t left = 0;
         for (int s : on) left += slots[size_t(s)].prop != 0;
         // a slab needs more than half of its walls, a wall any slab at all

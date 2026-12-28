@@ -124,7 +124,10 @@ namespace {
         play(20);
         g.input[0].presses[PressUse]++;
         play(10);
-        CHECK(c.state.desk.user == 1);
+        CHECK(c.state.desk.user == 1 && c.state.desk.page == DeskPage::Home);
+        g.input[0].presses[PressUse]++;
+        play(10);
+        CHECK(c.state.desk.page == DeskPage::Contracts);
         g.input[0].move_x = 1.0f;
         play(10);
         g.input[0].move_x = 0.0f;
@@ -132,6 +135,10 @@ namespace {
         const int chosen = c.state.desk.contract;
         CHECK(contracts()[size_t(chosen)].category == Category::Medium);
         for (int i = 0; i < 2; i++) { g.input[0].presses[PressUse]++; play(10); }
+        CHECK(c.state.desk.page == DeskPage::Packing && c.state.loadout.machine[0] == 1 && c.state.loadout.machine[2] == 0);
+        CHECK(c.state.ledger.owned == tune::FIRST_FLEET);
+        g.input[0].presses[PressUse]++;
+        play(10);
         CHECK(c.state.desk.signing > 0.0f);
         play(int(tune::SIGN_SECONDS * 60) + 60);
         CHECK(!c.state.bureau && c.state.contract.id == chosen && c.state.slots.size() == contracts()[size_t(chosen)].slots.size());

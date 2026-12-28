@@ -1,5 +1,5 @@
 #pragma once
-// Shared between sim.cpp and vehicles.cpp only.
+// Shared between the files of the simulation only.
 #include "sim.hpp"
 
 namespace rats::detail {
@@ -14,6 +14,8 @@ namespace rats::detail {
     void knock(Sim* sim, int player);
     glm::vec3 clamp_length(glm::vec3 v, float limit);
     void rebuild_body(Sim* sim, Prop& prop);
+    void add_prop(Sim* sim, const Prop& prop, glm::vec3 home);      // with the id it already has
+    bool level_open(Sim* sim, int level);                           // builds the world of a level with state.loadout in it
     inline float ground_at(const Sim* sim, float x, float z) { return ground_height(land_of(sim->state), x, z); }
 
     // --- bureau.cpp -------------------------------------------------------------------------------

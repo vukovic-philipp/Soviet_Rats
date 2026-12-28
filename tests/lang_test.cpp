@@ -110,6 +110,7 @@ int main() {
     for (int i = 0; i < int(Land::Count); i++) want(land_info(Land(i)).name, "land");
     for (int i = 0; i < int(Kind::Count); i++) want(kind_name(Kind(i)), "thing");
     for (int i = 0; i < tune::VEHICLES; i++) want(vehicle_name(i), "vehicle");
+    for (const Machine& m : machines()) { want(m.name, "machine"); want(m.text, "machine"); }
 
     CHECK(std::string(tr("Back")) == "Back" && trn(1, "%d wall", "%d walls") == "1 wall" && trn(2, "%d wall", "%d walls") == "2 walls");
     set_language(Lang::German);

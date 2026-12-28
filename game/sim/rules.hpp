@@ -1,6 +1,7 @@
 #pragma once
 // Pure functions over the game state plus the static data of the yard. Used by the host's simulation
 // and by clients (prompts, ghosts, prediction), so both always agree.
+#include <array>
 #include <string>
 #include <vector>
 
@@ -79,7 +80,7 @@ namespace rats {
 
     // --- tool rack --------------------------------------------------------------------------------
     // SIT-01: hangs on the yard side of the office container; trowels on hooks, buckets on the shelf below.
-    constexpr int HOOKS = 2, BUCKETS = 4;
+    constexpr int HOOKS = tune::TROWELS;
     glm::vec3 rack_at(const Base& b);
     glm::vec3 hook_at(const Base& b, int i);          // where a hanging trowel is
     glm::quat hook_pose();                            // handle up, mortar side to the front
@@ -102,7 +103,37 @@ namespace rats {
     inline Vehicle& cargo(GameState& s) { return s.vehicles[int(VehicleKind::Cargo)]; }
     inline Vehicle& digger(GameState& s) { return s.vehicles[int(VehicleKind::Digger)]; }
 
+    // --- machines ---------------------------------------------------------------------------------
+    // SHOP: everything the motor shop sells. The index is the bit in Ledger::owned: only ever add at the end.
+    struct Machine {
+        const char* name;
+        VehicleKind kind;
+        uint8_t model;              // as Vehicle::model
+        int price;                  // bulbles
+        const char* text;           // what is good about it
+    };
+    const std::vector<Machine>& machines();
+    int machine_of(int vehicle, uint8_t model);                  // index in machines(), or -1
+    std::vector<int> pool_of(const Ledger& l);                   // what the bureau owns
+    std::vector<int> shop_of(const Ledger& l);                   // what it could still buy
+    inline bool owns(const Ledger& l, int machine) { return machine >= 0 && l.owned >> machine & 1; }
+    float boom_max(const Vehicle& v);
+    float lift_speed(const Vehicle& v);
+    int   drum_capacity(const Vehicle& v);                       // ingredients
+    float mix_speed(const Vehicle& v);
+    int   scoops_of(const Vehicle& v);
+    float top_speed(const Vehicle& v, int vehicle);
+
+    // LOAD-02: the best machine of every kind, as many molds as fit, all tools.
+    Loadout usual_loadout(const Ledger& l, const Contract& c);
+    // LOAD-03: one step up or down in a row of the packing list; false if there is nothing to change.
+    bool change_loadout(Loadout* l, const Ledger& book, const Contract& c, int row, int step);
+    // Never more than fits, never less than it takes to finish: a cement truck, one ordinary mold, a bucket, a trowel.
+    void clamp_loadout(Loadout* l, const Contract& c);
+
     int mold_of(const GameState& s, uint16_t prop);              // index of the mold, or -1
+    inline int buckets_for(const Mold& m) { return tune::BUCKETS_PER_PANEL * (is_wide(m.type) ? 2 : 1); }
+    glm::quat cast_pose(Kind panel);                             // how a panel lies in its mold
     inline const glm::vec3 MOLD_LEVER{-1.6f, 0.3f, -0.45f}, MOLD_VALVE{-1.6f, 0.3f, 0.45f};   // local to a mold
     constexpr float MOLD_FLOOR = 0.22f;
     // Whether p is above the tray of a mold (closer than half to its middle, up to 1.8 m over it).
@@ -147,10 +178,13 @@ namespace rats {
     // ASM-09: one module per storey rats have to climb, at the east end of the building.
     std::vector<glm::vec3> scaffold_modules(const Contract& c);
     bool slot_open(const Contract& c, const std::vector<SlotState>& slots, int index);
+    int next_slot(const Contract& c, int index, glm::vec3 along);   // the same kind of slot one step further, or -1
     std::vector<int> carriers(const Contract& c, int index);   // the slots this one physically rests on
     bool slot_stands(const Contract& c, const std::vector<SlotState>& slots, int index);   // enough of them left?
     // Index of the open, empty slot this panel is close enough to snap into, or -1.
     int snap_slot(const GameState& s, const Prop& panel);
+    // ASM-10: both slots of a wide panel; the second is -1 for an ordinary one. {-1, -1}: nothing in reach.
+    std::array<int, 2> snap_slots(const GameState& s, const Prop& panel);
     void score(const Contract& c, ContractState* state);
 
     // --- interaction ------------------------------------------------------------------------------

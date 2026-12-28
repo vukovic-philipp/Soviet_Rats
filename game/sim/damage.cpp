@@ -10,10 +10,10 @@ namespace rats::detail {
     namespace {
         bool carries_something(const GameState& s, int slot) {
             const Contract& c = contract_of(s);
+            const uint16_t part = s.slots[size_t(slot)].prop;
             for (int i = 0; i < int(c.slots.size()); i++) {
                 if (!s.slots[size_t(i)].prop) continue;
-                const std::vector<int> on = carriers(c, i);
-                if (std::find(on.begin(), on.end(), slot) != on.end()) return true;
+                for (int below : carriers(c, i)) if (s.slots[size_t(below)].prop == part) return true;
             }
             return false;
         }
@@ -28,9 +28,9 @@ namespace rats::detail {
 
         // Back to an ordinary thing that falls, slides and kills.
         Prop* unseat(Sim* sim, int slot) {
-            SlotState& state = sim->state.slots[size_t(slot)];
-            Prop* panel = find_prop(sim->state, state.prop);
-            state = SlotState{};
+            const uint16_t id = sim->state.slots[size_t(slot)].prop;
+            Prop* panel = find_prop(sim->state, id);
+            for (SlotState& state : sim->state.slots) if (state.prop == id) state = SlotState{};      // a wide one leaves two
             if (!panel) return nullptr;
             panel->flags &= uint8_t(~PropSlotted);
             rebuild_body(sim, *panel);
@@ -46,7 +46,7 @@ namespace rats::detail {
             if (speed < 0.05f) return;
             glm::vec3 dir = glm::normalize(flat);
             speed = glm::clamp(speed, 0.8f, 4.0f);
-            if (panel.kind != Kind::PanelSlab) {
+            if (!is_slab(panel.kind)) {
                 // a wall tips over its long bottom edge, whichever way it was hit
                 glm::vec3 face = panel.rot * glm::vec3(0, 0, 1);
                 if (glm::dot(face, dir) < 0.0f) face = -face;

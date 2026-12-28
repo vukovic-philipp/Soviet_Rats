@@ -84,7 +84,20 @@ namespace rats::client {
                 book.stars[0] = 4;
                 book.stars[1] = 3;
                 book.bulbles = 2350;
-                if (shot != "bureau") sim.state.desk = {0, uint8_t(shot == "paper" || shot == "signed" ? 11 : 1), shot == "paper" || shot == "signed", 0.0f};
+                const std::pair<const char*, DeskPage> pages[] = {{"computer", DeskPage::Home}, {"contracts", DeskPage::Contracts}, {"paper", DeskPage::Paper},
+                                                                  {"signed", DeskPage::Packing}, {"packing", DeskPage::Packing}, {"pool", DeskPage::Pool}, {"shop", DeskPage::Shop}};
+                for (const auto& [name, page] : pages) {
+                    if (shot != name) continue;
+                    sim.state.desk.user = 0;
+                    sim.state.desk.page = page;
+                    sim.state.desk.contract = page == DeskPage::Contracts ? 1 : 11;
+                }
+                book.owned = 0b10111;
+                if (shot == "packing") {
+                    sim.state.loadout = usual_loadout(book, contracts()[11]);
+                    change_loadout(&sim.state.loadout, book, contracts()[11], LoadWide, 1);
+                    sim.state.desk.row = LoadWide;
+                }
                 for (int i = 0; i < 40; i++) {
                     for (int k = 0; k < 3; k++) {
                         PlayerInput in;
@@ -116,6 +129,24 @@ namespace rats::client {
                     sim.bodies[ram].mass = 400.0f;
                 }
                 for (int i = 0; i < (shot == "crash" ? 62 : 30); i++) sim_step(&sim);
+                app->previous = app->current = sim.state;
+                return;
+            }
+            if (shot == "wide") {                 // ASM-10
+                const Contract& plan = contract_of(sim.state);
+                const auto cast = [&](Kind kind, int slot) {
+                    const uint16_t id = sim_spawn_prop(&sim, kind, {0, 3, 0});
+                    find_prop(sim.state, id)->quality = 0.9f;
+                    sim_place_panel(&sim, id, slot);
+                };
+                for (Kind kind : {Kind::PanelWall2, Kind::PanelDoor2}) cast(kind, kind == Kind::PanelWall2 ? 0 : 2);
+                for (int i : {4, 5, 6}) cast(plan.slots[size_t(i)].kind, i);
+                Mold& tray = sim.state.molds[2];
+                tray.rebar = true;
+                tray.type = Kind::PanelWall2;
+                sim_spawn_prop(&sim, Kind::PanelSlab2, plan.site + glm::vec3(0.4f, 4.2f, 0.0f));
+                sim_teleport_player(&sim, 0, {0, 0.5f, 12}, 0.0f);
+                for (int i = 0; i < 2; i++) sim_step(&sim);
                 app->previous = app->current = sim.state;
                 return;
             }
@@ -308,7 +339,7 @@ namespace rats::client {
                 sim_set_input(&sim, app->local, app->input);
                 const Ledger before = sim.state.ledger;
                 sim_step(&sim);
-                if (sim.state.ledger.bulbles != before.bulbles || !std::equal(std::begin(before.stars), std::end(before.stars), sim.state.ledger.stars))
+                if (sim.state.ledger.bulbles != before.bulbles || before.owned != sim.state.ledger.owned || !std::equal(std::begin(before.stars), std::end(before.stars), sim.state.ledger.stars))
                     if (!app->options.hidden()) save_ledger(sim.state.ledger);
                 if (app->ticks % (60 / tune::SNAPSHOT_HZ) == 0) host_broadcast(&app->host);
                 app->current = sim.state;
@@ -444,7 +475,7 @@ namespace rats::client {
                 {"bureau", {2.2f, 1.75f, 0.9f}, {-1.6f, 0.8f, -0.35f}}, {"tundra", {15, 11, 21}, {-3, 1, -1}}, {"steppe", {18, 9, 26}, {-1, 3, 3}},
                 {"giant", {17, 10, 27}, {-3, 5.5f, 0}}, {"climb", {17.5f, 7.5f, 8.5f}, {10, 4.5f, 1}}, {"crash", {17, 9, 19}, {5, 5, 0}},
                 {"container", {-1.5f, 2.3f, 7.0f}, {4.0f, 0.4f, 13.5f}},
-                {"rats", {5.0f, 1.25f, 11.0f}, {5.5f, 0.45f, 8.0f}}, {"rack", {-4.3f, 1.5f, 11.6f}, {-5.6f, 0.95f, 14.4f}}};
+                {"wide", {-1.0f, 5.2f, 13.5f}, {2.6f, 0.9f, 2.0f}}, {"rats", {5.0f, 1.25f, 11.0f}, {5.5f, 0.45f, 8.0f}}, {"rack", {-4.3f, 1.5f, 11.6f}, {-5.6f, 0.95f, 14.4f}}};
             for (const auto& shot : shots) {
                 if (app->options.view != shot.name) continue;
                 const glm::vec3 d = glm::normalize(shot.at - shot.eye);
@@ -680,7 +711,9 @@ namespace rats::client {
 
     bool start_hosting(App* app, engine::Engine* e) {
         app->sim = std::make_unique<Sim>();
-        if (!sim_create(app->sim.get(), app->options.level)) { app->sim.reset(); return false; }
+        Loadout loadout;
+        if (app->options.view == "wide" && app->options.staged()) loadout = {{2, 2, 2, 2}, 2, 1, 4, 2};
+        if (!sim_create(app->sim.get(), app->options.level, loadout)) { app->sim.reset(); return false; }
         if (!app->options.hidden()) load_ledger(&app->sim->state.ledger);
         app->local = sim_add_player(app->sim.get(), app->options.name.c_str());
         const bool online = !app->options.staged();

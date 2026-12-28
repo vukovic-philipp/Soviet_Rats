@@ -37,7 +37,7 @@ namespace rats::client {
         // A small drawing of a panel, as seen from the front (slabs: from above, at an angle).
         void panel_icon(Ui& ui, Kind kind, float x, float y, float size, glm::vec4 c) {
             const float edge = 1.8f * ui.k;
-            if (kind == Kind::PanelSlab) {
+            if (is_slab(kind)) {
                 const auto lozenge = [&](float grow, float drop, glm::vec4 fill) {
                     ui.poly({{x, y - size * 0.3f - grow + drop}, {x + size * 0.56f + 1.5f * grow, y + drop}, {x, y + size * 0.3f + grow + drop}, {x - size * 0.56f - 1.5f * grow, y + drop}}, fill);
                 };
@@ -127,6 +127,11 @@ namespace rats::client {
             return format(tr("concrete: %s, quality %d%%"), trn(m.buckets_left, "%d bucket", "%d buckets").c_str(), int(m.quality * 100));
         }
 
+        const char* title_of(const Vehicle& v, int vehicle) {
+            const int m = machine_of(vehicle, v.model);
+            return m >= 0 ? machines()[size_t(m)].name : vehicle_name(vehicle);
+        }
+
         void station_signs(Ui& ui, const App& app, const GameState& s) {
             const auto near = [&](glm::vec3 p) { return glm::distance(p, app.camera) < 17.0f; };
             for (int i = 0; i < tune::MOLDS; i++) {
@@ -135,15 +140,15 @@ namespace rats::client {
                 if (!body || !near(body->pos)) continue;
                 std::string sign = format(tr("%s mold"), tr(kind_name(m.type)));
                 if (m.cure >= 1.0f) sign += std::string("\n") + tr("CURED: pull the lever");
-                else if (m.buckets >= tune::BUCKETS_PER_PANEL) sign += "\n" + format(tr("curing %d%%  (jump on it!)"), int(m.cure * 100));
-                else sign += "\n" + format(m.rebar ? tr("rebar yes   concrete %d/%d") : tr("rebar NO   concrete %d/%d"), m.buckets, tune::BUCKETS_PER_PANEL);
+                else if (m.buckets >= buckets_for(m)) sign += "\n" + format(tr("curing %d%%  (jump on it!)"), int(m.cure * 100));
+                else sign += "\n" + format(m.rebar ? tr("rebar yes   concrete %d/%d") : tr("rebar NO   concrete %d/%d"), m.buckets, buckets_for(m));
                 ui.world_label(body->pos + glm::vec3(0, 1.4f, 0), 0.45f, m.cure >= 1.0f ? LIME : WHITE, sign,
-                               m.buckets >= tune::BUCKETS_PER_PANEL ? m.cure : -1.0f);
+                               m.buckets >= buckets_for(m) ? m.cure : -1.0f);
             }
             for (int i = 0; i < tune::VEHICLES; i++) {
                 const Vehicle& v = s.vehicles[i];
-                if (v.driver != NOBODY || !near(v.pos) || s.players[app.local].vehicle == i) continue;
-                std::string sign = tr(vehicle_name(i));
+                if (!v.model || v.driver != NOBODY || !near(v.pos) || s.players[app.local].vehicle == i) continue;
+                std::string sign = tr(title_of(v, i));
                 if (VehicleKind(i) == VehicleKind::Truck)      // PRD-02
                     sign += "\n" + drum_text(v.mixer);
                 ui.world_label(v.pos + glm::vec3(0, 2.9f, 0), 0.42f, MUSTARD, sign);
@@ -202,7 +207,7 @@ namespace rats::client {
                 case Act::Mortar: return tr("mortar the panel");
                 case Act::Computer: return tr("sit down at the computer");
                 case Act::LockedDoor: return tr("try the door");
-                case Act::Drive: return format(tr("drive the %s"), tr(vehicle_name(i.index)));
+                case Act::Drive: return format(tr("drive the %s"), tr(title_of(s.vehicles[i.index], i.index)));
                 default: return "";
             }
         }
@@ -254,6 +259,157 @@ namespace rats::client {
             return parts_text(n);
         }
 
+        // The tube: where its picture lies on the window, and the parts every page is made of.
+        struct Tube {
+            Ui& ui;
+            float left, right, y0, u, t;                    // u: a hundredth of its height, t: text scale
+
+            float width() const { return right - left; }
+            void title(const char* name) const {
+                ui.at(left, y0 + 15 * u, width(), 0.68f * t, PHOSPHOR, name, Face::Poster);
+                ui.rect(left, y0 + 19.5f * u, width(), 0.4f * u, DIM);
+            }
+            // The bar behind the chosen line; returns the height of the middle of the line.
+            float line(float y, float h, bool on) const {
+                const float top = y0 + y * u, middle = top + h * u / 2;
+                if (on) {
+                    ui.box(left, top, width(), (h - 0.5f) * u, 1.2f * u, {0.1f, 0.36f, 0.17f, 1});
+                    ui.poly({{left + 1.6f * u, middle - 1.5f * u}, {left + 4 * u, middle}, {left + 1.6f * u, middle + 1.5f * u}}, PHOSPHOR);
+                }
+                return middle;
+            }
+            void keys(const char* text) const {
+                ui.rect(left, y0 + 90 * u, width(), 0.4f * u, DIM);
+                ui.rich_at(left, y0 + 94.6f * u, width(), 0.44f * t, PHOSPHOR, text);
+            }
+        };
+
+        void page_home(const Tube& tube, const GameState& s) {            // BUR-05
+            const Ledger& book = s.ledger;
+            int finished = 0;
+            for (uint8_t stars : book.stars) finished += stars > 0;
+            tube.title(tr("What will it be, comrade?"));
+            const struct { const char* name; std::string what; } rows[HomeRows] = {
+                {tr("CONTRACTS"), format(tr("%d of %d finished"), finished, int(contracts().size()))},
+                {tr("MOTOR POOL"), trn(int(pool_of(book).size()), "%d machine of our own", "%d machines of our own")},
+                {tr("MOTOR SHOP"), trn(int(shop_of(book).size()), "%d machine for sale", "%d machines for sale")}};
+            for (int i = 0; i < HomeRows; i++) {
+                const bool on = s.desk.row == i;
+                const float middle = tube.line(25 + 19 * float(i), 17, on);
+                tube.ui.at(tube.left + 7 * tube.u, middle - 2.6f * tube.u, tube.width() - 9 * tube.u, 0.85f * tube.t, on ? PHOSPHOR : DIM, rows[i].name, Face::Poster);
+                tube.ui.at(tube.left + 7 * tube.u, middle + 3.6f * tube.u, tube.width() - 9 * tube.u, 0.5f * tube.t, DIM, rows[i].what);
+            }
+            tube.keys(tr("W/S choose   [E] open   [RMB] stand up"));
+        }
+
+        void page_contracts(const Tube& tube, const GameState& s) {
+            Ui& ui = tube.ui;
+            // CON-07: categories
+            const Contract& c = contracts()[s.desk.contract];
+            const char* tabs[] = {tr("1 SMALL"), tr("2 MEDIUM"), tr("3 GIANT"), tr("HOLIDAY")};
+            const float tab = (tube.right - tube.left) / 4;
+            for (int i = 0; i < 4; i++) {
+                const bool on = int(c.category) == i;
+                ui.box(tube.left + tab * float(i), tube.y0 + 11 * tube.u, tab - tube.u, 8 * tube.u, 1.2f * tube.u, on ? PHOSPHOR : faded(DIM, 0.22f));
+                ui.at(tube.left + tab * (float(i) + 0.5f) - tube.u / 2, tube.y0 + 15 * tube.u, tab - 3 * tube.u, 0.5f * tube.t, on ? TUBE : DIM, tabs[i], Face::Poster, Side::Middle);
+            }
+
+            float y = tube.y0 + 22 * tube.u;
+            for (int id : contracts_in(c.category)) {
+                const Contract& k = contracts()[size_t(id)];
+                const bool on = id == s.desk.contract;
+                const float middle = y + 2.9f * tube.u, ledge = 21 * tube.u;
+                if (on) {
+                    ui.box(tube.left, y - 0.8f * tube.u, tube.right - tube.left, 7.4f * tube.u, 1.2f * tube.u, {0.1f, 0.36f, 0.17f, 1});
+                    ui.poly({{tube.left + 1.6f * tube.u, middle - 1.5f * tube.u}, {tube.left + 4 * tube.u, middle}, {tube.left + 1.6f * tube.u, middle + 1.5f * tube.u}}, PHOSPHOR);
+                }
+                ui.at(tube.left + 5.5f * tube.u, middle, tube.right - tube.left - 5.5f * tube.u - ledge, 0.52f * tube.t, on ? PHOSPHOR : DIM, tr(k.name));
+                const int stars = int(s.ledger.stars[id]) - 1;                  // -1: never finished
+                for (int i = 0; i < 3; i++)
+                    ui.onion(tube.right - (14.5f - 5.5f * float(i)) * tube.u, middle + 0.2f * tube.u, 2.0f * tube.u, i < stars ? PHOSPHOR : faded(DIM, stars < 0 ? 0.25f : 0.5f), glm::vec4(0));
+                y += 7.8f * tube.u;
+            }
+
+            ui.rect(tube.left, tube.y0 + 61 * tube.u, tube.right - tube.left, 0.4f * tube.u, DIM);
+            float line_y = tube.y0 + 63 * tube.u;
+            const auto fact = [&](const char* key, const std::string& value) {
+                ui.text_in(tube.left, line_y, 15 * tube.u, 0.5f * tube.t, DIM, key);
+                ui.text_in(tube.left + 16 * tube.u, line_y, tube.right - tube.left - 16 * tube.u, 0.5f * tube.t, PHOSPHOR, value);
+                line_y += 6 * tube.u;
+            };
+            fact(tr("Place"), tr(land_info(c.land).name));
+            fact(tr("Building"), trn(c.storeys, "%d floor", "%d floors") + ", " + trn(int(c.slots.size()), "%d panel", "%d panels") + ": " + plan_text(c));
+            fact(tr("Pay"), c.deadline > 0 ? format(tr("%s in %s"), trn(c.base_pay, "%d bulble", "%d bulbles").c_str(), trn(int(c.deadline / 60), "%d minute", "%d minutes").c_str())
+                                        : std::string(tr("none, but no deadline either")));
+            fact(tr("Supplied"), format(tr("room for %s, hope"), trn(c.molds, "%d mold", "%d molds").c_str()));
+            tube.keys(tr("W/S contract   A/D category   [E] take the paper   [RMB] back"));
+        }
+
+        // What a machine can do, in numbers.
+        std::string specs(const Machine& m) {
+            Vehicle v;
+            v.model = m.model;
+            const std::string speed = format(tr("%d km/h"), int(std::lround(top_speed(v, int(m.kind)) * 3.6f)));
+            switch (m.kind) {
+                case VehicleKind::Crane: return format(tr("boom %d m, hook %d cm/s"), int(boom_max(v)), int(std::lround(lift_speed(v) * 100)));
+                case VehicleKind::Truck: return format(tr("drum: %d ingredients, mixes in %d s"), drum_capacity(v), int(std::lround(tune::MIX_SECONDS / mix_speed(v))));
+                case VehicleKind::Digger: return format(tr("bucket: %d sacks"), scoops_of(v)) + ", " + speed;
+                default: return speed;
+            }
+        }
+
+        // SHOP-03, SHOP-04: the same list for what we own and for what we could buy.
+        void page_machines(const Tube& tube, const GameState& s, bool shop) {
+            Ui& ui = tube.ui;
+            const std::vector<int> list = shop ? shop_of(s.ledger) : pool_of(s.ledger);
+            tube.title(shop ? tr("MOTOR SHOP") : tr("MOTOR POOL"));
+            if (list.empty()) ui.at(tube.left, tube.y0 + 40 * tube.u, tube.width(), 0.6f * tube.t, PHOSPHOR, tr("Sold out. You own everything with wheels."));
+            for (size_t i = 0; i < list.size(); i++) {
+                const Machine& m = machines()[size_t(list[i])];
+                const bool on = s.desk.row == i, enough = s.ledger.bulbles >= m.price;
+                const float middle = tube.line(21.5f + 6.4f * float(i), 6.4f, on);
+                ui.at(tube.left + 5.5f * tube.u, middle, tube.width() - 36 * tube.u, 0.52f * tube.t, on ? PHOSPHOR : DIM, tr(m.name));
+                if (shop) ui.at(tube.right - 2 * tube.u, middle, 28 * tube.u, 0.5f * tube.t, enough ? (on ? PHOSPHOR : DIM) : glm::vec4(0.9f, 0.55f, 0.3f, 1), trn(m.price, "%d bulble", "%d bulbles"), Face::Poster, Side::Right);
+            }
+            if (s.desk.row < list.size()) {
+                const Machine& m = machines()[size_t(list[s.desk.row])];
+                ui.rect(tube.left, tube.y0 + 74 * tube.u, tube.width(), 0.4f * tube.u, DIM);
+                ui.at(tube.left, tube.y0 + 78.5f * tube.u, tube.width(), 0.5f * tube.t, PHOSPHOR, specs(m), Face::Poster);
+                ui.at(tube.left, tube.y0 + 85 * tube.u, tube.width(), 0.5f * tube.t, DIM, tr(m.text));
+            }
+            tube.keys(shop ? tr("W/S choose   [E] buy   [RMB] back") : tr("W/S choose   [RMB] back"));
+        }
+
+        void page_packing(const Tube& tube, const GameState& s) {        // LOAD-01
+            Ui& ui = tube.ui;
+            const Contract& c = contracts()[s.desk.contract];
+            const Loadout& l = s.loadout;
+            tube.title(tr("PACKING LIST"));
+            ui.at(tube.right, tube.y0 + 15 * tube.u, tube.width() * 0.55f, 0.5f * tube.t, DIM, tr(c.name), Face::Body, Side::Right);
+            for (int i = 0; i < LoadRows; i++) {
+                const bool on = s.desk.row == i;
+                const float middle = tube.line(21.5f + 6.6f * float(i), 6.6f, on);
+                std::string name, value;
+                if (i < tune::VEHICLES) {
+                    name = tr(vehicle_name(i));
+                    const int m = machine_of(i, l.machine[i]);
+                    value = m >= 0 ? (l.machine[i] > 1 ? tr(machines()[size_t(m)].name) : tr("comes along"))
+                          : owns(s.ledger, machine_of(i, 1)) || owns(s.ledger, machine_of(i, 2)) ? tr("stays at home") : tr("not ours yet");
+                } else {
+                    const char* const names[] = {tr("molds"), tr("wide molds (2x1)"), tr("buckets"), tr("trowels")};
+                    const int counts[] = {l.molds, l.wide, l.buckets, l.trowels};
+                    name = names[i - LoadMolds];
+                    value = format("%d", counts[i - LoadMolds]);
+                }
+                ui.at(tube.left + 5.5f * tube.u, middle, tube.width() * 0.42f, 0.52f * tube.t, on ? PHOSPHOR : DIM, name);
+                ui.at(tube.right - 2 * tube.u, middle, tube.width() * 0.48f, 0.5f * tube.t, on ? PHOSPHOR : DIM, on ? "< " + value + " >" : value, Face::Poster, Side::Right);
+            }
+            const std::string note = s.desk.row == LoadWide ? std::string(tr("Casts two panels in one piece. Needs a crane or four rats."))
+                                   : format(tr("%d of %d mold places taken"), l.molds + l.wide, c.molds);
+            ui.at(tube.left, tube.y0 + 82 * tube.u, tube.width(), 0.5f * tube.t, DIM, note);
+            tube.keys(tr("W/S choose   A/D change   [E] sign   [RMB] back"));
+        }
+
         // BUR-02: the picture on the tube, laid over the screen of the model. Scales with it.
         void computer(Ui& ui, const GameState& s) {
             float x0, y0, x1, y1;
@@ -269,47 +425,15 @@ namespace rats::client {
             const std::string purse = trn(s.ledger.bulbles, "%d bulble", "%d bulbles");
             ui.text_in(left, y0 + 3 * u, right - left - ui.width(0.55f * t, purse) - 3 * u, 0.6f * t, PHOSPHOR, tr("ONION-86   MINISTRY OF HOUSING"), Face::Poster);
             ui.text(right - ui.width(0.55f * t, purse), y0 + 3.4f * u, 0.55f * t, DIM, purse);
-
-            // CON-07: categories
-            const Contract& c = contracts()[s.desk.contract];
-            const char* tabs[] = {tr("1 SMALL"), tr("2 MEDIUM"), tr("3 GIANT"), tr("HOLIDAY")};
-            const float tab = (right - left) / 4;
-            for (int i = 0; i < 4; i++) {
-                const bool on = int(c.category) == i;
-                ui.box(left + tab * float(i), y0 + 11 * u, tab - u, 8 * u, 1.2f * u, on ? PHOSPHOR : faded(DIM, 0.22f));
-                ui.at(left + tab * (float(i) + 0.5f) - u / 2, y0 + 15 * u, tab - 3 * u, 0.5f * t, on ? TUBE : DIM, tabs[i], Face::Poster, Side::Middle);
+            const Tube tube{ui, left, right, y0, u, t};
+            switch (s.desk.page) {
+                case DeskPage::Pool: page_machines(tube, s, false); break;
+                case DeskPage::Shop: page_machines(tube, s, true); break;
+                case DeskPage::Packing: page_packing(tube, s); break;
+                case DeskPage::Contracts:
+                case DeskPage::Paper: page_contracts(tube, s); break;
+                default: page_home(tube, s); break;
             }
-
-            float y = y0 + 22 * u;
-            for (int id : contracts_in(c.category)) {
-                const Contract& k = contracts()[size_t(id)];
-                const bool on = id == s.desk.contract;
-                const float middle = y + 2.9f * u, ledge = 21 * u;
-                if (on) {
-                    ui.box(left, y - 0.8f * u, right - left, 7.4f * u, 1.2f * u, {0.1f, 0.36f, 0.17f, 1});
-                    ui.poly({{left + 1.6f * u, middle - 1.5f * u}, {left + 4 * u, middle}, {left + 1.6f * u, middle + 1.5f * u}}, PHOSPHOR);
-                }
-                ui.at(left + 5.5f * u, middle, right - left - 5.5f * u - ledge, 0.52f * t, on ? PHOSPHOR : DIM, tr(k.name));
-                const int stars = int(s.ledger.stars[id]) - 1;                  // -1: never finished
-                for (int i = 0; i < 3; i++)
-                    ui.onion(right - (14.5f - 5.5f * float(i)) * u, middle + 0.2f * u, 2.0f * u, i < stars ? PHOSPHOR : faded(DIM, stars < 0 ? 0.25f : 0.5f), glm::vec4(0));
-                y += 7.8f * u;
-            }
-
-            ui.rect(left, y0 + 61 * u, right - left, 0.4f * u, DIM);
-            float line_y = y0 + 63 * u;
-            const auto fact = [&](const char* key, const std::string& value) {
-                ui.text_in(left, line_y, 15 * u, 0.5f * t, DIM, key);
-                ui.text_in(left + 16 * u, line_y, right - left - 16 * u, 0.5f * t, PHOSPHOR, value);
-                line_y += 6 * u;
-            };
-            fact(tr("Place"), tr(land_info(c.land).name));
-            fact(tr("Building"), trn(c.storeys, "%d floor", "%d floors") + ", " + trn(int(c.slots.size()), "%d panel", "%d panels") + ": " + plan_text(c));
-            fact(tr("Pay"), c.deadline > 0 ? format(tr("%s in %s"), trn(c.base_pay, "%d bulble", "%d bulbles").c_str(), trn(int(c.deadline / 60), "%d minute", "%d minutes").c_str())
-                                        : std::string(tr("none, but no deadline either")));
-            fact(tr("Supplied"), format(tr("%s, 1 truck of each kind, hope"), trn(c.molds, "%d mold", "%d molds").c_str()));
-            ui.rect(left, y0 + 90 * u, right - left, 0.4f * u, DIM);
-            ui.rich_at(left, y0 + 94.6f * u, right - left, 0.44f * t, PHOSPHOR, tr("W/S contract   A/D category   [E] take the paper   [RMB] stand up"));
             for (float line = 0; line < 100; line += 2.0f) ui.rect(x0, y0 + line * u, w, 0.5f * u, {0, 0, 0, 0.16f});     // scan lines
         }
 
@@ -363,7 +487,7 @@ namespace rats::client {
                 ui.at(sx + sw / 2, sy + sh / 2, sw - 28 * k, 1.05f, stamp, tr("APPROVED"), Face::Poster, Side::Middle);
                 renderer::renderer_ui_rotate(ui.r, {0, 0}, 0.0f);
             } else {
-                ui.rich_at(x + m, foot + 30 * k, sign_x - x - m - 16 * k, 0.56f, INK, tr("[E] sign    [RMB] put it back"));
+                ui.rich_at(x + m, foot + 30 * k, sign_x - x - m - 16 * k, 0.56f, INK, tr("[E] pack for it    [RMB] put it back"));
             }
         }
 
@@ -491,12 +615,17 @@ namespace rats::client {
         if (s.bureau) {
             if (s.desk.user == app->local) {
                 computer(ui, s);
-                if (s.desk.paper) contract_paper(ui, s);
+                if (s.desk.page == DeskPage::Paper || s.desk.signing > 0.0f) contract_paper(ui, s);
                 return;
             }
-            if (s.desk.user != NOBODY)                 // everybody hears what is being decided
-                ui.world_label(BUREAU_SCREEN + glm::vec3(0, 0.35f, 0), 0.45f, LIME,
-                               std::string(tr(contracts()[s.desk.contract].name)) + (s.desk.signing > 0.0f ? std::string("\n") + tr("SIGNED. Get your hats.") : s.desk.paper ? std::string("\n") + tr("reading the contract") : ""));
+            if (s.desk.user != NOBODY) {               // everybody hears what is being decided
+                const Desk& d = s.desk;
+                const bool about = d.page == DeskPage::Contracts || d.page == DeskPage::Paper || d.page == DeskPage::Packing;
+                const char* doing = d.signing > 0.0f ? tr("SIGNED. Get your hats.") : d.page == DeskPage::Paper ? tr("reading the contract")
+                                  : d.page == DeskPage::Packing ? tr("packing") : d.page == DeskPage::Pool ? tr("MOTOR POOL") : d.page == DeskPage::Shop ? tr("MOTOR SHOP") : "";
+                const std::string first = about ? tr(contracts()[d.contract].name) : *doing ? doing : tr("reading the front page");
+                ui.world_label(BUREAU_SCREEN + glm::vec3(0, 0.35f, 0), 0.45f, LIME, first + (about && *doing ? std::string("\n") + doing : std::string()));
+            }
             else
                 ui.label(ui.w / 2, 20 * ui.k, 0.55f, WHITE, tr("Choose the next contract at the computer."));
         } else {
@@ -518,10 +647,10 @@ namespace rats::client {
             const Prop* held = find_prop(s, me.held);
             const Prop* near = held ? nullptr : find_prop(s, find_grab_target(s, app->local));
             if (held) {
-                prompt += (prompt.empty() ? "" : "\n") + format(held->kind == Kind::Mold ? tr("[LMB] let go: the casters brake   [R] turn: %s") : tr("[LMB] put down   [RMB] throw   [R] turn: %s"), tr(kind_name(held->kind)));
+                prompt += (prompt.empty() ? "" : "\n") + format(is_mold(held->kind) ? tr("[LMB] let go: the casters brake   [R] turn: %s") : tr("[LMB] put down   [RMB] throw   [R] turn: %s"), tr(kind_name(held->kind)));
                 if (is_panel(held->kind)) prompt += std::string("\n") + tr("heavy: alone you can only drag it by one side");
             } else if (near) {
-                prompt += (prompt.empty() ? "" : "\n") + format(near->kind == Kind::Mold ? tr("[LMB] push the %s") : tr("[LMB] grab the %s"), tr(kind_name(near->kind)));
+                prompt += (prompt.empty() ? "" : "\n") + format(is_mold(near->kind) ? tr("[LMB] push the %s") : tr("[LMB] grab the %s"), tr(kind_name(near->kind)));
                 if (near->kind == Kind::Bucket)
                     prompt += std::string(" ") + (near->content == Content::Water ? tr("(water)") : near->content == Content::Concrete ? tr("(concrete)") : tr("(empty)"));
                 if (is_panel(near->kind)) prompt += " " + format(tr("(quality %d%%)"), int(near->quality * 100));

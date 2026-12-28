@@ -139,6 +139,20 @@ namespace rats {
                         {{0, 0.31f, -1.37f}, {1.32f, 0.09f, 0.05f}}, {{0, 0.31f, 1.37f}, {1.32f, 0.09f, 0.05f}},
                         {{-1.6f, 0.15f, 0}, {0.18f, 0.15f, 0.8f}}, {{-1.6f, 0.55f, 0.45f}, {0.15f, 0.25f, 0.15f}}};
             case Kind::PanelSlab: return {{{0, 0, 0}, {SLAB_W / 2, SLAB_T / 2, SLAB_W / 2}}};
+            case Kind::PanelSlab2: return {{{0, 0, 0}, {SLAB_W, SLAB_T / 2, SLAB_W / 2}}};
+            case Kind::PanelWall2: return {{{0, 0, 0}, {WIDE_W / 2, hh, ht}}};
+            case Kind::PanelDoor2:                             // two ordinary ones and the pillar between them
+            case Kind::PanelWindow2: {
+                std::vector<BoxPart> out = {{{0, 0, 0}, {ht, hh, ht}}};
+                for (float x : {-PANEL_PITCH / 2, PANEL_PITCH / 2})
+                    for (BoxPart b : prop_shape(narrow(k))) { b.center.x += x; out.push_back(b); }
+                return out;
+            }
+            case Kind::MoldWide:                               // the same tray, twice as long along Z
+                return {{{0, 0.11f, 0}, {1.42f, 0.11f, 2.74f}},
+                        {{-1.37f, 0.31f, 0}, {0.05f, 0.09f, 2.74f}}, {{1.37f, 0.31f, 0}, {0.05f, 0.09f, 2.74f}},
+                        {{0, 0.31f, -2.69f}, {1.32f, 0.09f, 0.05f}}, {{0, 0.31f, 2.69f}, {1.32f, 0.09f, 0.05f}},
+                        {{-1.6f, 0.15f, 0}, {0.18f, 0.15f, 0.8f}}, {{-1.6f, 0.55f, 0.45f}, {0.15f, 0.25f, 0.15f}}};
             default: return {{{0, 0, 0}, {0.2f, 0.2f, 0.2f}}};
         }
     }
@@ -152,19 +166,21 @@ namespace rats {
             case Kind::Bucket: return c == Content::Empty ? 3.0f : 14.0f;
             case Kind::Trowel: return 1.0f;
             case Kind::Mold: return MOLD_MASS;
-            default: return PANEL_MASS;
+            case Kind::MoldWide: return MOLD_MASS * 2.0f;
+            default: return is_wide(k) ? PANEL_MASS * 2.0f : PANEL_MASS;
         }
     }
 
     glm::vec3 prop_half_extents(Kind k) {
-        if (is_panel(k) && k != Kind::PanelSlab) return {PANEL_W / 2, PANEL_H / 2, PANEL_T / 2};
+        if (is_panel(k) && !is_slab(k)) return {(is_wide(k) ? WIDE_W : PANEL_W) / 2, PANEL_H / 2, PANEL_T / 2};
         const BoxPart p = prop_shape(k)[0];
         return p.half + glm::abs(p.center);
     }
 
     const char* prop_model(Kind k) {
         static const char* names[] = {"sack", "sand", "gravel", "rebar", "bucket", "trowel",
-                                      "panel_wall", "panel_window", "panel_door", "panel_slab", "mold"};
+                                      "panel_wall", "panel_window", "panel_door", "panel_slab",
+                                      "panel_wall2", "panel_window2", "panel_door2", "panel_slab2", "mold", "mold2"};
         return k < Kind::Count ? names[int(k)] : "sack";
     }
 
@@ -187,14 +203,15 @@ namespace rats {
         d.rot = prop.rot;
         d.type = type;
         d.mass = prop_mass(prop.kind, prop.content);
-        d.friction = prop.kind == Kind::Mold ? MOLD_BRAKED : is_panel(prop.kind) ? 0.6f : 0.8f;
+        d.friction = is_mold(prop.kind) ? MOLD_BRAKED : is_panel(prop.kind) ? 0.6f : 0.8f;
         d.continuous = type == physics::Dynamic;          // the ground is a thin mesh
         return physics::body_create(w, d);
     }
 
     const char* kind_name(Kind k) {
         static const char* names[] = {"cement sack", "sand", "gravel", "rebar", "bucket", "trowel",
-                                      "wall panel", "window panel", "door panel", "floor slab", "mold"};
+                                      "wall panel", "window panel", "door panel", "floor slab",
+                                      "wide wall", "double window", "double door", "wide slab", "mold", "wide mold"};
         return k < Kind::Count ? names[int(k)] : "thing";
     }
 
@@ -246,6 +263,84 @@ namespace rats {
     const char* vehicle_name(int v) {
         static const char* names[] = {"mobile crane", "cement truck", "excavator", "cargo truck"};
         return v >= 0 && v < VEHICLES ? names[v] : "vehicle";
+    }
+
+    const std::vector<Machine>& machines() {
+        static const std::vector<Machine> list = {
+            {"mobile crane", VehicleKind::Crane, 1, 6000, "Lifts anything the bureau has ever cast."},
+            {"cement truck", VehicleKind::Truck, 1, 4000, "Mixes on the way. Do not fall in."},
+            {"excavator", VehicleKind::Digger, 1, 2200, "Four sacks of sand in one scoop."},
+            {"cargo truck", VehicleKind::Cargo, 1, 1600, "Carries panels and molds to the building."},
+            {"long-boom crane", VehicleKind::Crane, 2, 15000, "Reaches 21 metres and winds its rope faster."},
+            {"jumbo cement truck", VehicleKind::Truck, 2, 9000, "Half as much again in the drum, and it turns faster."},
+            {"deep-scoop excavator", VehicleKind::Digger, 2, 7000, "Eight sacks in one scoop, and quicker on its tracks."},
+            {"express cargo truck", VehicleKind::Cargo, 2, 5500, "The same bed with a much larger engine."},
+        };
+        return list;
+    }
+    int machine_of(int vehicle, uint8_t model) {
+        for (size_t i = 0; i < machines().size(); i++)
+            if (int(machines()[i].kind) == vehicle && machines()[i].model == model) return int(i);
+        return -1;
+    }
+    namespace {
+        std::vector<int> sorted_out(const Ledger& l, bool owned) {
+            std::vector<int> out;
+            for (int i = 0; i < int(machines().size()); i++) if (owns(l, i) == owned) out.push_back(i);
+            return out;
+        }
+    }
+    std::vector<int> pool_of(const Ledger& l) { return sorted_out(l, true); }
+    std::vector<int> shop_of(const Ledger& l) { return sorted_out(l, false); }
+
+    float boom_max(const Vehicle& v) { return v.model > 1 ? HEAVY_BOOM_MAX : BOOM_MAX; }
+    float lift_speed(const Vehicle& v) { return v.model > 1 ? HEAVY_LIFT_SPEED : CRANE_LIFT_SPEED; }
+    int drum_capacity(const Vehicle& v) { return v.model > 1 ? HEAVY_CAPACITY : TRUCK_CAPACITY; }
+    float mix_speed(const Vehicle& v) { return v.model > 1 ? HEAVY_MIX : 1.0f; }
+    int scoops_of(const Vehicle& v) { return v.model > 1 ? HEAVY_SCOOPS : DIG_SCOOPS; }
+    float top_speed(const Vehicle& v, int vehicle) {
+        const bool fast = v.model > 1 && (VehicleKind(vehicle) == VehicleKind::Cargo || VehicleKind(vehicle) == VehicleKind::Digger);
+        return (VehicleKind(vehicle) == VehicleKind::Digger ? DIGGER_SPEED : DRIVE_SPEED) * (fast ? HEAVY_DRIVE : 1.0f);
+    }
+
+    Loadout usual_loadout(const Ledger& l, const Contract& c) {
+        Loadout out;
+        for (int k = 0; k < VEHICLES; k++) out.machine[k] = owns(l, machine_of(k, 2)) ? 2 : owns(l, machine_of(k, 1)) ? 1 : 0;
+        clamp_loadout(&out, c);
+        return out;
+    }
+
+    void clamp_loadout(Loadout* l, const Contract& c) {
+        for (uint8_t& m : l->machine) m = std::min<uint8_t>(m, 2);
+        l->machine[int(VehicleKind::Truck)] = std::max<uint8_t>(1, l->machine[int(VehicleKind::Truck)]);
+        const int places = glm::clamp(c.molds, 1, MOLDS);
+        l->wide = uint8_t(std::min<int>(l->wide, std::min(WIDE_MOLDS, places - 1)));
+        l->molds = uint8_t(glm::clamp<int>(l->molds, 1, places - l->wide));
+        l->buckets = uint8_t(glm::clamp<int>(l->buckets, 1, tune::BUCKETS));
+        l->trowels = uint8_t(glm::clamp<int>(l->trowels, 1, TROWELS));
+    }
+
+    bool change_loadout(Loadout* l, const Ledger& book, const Contract& c, int row, int step) {
+        const auto same = [](const Loadout& a, const Loadout& b) {
+            return std::equal(std::begin(a.machine), std::end(a.machine), std::begin(b.machine)) && a.molds == b.molds && a.wide == b.wide
+                && a.buckets == b.buckets && a.trowels == b.trowels;
+        };
+        const Loadout before = *l;
+        const auto move = [step](uint8_t v) { return uint8_t(std::max(0, int(v) + step)); };
+        if (row >= LoadCrane && row <= LoadCargo) {
+            // through the models we own; staying at home is one of them, except for the cement truck
+            for (int m = int(l->machine[row]) + step; m >= 0 && m <= 2; m += step)
+                if (m == 0 ? row != LoadTruck : owns(book, machine_of(row, uint8_t(m)))) { l->machine[row] = uint8_t(m); break; }
+        } else if (row == LoadMolds) {
+            if (step > 0 && l->molds + l->wide >= c.molds && l->wide > 0) l->wide--;
+            l->molds = move(l->molds);
+        } else if (row == LoadWide) {
+            if (step > 0 && l->wide < WIDE_MOLDS && l->molds + l->wide >= c.molds && l->molds > 1) l->molds--;
+            l->wide = move(l->wide);
+        } else if (row == LoadBuckets) l->buckets = move(l->buckets);
+        else if (row == LoadTrowels) l->trowels = move(l->trowels);
+        clamp_loadout(l, c);
+        return !same(before, *l);
     }
 
     std::vector<BoxPart> vehicle_shape(int v) {
@@ -321,30 +416,56 @@ namespace rats {
 
     bool over_mold(const Prop& mold, glm::vec3 p, float half) {
         const glm::vec3 local = glm::inverse(mold.rot) * (p - mold.pos);
-        return std::fabs(local.x) < half && std::fabs(local.z) < half && local.y > -0.05f && local.y < 1.9f;
+        const float more = is_wide(mold.kind) ? PANEL_PITCH / 2 : 0.0f;
+        return std::fabs(local.x) < half && std::fabs(local.z) < half + more && local.y > -0.05f && local.y < 1.9f;
+    }
+
+    glm::quat cast_pose(Kind panel) {
+        const glm::quat along = is_wide(panel) ? yaw_quat(glm::half_pi<float>()) : glm::quat(1, 0, 0, 0);
+        return is_slab(panel) ? along : along * glm::angleAxis(-glm::half_pi<float>(), glm::vec3(1, 0, 0));
     }
 
     std::vector<glm::vec3> lift_points(Kind k) {
-        if (k == Kind::Mold) return {{0, 1.6f, 0}, {1.4f, 0.35f, 0}, {-1.4f, 0.35f, 0}, {0, 0.35f, 1.4f}, {0, 0.35f, -1.4f}};
+        if (is_mold(k)) {
+            const float z = is_wide(k) ? 2.72f : 1.4f;
+            return {{0, 1.6f, 0}, {1.4f, 0.35f, 0}, {-1.4f, 0.35f, 0}, {0, 0.35f, z}, {0, 0.35f, -z}};
+        }
         const glm::vec3 h = prop_half_extents(k);
-        if (k == Kind::PanelSlab) return {{0, 0.7f, 0}, {h.x - 0.1f, 0, 0}, {-h.x + 0.1f, 0, 0}, {0, 0, h.z - 0.1f}, {0, 0, -h.z + 0.1f}};
+        if (is_slab(k)) return {{0, 0.7f, 0}, {h.x - 0.1f, 0, 0}, {-h.x + 0.1f, 0, 0}, {0, 0, h.z - 0.1f}, {0, 0, -h.z + 0.1f}};
         if (is_panel(k)) return {{0, h.y + 0.3f, 0}, {h.x - 0.1f, h.y - 0.1f, 0}, {-h.x + 0.1f, h.y - 0.1f, 0}};
         if (k == Kind::Rebar) return {{0, 0.4f, 0}, {h.x, 0, 0}, {-h.x, 0, 0}};
         return {{0, h.y + 0.1f, 0}};
     }
 
     // --- building plans ---------------------------------------------------------------------------
-    int snap_slot(const GameState& s, const Prop& panel) {
-        if (!is_panel(panel.kind)) return -1;
+    int snap_slot(const GameState& s, const Prop& panel) { return snap_slots(s, panel)[0]; }
+
+    std::array<int, 2> snap_slots(const GameState& s, const Prop& panel) {
+        std::array<int, 2> best = {-1, -1};
+        if (!is_panel(panel.kind)) return best;
         const Contract& c = contract_of(s);
         const float cos_limit = std::cos(glm::radians(SNAP_ANGLE_DEG));
         const glm::vec3 up = panel.rot * glm::vec3(0, 1, 0);
         const glm::vec3 side = panel.rot * glm::vec3(1, 0, 0);
-        int best = -1;
+        const Kind wanted = narrow(panel.kind);
+        const auto free = [&](int i) { return !s.slots[size_t(i)].prop && slot_open(c, s.slots, i); };
         float best_dist = SNAP_DIST;
         for (int i = 0; i < int(c.slots.size()); i++) {
             const Slot& slot = c.slots[size_t(i)];
-            if (slot.kind != panel.kind || s.slots[size_t(i)].prop || !slot_open(c, s.slots, i)) continue;
+            if (slot.kind != wanted || !free(i)) continue;
+            if (is_wide(panel.kind)) {
+                // the same rules, for a pair of slots in a row and the middle between them
+                for (const glm::vec3& along : {glm::vec3(1, 0, 0), glm::vec3(0, 0, 1)}) {
+                    if (!is_slab(wanted) && std::fabs(glm::dot(along, yaw_quat(slot.yaw) * glm::vec3(1, 0, 0))) < 0.9f) continue;
+                    if (std::fabs(glm::dot(side, along)) < cos_limit || (is_slab(wanted) ? std::fabs(up.y) : up.y) < cos_limit) continue;
+                    const int next = next_slot(c, i, along);
+                    const float d = glm::distance(panel.pos, slot.pos + along * (PANEL_PITCH / 2));
+                    if (next < 0 || !free(next) || d > best_dist) continue;
+                    best = {i, next};
+                    best_dist = d;
+                }
+                continue;
+            }
             const float d = glm::distance(panel.pos, slot.pos);
             if (d > best_dist) continue;
             const glm::vec3 axis = yaw_quat(slot.yaw) * glm::vec3(1, 0, 0);
@@ -355,7 +476,7 @@ namespace rats {
             } else if (up.y < cos_limit || std::fabs(glm::dot(side, axis)) < cos_limit) {
                 continue;
             }
-            best = i;
+            best = {i, -1};
             best_dist = d;
         }
         return best;
@@ -413,14 +534,14 @@ namespace rats {
         if (empty_bucket) consider(Act::FillWater, 0, base.tap, REACH);
 
         const Vehicle& lorry = s.vehicles[int(VehicleKind::Truck)];
-        if (glm::length(lorry.vel) < 1.0f) {
+        if (lorry.model && glm::length(lorry.vel) < 1.0f) {
             if (lorry.mixer.state == MixerState::Loading && lorry.mixer.count[IngCement] > 0 && !held)
                 consider(Act::StartMixer, 0, hopper(lorry), REACH);
             if (lorry.mixer.state == MixerState::Ready && empty_bucket) consider(Act::FillConcrete, 0, chute_tip(lorry), REACH);
         }
         if (!held)
             for (int i = 0; i < VEHICLES; i++)
-                if (s.vehicles[i].driver == NOBODY && std::fabs(s.vehicles[i].pos.y - p.pos.y) < 2.5f)
+                if (s.vehicles[i].model && s.vehicles[i].driver == NOBODY && std::fabs(s.vehicles[i].pos.y - p.pos.y) < 2.5f)
                     consider(Act::Drive, i, vehicle_eye(s, i), REACH + 0.4f);
 
         for (int i = 0; i < MOLDS; i++) {
@@ -430,7 +551,7 @@ namespace rats {
             const glm::vec3 lever = body->pos + body->rot * MOLD_LEVER, valve = body->pos + body->rot * MOLD_VALVE;
             if (m.cure >= 1.0f) consider(Act::Demold, i, lever, REACH);
             else if (m.buckets == 0) consider(Act::MoldType, i, lever, REACH);
-            if (m.buckets >= BUCKETS_PER_PANEL && m.cure < 1.0f) consider(Act::Steam, i, valve, REACH);
+            if (m.buckets >= buckets_for(m) && m.cure < 1.0f) consider(Act::Steam, i, valve, REACH);
         }
 
         if (held && held->kind == Kind::Trowel) {
@@ -452,7 +573,7 @@ namespace rats {
         glm::vec3 best_local(0.0f);
         float best_score = 1e9f;
         for (const Prop& prop : s.props) {
-            if ((prop.flags & PropSlotted) || glm::distance(prop.pos, eye) > GRAB_REACH + 2.0f) continue;
+            if ((prop.flags & PropSlotted) || glm::distance(prop.pos, eye) > GRAB_REACH + 3.2f) continue;
             // long and heavy things have room for several rats
             if ((prop.flags & PropHeld) && !is_heavy(prop.kind) && prop.kind != Kind::Rebar) continue;
             const std::vector<BoxPart> parts = prop_shape(prop.kind);

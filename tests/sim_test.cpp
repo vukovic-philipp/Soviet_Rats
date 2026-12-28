@@ -6,7 +6,7 @@
 #include <glm/gtc/constants.hpp>
 
 #include "test.hpp"
-#include "sim.hpp"
+#include "sim_internal.hpp"
 
 using namespace rats;
 
@@ -314,13 +314,13 @@ namespace {
                 if (p.kind == Kind::Trowel) trowels.push_back(p.id);
                 if (p.kind == Kind::Bucket) buckets.push_back(p.id);
             }
-            CHECK(trowels.size() == size_t(HOOKS) && buckets.size() == size_t(BUCKETS));
+            CHECK(trowels.size() == size_t(HOOKS) && buckets.size() == size_t(tune::BUCKETS));
             y.run(3.0f);
             for (int i = 0; i < HOOKS; i++) {
                 const Prop* p = find_prop(y.s(), trowels[size_t(i)]);
                 CHECK((p->flags & PropHung) && glm::distance(p->pos, hook_at(b, i)) < 0.01f);
             }
-            for (int i = 0; i < BUCKETS; i++) {      // on the shelf, upright
+            for (int i = 0; i < tune::BUCKETS; i++) {      // on the shelf, upright
                 const Prop* p = find_prop(y.s(), buckets[size_t(i)]);
                 CHECK(glm::distance(p->pos, bucket_spot(b, i)) < 0.06f && (p->rot * glm::vec3(0, 1, 0)).y > 0.99f);
             }
@@ -1148,6 +1148,16 @@ namespace {
             y.run(0.1f);
         };
         const std::vector<int> small = contracts_in(Category::Small), giant = contracts_in(Category::Giant);
+        // the front page first (BUR-05)
+        CHECK(y.s().desk.page == DeskPage::Home && y.s().desk.row == HomeContracts);
+        push(0, -1);
+        y.press(PressUse);
+        CHECK(y.s().desk.page == DeskPage::Pool);
+        y.press(PressThrow);
+        CHECK(y.s().desk.page == DeskPage::Home && y.s().desk.row == HomePool);
+        push(0, 1);
+        y.press(PressUse);
+        CHECK(y.s().desk.page == DeskPage::Contracts);
         CHECK(y.s().desk.contract == small[0]);
         push(0, -1);
         CHECK(y.s().desk.contract == small[1]);
@@ -1160,10 +1170,12 @@ namespace {
         CHECK(glm::distance(seat, y.s().players[0].pos) < 0.05f);
         push(0, -1);
         y.press(PressUse);
-        CHECK(y.s().desk.paper);
+        CHECK(y.s().desk.page == DeskPage::Paper);
         y.press(PressThrow);                                              // changed our mind
-        CHECK(!y.s().desk.paper && y.s().desk.user == 0);
+        CHECK(y.s().desk.page == DeskPage::Contracts && y.s().desk.user == 0);
         y.press(PressUse);
+        y.press(PressUse);
+        CHECK(y.s().desk.page == DeskPage::Packing && y.s().desk.signing <= 0.0f);
         y.press(PressUse);
         CHECK(y.s().desk.signing > 0.0f && y.s().bureau);
         const uint32_t heard = y.s().event_seq;
@@ -1414,6 +1426,211 @@ namespace {
         CHECK(sim_place_panel(&w.sim, wall, 0) && w.s().slots[0].prop == wall);
     }
 
+    void test_wide_parts() {   // ASM-10, PRD-14
+        const int depot = 13;
+        CHECK(contracts()[depot].slots.size() == 9);
+        // cast one: twice the concrete, one lever
+        Loadout load;
+        load.wide = 1;
+        Yard y(depot);
+        sim_destroy(&y.sim);
+        CHECK(sim_create(&y.sim, depot, load));
+        sim_add_player(&y.sim, "tester");
+        y.run(0.5f);
+        CHECK(y.s().loadout.molds == contracts()[depot].molds - 1 && y.s().loadout.wide == 1);
+        const int w = y.s().loadout.molds;
+        CHECK(y.s().molds[w].type == Kind::PanelSlab2 && find_prop(y.s(), y.s().molds[w].prop)->kind == Kind::MoldWide);
+        y.at_mold(w, MOLD_LEVER);
+        y.press(PressUse);
+        CHECK(y.s().molds[w].type == Kind::PanelWall2);                    // goes round among the wide ones
+        const uint16_t bar = sim_spawn_prop(&y.sim, Kind::Rebar, y.mold_point(w, {0, 0.7f, 2.2f}));
+        y.run(0.1f);
+        CHECK(!find_prop(y.s(), bar) && y.s().molds[w].rebar);             // all of the long tray counts
+        for (int i = 0; i < 2 * tune::BUCKETS_PER_PANEL; i++) {
+            CHECK(y.s().molds[w].cure == 0.0f);
+            const uint16_t b = y.bucket_with(Content::Empty);
+            rats::detail::set_content(&y.sim, *find_prop(y.s(), b), Content::Concrete, 1.0f);
+            y.drop(b, y.mold_point(w, {0, 0.7f, i % 2 ? 2.0f : -2.0f}));
+            y.run(0.1f);
+        }
+        CHECK(y.s().molds[w].buckets == 2 * tune::BUCKETS_PER_PANEL);
+        y.run(tune::CURE_SECONDS + 0.5f);
+        y.at_mold(w, MOLD_LEVER);
+        y.press(PressUse);
+        const uint16_t wall = y.first(Kind::PanelWall2);
+        CHECK(wall != 0);
+        if (!wall) return;
+        y.run(1.0f);
+        CHECK((find_prop(y.s(), wall)->rot * glm::vec3(0, 1, 0)).y > 0.95f);   // stands beside the mold
+
+        // it fits where two walls stand in a row, and nowhere else
+        const Contract& c = contract_of(y.s());
+        const auto between = [&](int a, int b) { return (c.slots[size_t(a)].pos + c.slots[size_t(b)].pos) * 0.5f; };
+        Prop probe = *find_prop(y.s(), wall);
+        probe.rot = yaw_quat(0.1f);
+        probe.pos = between(0, 1) + glm::vec3(0.2f, 0.1f, 0.1f);
+        CHECK((snap_slots(y.s(), probe) == std::array<int, 2>{0, 1}));
+        probe.rot = yaw_quat(1.5708f);
+        CHECK(snap_slot(y.s(), probe) == -1);
+        probe.rot = yaw_quat(0.0f);
+        probe.pos = between(2, 3);                                        // those are doors
+        CHECK(snap_slot(y.s(), probe) == -1);
+        probe.pos = c.slots[0].pos;                                       // half a step off
+        CHECK(snap_slot(y.s(), probe) == -1);
+        const uint16_t half = spawn_panel(y, Kind::PanelWall, {12, 1.1f, 12}, 0.0f);
+        CHECK(sim_place_panel(&y.sim, half, 1));
+        probe.pos = between(0, 1);
+        CHECK(snap_slot(y.s(), probe) == -1 && !sim_place_panel(&y.sim, wall, 0));      // one of the two is taken
+        sim_remove_prop(&y.sim, half);
+        sim_move_prop(&y.sim, wall, between(0, 1) + glm::vec3(0, 0.05f, 0), yaw_quat(0.0f));
+        y.run(0.5f);
+        CHECK(y.s().slots[0].prop == wall && y.s().slots[1].prop == wall);
+        CHECK(glm::distance(find_prop(y.s(), wall)->pos, between(0, 1)) < 0.01f);
+
+        // one pass of the trowel does for both halves
+        const uint16_t trowel = y.first(Kind::Trowel);
+        y.stand(between(0, 1) * glm::vec3(1, 0, 1) + glm::vec3(0, 0.2f, -1.3f), 3.1416f);
+        sim_move_prop(&y.sim, trowel, eye_of(y.s().players[0]) + glm::vec3(0, -0.2f, 0.7f));
+        y.grab(trowel);
+        y.look_at(between(0, 1));
+        y.press(PressUse);
+        CHECK(y.s().slots[0].mortared && y.s().slots[1].mortared);
+
+        // the rest of the building in wide parts, where it can be; then it is finished
+        CHECK(sim_place_panel(&y.sim, spawn_panel(y, Kind::PanelDoor2, {12, 1.1f, 12}, 0.0f), 2));
+        for (int i = 4; i < 7; i++) CHECK(sim_place_panel(&y.sim, spawn_panel(y, c.slots[size_t(i)].kind, c.slots[size_t(i)].pos, c.slots[size_t(i)].yaw), i));
+        const uint16_t roof = spawn_panel(y, Kind::PanelSlab2, between(7, 8) + glm::vec3(0.1f, 0.15f, 0), 0.05f);
+        y.run(1.0f);
+        CHECK(y.s().slots[7].prop == roof && y.s().slots[8].prop == roof);
+        CHECK(standing(y) == 9 && !y.s().contract.done);
+        for (SlotState& slot : y.s().slots) slot.mortared = true;
+        y.run(0.1f);
+        CHECK(y.s().contract.done && y.s().contract.stars > 0);
+
+        // knocked out, it leaves both slots; the roof stays as long as more than half of its walls do
+        Yard z(depot);
+        CHECK(sim_place_panel(&z.sim, spawn_panel(z, Kind::PanelWall2, {12, 1.1f, 12}, 0.0f), 0));
+        for (int i = 2; i < 7; i++) CHECK(sim_place_panel(&z.sim, spawn_panel(z, c.slots[size_t(i)].kind, c.slots[size_t(i)].pos, c.slots[size_t(i)].yaw), i));
+        CHECK(sim_place_panel(&z.sim, spawn_panel(z, Kind::PanelSlab2, between(7, 8), 0.0f), 7));
+        CHECK(standing(z) == 9);
+        swing_into(z, 0, 4.0f);
+        z.run(1.0f);
+        CHECK(z.s().slots[0].prop == 0 && z.s().slots[1].prop == 0);
+        CHECK(z.s().slots[7].prop != 0 && z.s().slots[8].prop == z.s().slots[7].prop);
+        for (int i : {4, 5, 6}) sim_remove_prop(&z.sim, z.s().slots[size_t(i)].prop);
+        spawn_panel(z, Kind::PanelWall, c.slots[2].pos + glm::vec3(0, 0, 6), 0.0f);
+        rats::detail::collapse(&z.sim);
+        CHECK(z.s().slots[7].prop == 0 && z.s().slots[8].prop == 0);
+    }
+
+    void test_loadout() {   // LOAD-01 .. LOAD-04
+        const Contract& medium = contracts()[2];
+        Ledger book;
+        Loadout l = usual_loadout(book, medium);
+        CHECK(l.machine[0] == 1 && l.machine[1] == 1 && l.machine[2] == 0 && l.machine[3] == 0);
+        CHECK(l.molds == medium.molds && l.wide == 0 && l.buckets == tune::BUCKETS && l.trowels == tune::TROWELS);
+        CHECK(!change_loadout(&l, book, medium, LoadDigger, 1));           // not ours
+        CHECK(!change_loadout(&l, book, medium, LoadTruck, -1));           // nothing gets built without it
+        CHECK(change_loadout(&l, book, medium, LoadCrane, -1) && l.machine[0] == 0);
+        CHECK(!change_loadout(&l, book, medium, LoadMolds, 1));
+        CHECK(change_loadout(&l, book, medium, LoadWide, 1) && l.wide == 1 && l.molds == medium.molds - 1);
+        CHECK(!change_loadout(&l, book, medium, LoadWide, 1));
+        for (int i = 0; i < 9; i++) for (int row : {LoadMolds, LoadBuckets, LoadTrowels}) change_loadout(&l, book, medium, row, -1);
+        CHECK(l.molds == 1 && l.buckets == 1 && l.trowels == 1);
+        book.owned = 0b11110010;                                          // a heavy crane and no ordinary one
+        l = usual_loadout(book, medium);
+        CHECK(l.machine[0] == 2 && l.machine[1] == 2 && l.machine[2] == 2 && l.machine[3] == 2);
+        CHECK(change_loadout(&l, book, medium, LoadCrane, -1) && l.machine[0] == 0);
+        CHECK(change_loadout(&l, book, medium, LoadCrane, 1) && l.machine[0] == 2);
+
+        // only what was packed is there, and the site works without the rest
+        Yard y;
+        sim_destroy(&y.sim);
+        const Loadout few{{0, 1, 0, 0}, 1, 1, 2, 1};
+        CHECK(sim_create(&y.sim, 0, few));
+        sim_add_player(&y.sim, "tester");
+        y.run(1.0f);
+        int count[int(Kind::Count)] = {};
+        for (const Prop& p : y.s().props) count[int(p.kind)]++;
+        CHECK(count[int(Kind::Mold)] == 1 && count[int(Kind::MoldWide)] == 1 && count[int(Kind::Bucket)] == 2 && count[int(Kind::Trowel)] == 1);
+        CHECK(!y.s().vehicles[0].model && y.s().vehicles[1].model == 1 && !y.s().vehicles[2].model && !y.s().vehicles[3].model);
+        y.stand(vehicle_eye(y.s(), 0) * glm::vec3(1, 0, 1) + base_of(y.s()).parking[0], 0.0f);
+        CHECK(find_interaction(y.s(), 0).act != Act::Drive);
+        make_panel(y, true, 0, false);
+        y.drive(int(VehicleKind::Truck));
+        y.in[0].move_y = 1.0f;
+        y.run(1.0f);
+        CHECK(glm::length(y.s().vehicles[1].vel) > 1.0f);
+
+        // every land has room for the wide mold
+        for (int id : {13, 8, 9}) {
+            Loadout wide;
+            wide.wide = 1;
+            Sim sim;
+            CHECK(sim_create(&sim, id, wide));
+            std::vector<glm::vec3> before;
+            for (const Prop& p : sim.state.props) before.push_back(p.pos);
+            for (int i = 0; i < 120; i++) sim_step(&sim);
+            for (size_t i = 0; i < before.size(); i++) CHECK(glm::distance(sim.state.props[i].pos * glm::vec3(1, 0, 1), before[i] * glm::vec3(1, 0, 1)) < 0.12f);
+            sim_destroy(&sim);
+        }
+    }
+
+    void test_motor_shop() {   // SHOP-01 .. SHOP-04
+        CHECK(machines().size() <= 8);
+        for (int k = 0; k < tune::VEHICLES; k++)
+            for (uint8_t m : {1, 2}) CHECK(machine_of(k, m) >= 0);
+        Yard y(BUREAU);
+        CHECK(pool_of(y.s().ledger).size() == 2 && shop_of(y.s().ledger).size() == machines().size() - 2);
+        y.stand({-1.1f, 0, 0}, WEST);
+        y.press(PressUse);
+        CHECK(y.s().desk.user == 0);
+        const auto down = [&] {
+            y.in[0].move_y = -1.0f;
+            y.run(0.1f);
+            y.in[0].move_y = 0.0f;
+            y.run(0.1f);
+        };
+        down();
+        down();
+        y.press(PressUse);
+        CHECK(y.s().desk.page == DeskPage::Shop);
+        const int first = shop_of(y.s().ledger)[0], price = machines()[size_t(first)].price;
+        y.s().ledger.bulbles = price - 1;
+        y.press(PressUse);
+        CHECK(!owns(y.s().ledger, first) && y.s().ledger.bulbles == price - 1);
+        y.s().ledger.bulbles = price + 5;
+        y.press(PressUse);
+        CHECK(owns(y.s().ledger, first) && y.s().ledger.bulbles == 5 && pool_of(y.s().ledger).size() == 3);
+        y.s().ledger.bulbles = 1000000;                                   // buy the shop empty
+        for (int i = 0; i < 9; i++) { down(); y.press(PressUse); }
+        CHECK(shop_of(y.s().ledger).empty() && y.s().ledger.bulbles >= 0);
+        y.press(PressThrow);
+        CHECK(y.s().desk.page == DeskPage::Home && y.s().desk.row == HomeShop);
+
+        // the heavy ones are better at what they do
+        Vehicle a, b;
+        b.model = 2;
+        CHECK(boom_max(b) > boom_max(a) && lift_speed(b) > lift_speed(a) && drum_capacity(b) > drum_capacity(a) && mix_speed(b) > mix_speed(a) && scoops_of(b) > scoops_of(a));
+        float way[2] = {};
+        for (int m = 0; m < 2; m++) {
+            Yard z;
+            sim_destroy(&z.sim);
+            Loadout l;
+            l.machine[int(VehicleKind::Cargo)] = uint8_t(m + 1);
+            CHECK(sim_create(&z.sim, 0, l));
+            sim_add_player(&z.sim, "tester");
+            z.run(0.3f);
+            z.park(int(VehicleKind::Cargo), {-20, 0.1f, 20.5f}, EAST);
+            sim_teleport_player(&z.sim, 0, z.s().vehicles[3].pos + glm::vec3(0, 3, 0));
+            rats::detail::vehicle_enter(&z.sim, 0, int(VehicleKind::Cargo));
+            z.in[0].move_y = 1.0f;
+            z.run(4.2f);
+            way[m] = z.s().vehicles[3].pos.x + 20.0f;
+        }
+        CHECK(way[1] > way[0] * 1.1f);
+    }
+
     void test_players_come_and_go() {   // NET-03 capacity, NET-06 drop on leave
         Yard y(0, 4);
         CHECK(sim_add_player(&y.sim, "fifth") == -1);
@@ -1438,6 +1655,7 @@ int main(int argc, char** argv) {
         T(test_crane_drags_what_it_hooks_at_one_side), T(test_walk_and_jump), T(test_respawn), T(test_grab_carry_throw),
         T(test_things_hang_from_where_they_are_held), T(test_panel_needs_two), T(test_dispenser_and_scrap), T(test_debris_container), T(test_tool_rack), T(test_site_fence),
         T(test_snap_and_order), T(test_mortar_and_loose_panels), T(test_knockdown), T(test_players_come_and_go),
+        T(test_wide_parts), T(test_loadout), T(test_motor_shop),
         T(test_terrain), T(test_run_over), T(test_bridge), T(test_site_road), T(test_beacons), T(test_mold_on_the_truck), T(test_mobile_molds),
         T(test_loading_the_truck_by_paw), T(test_hitboxes_match_the_models),
         T(test_bureau), T(test_back_to_the_bureau), T(test_categories_and_lands), T(test_climbing_the_scaffold),

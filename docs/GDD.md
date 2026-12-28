@@ -1,6 +1,6 @@
 # Soviet Rats - Game Design Document
 
-Version 0.10 · 2026-12-28
+Version 0.11 · 2026-12-29
 
 This document is the single source of truth for what the game is. It is written to be worked from by AI agents
 as well as people. `AGENTS.md` says how to build and test. This file says what to build.
@@ -63,9 +63,10 @@ between two banners, a samovar, a radiator, a locked door, and a desk with an ol
 | ID | Requirement | Pri | Check |
 |---|---|---|---|
 | BUR-01 | Hosting starts in the bureau (`BUREAU` level). It is closed on all sides; the door is locked and buzzes. Nobody can leave it except by signing a contract. | MUST | H |
-| BUR-02 | One rat at a time sits down at the computer (Use). It lists the contracts by category with place, plan, pay and best stars: up/down moves within a category, left/right changes it. Throw stands up. Everybody else sees which contract is being looked at. Guests may choose and sign too. | MUST | H (rules), P (readable) |
+| BUR-02 | One rat at a time sits down at the computer (Use). Its page CONTRACTS (BUR-05) lists them by category with place, plan, pay and best stars: up/down moves within a category, left/right changes it. Everybody else sees which contract is being looked at. Guests may choose and sign too. | MUST | H (rules), P (readable) |
 | BUR-03 | Use takes out the paper of the selected contract with order, panels, concrete, deadline, quality and pay. Throw puts it back. | MUST | H (rules), P (looks) |
-| BUR-04 | Use on the paper signs it. After `SIGN_SECONDS` the site of the contract is loaded for everybody. | MUST | H |
+| BUR-05 | The computer has a front page with three entries: **contracts** (BUR-02), **motor pool** (SHOP-03) and **motor shop** (SHOP-04). Use opens, Throw goes back a page and, from the front page, stands up. | MUST | H (rules), P (readable) |
+| BUR-04 | Use on the paper opens the packing list (LOAD-01); Use there signs. After `SIGN_SECONDS` the site of the contract is loaded for everybody. | MUST | H |
 
 ## 4. The rat
 
@@ -94,7 +95,7 @@ between two banners, a samovar, a radiator, a locked door, and a desk with an ol
 | Rebar bundle | Rebar rack | long thin box |
 
 The pallet, the heaps and the rack are dispensers: interacting with empty paws spawns one item, at most `ITEMS_PER_KIND` of
-a kind at a time. Buckets (4) and trowels (2) are tools: there is a fixed number of them and they are never used up. They wait at the tool rack (SIT-01).
+a kind at a time. Buckets (up to `BUCKETS`) and trowels (up to `TROWELS`) are tools: there are as many as were packed (LOAD-01) and they are never used up. They wait at the tool rack (SIT-01).
 
 ### 5.2 Stations
 
@@ -112,6 +113,7 @@ a kind at a time. Buckets (4) and trowels (2) are tools: there is a fixed number
 | PRD-10 | **Curing** takes `CURE_SECONDS` after the mold is full, wherever the mold is. The steam valve on the mold speeds it up while held. | MUST | H |
 | PRD-11 | **Demold.** Using the lever of a cured mold ejects the panel as a heavy dynamic body and empties the mold. Walls stand up beside it; without room there (on a truck, or something in the way) they come out lying flat. | MUST | H |
 | PRD-12 | Drop a panel or item that is stuck or wrong into the debris container to destroy it (a panel may also lean on it); tools go back to their place instead. Tools and molds lost in the river or off the world return too. Guarantees P3. | MUST | H |
+| PRD-14 | **Wide mold (2x1).** Twice as long, casts the wide parts of ASM-10. Its lever goes round among those; it needs twice the buckets and one rebar bundle. | MUST | H |
 | PRD-13 | A mold tipped past `MOLD_SPILL` loses its wet concrete. | SHOULD | H |
 
 ### 5.3 Panel types
@@ -124,6 +126,7 @@ Module size: width `PANEL_W`, height `PANEL_H`, thickness `PANEL_T`.
 | Window wall | `WINDOW` | 2 | hole for a window |
 | Door wall | `DOOR` | 2 | rats can walk through |
 | Floor / roof slab | `SLAB` | 2 | `SLAB_W` x `SLAB_W` x `SLAB_T`, lies flat, reaches the middle of the walls below |
+| Wide wall, double window, double door, wide slab | `...2` | 4 | two of the above and the corner between them in one piece, `WIDE_W` long, twice the mass (ASM-10) |
 
 ### 5.4 Assembly
 
@@ -137,6 +140,7 @@ Module size: width `PANEL_W`, height `PANEL_H`, thickness `PANEL_T`.
 | ASM-06 | Mortared panels hold unless ASM-07 breaks them. The contract completes when every slot is filled and mortared (the free yard never does). | MUST | H |
 | ASM-07 | **Crash damage.** Anything not held by paws, above all a load on the crane, that runs into a placed part knocks it out if the energy of the blow, 1/2 m v2 of the speed towards the part, reaches its strength: `BREAK_LOOSE`, `BREAK_LOADED` (loose, but another part rests on it) or `BREAK_MORTARED`. Speed from above counts only `BREAK_FROM_ABOVE`, so that setting a load down is safe. The part becomes an ordinary physical thing again, is pushed over in the direction of the blow, and its mortar is gone. | MUST | H |
 | ASM-08 | **Collapse.** Parts that lose their footing come down too, mortared or not, storey by storey: a slab needs more than half of the walls it lies on, an upper wall needs a slab under it. A fallen part fits into a slot again once somebody has held or hoisted it. | MUST | H |
+| ASM-10 | **Wide parts** replace two separate parts of the same type that stand or lie next to each other in a row. Both slots must be open and empty. The part fills both, one pass of the trowel mortars both, and knocked out it leaves both. | MUST | H |
 | ASM-09 | Buildings of more than one storey have a scaffold with stairs at the east end, one landing per upper floor, so that rats reach every joint with a trowel. The walls in line with it have doors. | MUST | H |
 
 ## 6. Contract mode
@@ -171,6 +175,7 @@ The number is the contract's place in `contracts()` (`game/sim/contracts.cpp`) p
 | 11 | Microdistrict Block K-4 | giant | meadow | 4 storeys, 2 rooms each: 36 panels | 60 min | 0.50 | 16000 |
 | 12 | House of a Thousand Onions | giant | steppe | 5 storeys, 2 rooms each: 45 panels | 75 min | 0.55 | 22000 |
 | 13 | Northern Colossus | giant | tundra | 5 storeys, 3 rooms each: 65 panels | 100 min | 0.55 | 34000 |
+| 14 | Onion Depot No. 3 | medium | meadow | 2 rooms, no windows: walls and doors in pairs, 2 slabs. Made for the wide mold | 18 min | 0.45 | 3200 |
 
 ## 7. The lands (levels)
 
@@ -218,6 +223,28 @@ hilly landscape of `WORLD_HALF` metres each way.
 | VEH-08 | **Cargo truck.** Six wheels, long bonnet, stake bed wide enough for a mold or a slab. Whatever lies on the bed rides along by friction alone. Grab sounds the horn. | MUST | H |
 | VEH-09 | Every vehicle has one or two orange beacons on its roof. The driver switches them on and off (L); they stay as they are when the driver gets out. Lit, they turn and sweep light over the surroundings. | SHOULD | H (switching), P (looks) |
 | VEH-10 | Every vehicle has its own engine sound: starter, idling, revs that rise through the gears and under load, dying away when the driver leaves. Tyres rumble, tracks clank, hydraulics whine, brakes hiss, reversing beeps. | SHOULD | P |
+
+### Machines: owning, buying, packing
+
+| ID | Requirement | Pri | Check |
+|---|---|---|---|
+| SHOP-01 | The bureau owns machines; they belong to the ledger. A new one has a mobile crane and a cement truck (`FIRST_FLEET`), the rest is bought. | MUST | H |
+| SHOP-02 | Of each vehicle there is an ordinary model and a heavy one in another colour that does its job better (`HEAVY_*`). At most one of each vehicle is on a site. | MUST | H (stats), P (looks) |
+| SHOP-03 | **Motor pool:** lists every machine the bureau owns, with what it can do. | MUST | H (list), P (readable) |
+| SHOP-04 | **Motor shop:** lists the machines it does not own with their prices. Use buys the selected one if the bulbles suffice. | MUST | H |
+| LOAD-01 | **Packing list.** Before signing, the rat at the computer chooses what comes along: which model of each vehicle or none, how many molds, wide molds, buckets and trowels. Everybody sees it. | MUST | H |
+| LOAD-02 | Molds and wide molds share the mold places of the contract; at most `WIDE_MOLDS` wide ones. | MUST | H |
+| LOAD-03 | The cement truck, one ordinary mold, one bucket and one trowel always come along: without them nothing can be built. | MUST | H |
+| LOAD-04 | Only what was packed is on the site. The list starts with the best machines owned and as many molds and tools as fit. | MUST | H |
+
+Catalogue (`machines()` in `game/sim/rules.cpp`; append only, it is on the wire and in saves):
+
+| Machine | Price | |
+|---|---|---|
+| mobile crane / long-boom crane | owned / 15000 | boom 16 / 21 m, faster hook |
+| cement truck / jumbo cement truck | owned / 9000 | 24 / 36 ingredients, mixes faster |
+| excavator / deep-scoop excavator | 2200 / 7000 | 4 / 8 scoops, faster |
+| cargo truck / express cargo truck | 1600 / 5500 | faster |
 
 ## 7b. Death
 
@@ -275,8 +302,8 @@ Loops: drum, steam, hydraulics, tyres, tracks, reversing alarm, and one engine p
 | Vehicle tool on/off | right mouse | left trigger |
 | Respawn; tow the vehicle home | F5 | back |
 | Menu | Esc | start |
-| At the computer: choose / category | W, S / A, D or arrows | left stick |
-| At the computer: take the paper, sign / put back, stand up | E or left mouse / right mouse | X / left trigger |
+| At the computer: choose / category, amount | W, S / A, D or arrows | left stick |
+| At the computer: open, take the paper, buy, sign / back, stand up | E or left mouse / right mouse | X / left trigger |
 
 ## 11. Multiplayer
 
@@ -332,7 +359,8 @@ Invariants (do not break):
 | PANEL_W / PANEL_H / PANEL_T | 2.4 / 2.0 / 0.24 | m |
 | SLAB_T | 0.2 | m |
 | SLAB_W | PANEL_W + PANEL_T = 2.64 | m |
-| PANEL_MASS / MOLD_MASS | 120 / 160 | kg |
+| PANEL_PITCH / WIDE_W | 2.64 / 5.04 | m |
+| PANEL_MASS / MOLD_MASS (wide ones: twice) | 120 / 160 | kg |
 | MOLD_ROLLING / MOLD_BRAKED | 0.05 / 1.0 | friction |
 | MOLD_SPILL | 0.7 | y of its up axis |
 | RAT_CARRY_FORCE | 700 | N |
@@ -358,6 +386,7 @@ Invariants (do not break):
 | RECIPE_ITEMS | 6 | - |
 | BUCKETS_PER_BATCH | 4 | - |
 | BUCKETS_PER_PANEL | 2 | - |
+| BUCKETS / TROWELS / WIDE_MOLDS | 4 / 2 / 1 | at most on a site |
 | ITEMS_PER_KIND / MAX_PANELS (not in a slot) | 12 / 20 | - |
 | REBAR_PENALTY | 0.25 | - |
 | TAMP_PER_JUMP / TAMP_MAX | 0.05 / 0.2 | quality |
@@ -380,6 +409,10 @@ Invariants (do not break):
 | DIG_REACH_MIN / MAX / DIG_LOW / HIGH | 2.1 / 4.0 / -0.3 / 3.2 | m |
 | DIG_SPEED / DIG_SWING / DIG_SCOOPS | 1.6 / 0.9 / 4 | m/s / rad/s / - |
 | TRUCK_CAPACITY / POUR_SECONDS / HOPPER_RADIUS | 24 / 1.2 / 1.1 | items / s / m |
+| HEAVY_BOOM_MAX / HEAVY_LIFT_SPEED | 21 / 2.8 | m / m/s |
+| HEAVY_CAPACITY / HEAVY_SCOOPS | 36 / 8 | items |
+| HEAVY_MIX / HEAVY_DRIVE | 1.6 / 1.35 | x speed |
+| FIRST_FLEET | 0b0011 | bits of `machines()` |
 | VEHICLE_LOST_SECONDS | 5 | s |
 | NET_PORT | 27015 | UDP |
 | SNAPSHOT_HZ | 30 | Hz |
@@ -406,7 +439,7 @@ Invariants (do not break):
 Voice chat, matchmaking, destructible concrete fracture, interior furnishing,
 utilities (plumbing, wiring), console ports.
 
-## 16. Status (2026-12-28)
+## 16. Status (2026-12-29)
 
 Implemented: every MUST and SHOULD requirement above. NET-07 and VEH-07 (LATER) are not.
 **H** checks live in `tests/sim_test.cpp` and `tests/net_test.cpp`. No **P** check has been done by a human.
@@ -417,6 +450,8 @@ Implemented: every MUST and SHOULD requirement above. NET-07 and VEH-07 (LATER) 
 - Are 36 to 65 panels in an hour or so realistic for 2 to 4 rats, or do giants need longer deadlines or bigger batches?
 - Is the computer readable on small windows, and is choosing with W/S/A/D obvious?
 - Is `RAT_CARRY_FORCE` right? One rat can drag a panel by one side, slowly.
+- Are the prices of machines right, and is the packing list a choice or a chore?
+- Is the wide mold worth its 240 kg parts?
 - Is curing long enough to force parallel work, short enough not to bore?
 - Do KILL_SPEED and the funeral cost make death funny or annoying?
 - Can two rats steer a panel into its slot by paw, or does it need more help lining up?

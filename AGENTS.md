@@ -18,7 +18,7 @@ Read `docs/GDD.md` first: requirement IDs, constants and invariants live there.
 
 Automated checks without a visible window:
 
-    build\bin\SovietRats.exe --screenshot shot.bmp --view site         # menu | yard | site | crane | eyes | cab | seat | haul | truck | cargo | mold | river | hill | dacha | grave | invite | beacon | road | rats | bureau | computer | paper | tundra | steppe | giant | climb | crash | container | sound | rack | settings | language | controls | signed | inspection | obituary
+    build\bin\SovietRats.exe --screenshot shot.bmp --view site         # menu | yard | site | crane | eyes | cab | seat | haul | truck | cargo | mold | river | hill | dacha | grave | invite | beacon | road | rats | bureau | computer | contracts | paper | packing | pool | shop | wide | tundra | steppe | giant | climb | crash | container | sound | rack | settings | language | controls | signed | inspection | obituary
                                                                        # --lang en|de|fr|ru|ro
     build\bin\SovietRats.exe --host 2 --seconds 10                      # on the site of contract 2; --host alone starts in the bureau
     build\bin\SovietRats.exe --join 127.0.0.1 --seconds 5 --screenshot join.bmp
@@ -36,7 +36,7 @@ Look at a screenshot after any change to rendering, HUD or assets.
 | `game/sim/contracts.cpp` | building plans, categories, what rests on what |
 | `game/sim/terrain.cpp` | height of each land, river, trees, fence: shared, deterministic |
 | `game/sim/sim.cpp` | authoritative simulation: rats, pulls (paws and cables), stations, deaths, loading a level (`sim_load`) |
-| `game/sim/bureau.cpp` | the computer: choosing and signing |
+| `game/sim/bureau.cpp` | the computer: its pages, buying, packing and signing |
 | `game/sim/damage.cpp` | crash damage and collapse |
 | `game/sim/vehicles.cpp` | cable, mobile crane, cement truck, excavator, cargo truck |
 | `game/sim/tuning.hpp` | every tunable number |
@@ -58,7 +58,8 @@ Look at a screenshot after any change to rendering, HUD or assets.
 - Model parts must touch each other: `make_assets.py` lists floating parts and fails.
 - Ground is not flat: use `ground_height(land, x, z)`, never y = 0, outside the levelled yard.
 - Places differ per land: use `base_of(state)`, not the `yard::` constants (those are the meadow's).
-- Contracts are numbered by their index: append to `make_contracts`, never reorder.
+- Contracts and machines are numbered by their index: append to `make_contracts` and `machines()`, never reorder.
+- A vehicle may be absent (`Vehicle::model == 0`): skip it. Its abilities come from `boom_max(v)`, `drum_capacity(v)`, ..., not from `tune::`.
 - Move held or hanging things only through `apply_pulls`; do not set their velocity (only `damage.cpp` does, for a load that broke through).
 - Panel openings are defined twice and must match: `prop_shape` (rules.cpp) and `panels()` (make_assets.py).
 - Regenerate models: `blender --background --factory-startup --python tools\make_assets.py` (append `-- rat items` to make only those sections of `main()`)

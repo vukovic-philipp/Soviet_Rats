@@ -120,6 +120,8 @@ namespace rats {
         w.u8(steam);
         for (int i = 0; i < tune::VEHICLES; i++) {
             const Vehicle& v = s.vehicles[i];
+            w.u8(v.model);
+            if (!v.model) continue;
             w.vec(v.pos);
             w.quat(v.rot);
             w.qvec(v.vel);
@@ -150,11 +152,15 @@ namespace rats {
         w.unit(s.contract.home / tune::RETURN_SECONDS);
         w.u8(s.bureau);
         w.u8(s.desk.user);
+        w.u8(uint8_t(s.desk.page));
+        w.u8(s.desk.row);
         w.u8(s.desk.contract);
-        w.u8(s.desk.paper);
         w.unit(s.desk.signing / tune::SIGN_SECONDS);
         if (s.bureau) for (uint8_t stars : s.ledger.stars) w.u8(stars);      // only the computer shows them
         w.i32(s.ledger.bulbles);
+        w.u8(s.ledger.owned);
+        for (uint8_t m : s.loadout.machine) w.u8(m);
+        for (uint8_t n : {s.loadout.molds, s.loadout.wide, s.loadout.buckets, s.loadout.trowels}) w.u8(n);
 
         const uint32_t count = std::min<uint32_t>(s.event_seq, EVENTS_SENT);
         w.u32(s.event_seq);
@@ -209,7 +215,7 @@ namespace rats {
         for (Mold& m : s.molds) {
             m.prop = r.u16();
             const uint8_t type = r.u8();
-            if (type < uint8_t(Kind::PanelWall) || type > uint8_t(Kind::PanelSlab)) return false;
+            if (type < uint8_t(Kind::PanelWall) || type > uint8_t(Kind::PanelSlab2)) return false;
             m.type = Kind(type);
             m.rebar = r.u8() != 0;
             m.buckets = r.u8();
@@ -221,6 +227,8 @@ namespace rats {
         for (int i = 0; i < tune::MOLDS; i++) s.steam[i] = steam >> i & 1;
         for (int i = 0; i < tune::VEHICLES; i++) {
             Vehicle& v = s.vehicles[i];
+            v.model = std::min<uint8_t>(r.u8(), 2);
+            if (!v.model) continue;
             v.pos = r.vec();
             v.rot = r.quat();
             v.vel = r.qvec();
@@ -258,11 +266,15 @@ namespace rats {
         s.contract.home = r.unit() * tune::RETURN_SECONDS;
         s.bureau = r.u8() != 0;
         s.desk.user = r.u8();
+        s.desk.page = DeskPage(std::min<uint8_t>(r.u8(), uint8_t(DeskPage::Count) - 1));
+        s.desk.row = r.u8();
         s.desk.contract = r.u8();
-        s.desk.paper = r.u8() != 0;
         s.desk.signing = r.unit() * tune::SIGN_SECONDS;
         if (s.bureau) for (uint8_t& stars : s.ledger.stars) stars = std::min<uint8_t>(r.u8(), 4);
         s.ledger.bulbles = r.i32();
+        s.ledger.owned = r.u8();
+        for (uint8_t& m : s.loadout.machine) m = std::min<uint8_t>(r.u8(), 2);
+        for (uint8_t* n : {&s.loadout.molds, &s.loadout.wide, &s.loadout.buckets, &s.loadout.trowels}) *n = std::min<uint8_t>(r.u8(), 9);
         if (s.contract.id >= contracts().size() || s.desk.contract >= contracts().size()) return false;
         if (s.slots.size() != (s.bureau ? 0 : contracts()[s.contract.id].slots.size())) return false;
 
@@ -575,7 +587,7 @@ namespace rats {
             physics::BoxBodyDesc d;
             d.parts = parts.data();
             d.part_count = uint32_t(parts.size());
-            d.pos = base.parking[i];
+            d.pos = base.parking[i] - glm::vec3(0, 60, 0);          // below the ground until the host reports it
             d.type = physics::Kinematic;
             p->vehicles[i] = physics::body_create(&p->world, d);
         }
@@ -612,6 +624,7 @@ namespace rats {
         p->proxies = std::move(keep);
         if (s.bureau) return;
         for (int i = 0; i < tune::VEHICLES; i++) {
+            if (!s.vehicles[i].model) continue;
             physics::body_set_transform(&p->world, p->vehicles[i], s.vehicles[i].pos, s.vehicles[i].rot);
             physics::body_set_velocity(&p->world, p->vehicles[i], s.vehicles[i].vel);   // carries a rat on its deck
         }

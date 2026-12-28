@@ -37,7 +37,7 @@ namespace rats::detail {
         glm::vec3 point(0.0f);
         float best_d = CRANE_GRAB_RADIUS;
         for (Prop& prop : sim->state.props) {
-            if ((prop.flags & (PropSlotted | PropOnCrane)) || is_tool(prop.kind) || glm::distance(prop.pos, h.hook) > 4.0f) continue;
+            if ((prop.flags & (PropSlotted | PropOnCrane)) || is_tool(prop.kind) || glm::distance(prop.pos, h.hook) > 5.0f) continue;
             float bias = -0.3f;      // the middle one is what operators usually mean
             for (const glm::vec3& local : lift_points(prop.kind)) {
                 const float d = glm::distance(prop.pos + prop.rot * local, h.hook) + bias;
@@ -56,6 +56,7 @@ namespace rats::detail {
     }
 
     void hoist_before_step(Sim* sim) {
+        if (!mobile_crane(sim->state).model) return;
         Hoist& h = mobile_crane(sim->state).hoist;
         HoistRuntime& rt = sim->hoist;
         h.tip = boom_tip(mobile_crane(sim->state));
@@ -101,6 +102,7 @@ namespace rats::detail {
     }
 
     void hoist_after_step(Sim* sim) {
+        if (!mobile_crane(sim->state).model) return;
         Hoist& h = mobile_crane(sim->state).hoist;
         sim->hoist.last_tip = h.tip;
         if (const Prop* load = find_prop(sim->state, h.attached)) h.hook = load->pos + load->rot * sim->hoist.grip;
@@ -123,6 +125,8 @@ namespace rats::detail {
             VehicleRuntime& rt = sim->vehicles[i];
             rt = VehicleRuntime{};
             v = Vehicle{};
+            v.model = sim->state.loadout.machine[i];
+            if (!v.model) continue;                       // stayed at home
             v.pos = base.parking[i] + glm::vec3(0, 0.1f, 0);
             v.rot = yaw_quat(base.parking_yaw[i]);
             reset_arm(v, i);
@@ -139,7 +143,7 @@ namespace rats::detail {
             d.chassis.com_offset = {0.0f, -0.55f, 0.0f};
             d.wheels = wheels.data();
             d.wheel_count = uint32_t(wheels.size());
-            d.torque = digger ? 350.0f : 650.0f;
+            d.torque = (digger ? 350.0f : 650.0f) * (top_speed(v, i) > (digger ? DIGGER_SPEED : DRIVE_SPEED) ? 1.15f : 1.0f);
             d.tracked = digger;
             physics::vehicle_create(&sim->world, &rt.body, d);
             if (digger) {
@@ -158,7 +162,7 @@ namespace rats::detail {
 
     void vehicles_destroy(Sim* sim) {
         for (VehicleRuntime& rt : sim->vehicles) {
-            physics::vehicle_destroy(&sim->world, &rt.body);
+            if (rt.body.impl) physics::vehicle_destroy(&sim->world, &rt.body);
             if (rt.scoop != physics::INVALID_BODY) physics::body_destroy(&sim->world, rt.scoop);
             rt.scoop = physics::INVALID_BODY;
         }
@@ -166,7 +170,7 @@ namespace rats::detail {
 
     void vehicle_enter(Sim* sim, int player, int vehicle) {
         Vehicle& v = sim->state.vehicles[vehicle];
-        if (v.driver != NOBODY) return;
+        if (v.driver != NOBODY || !v.model) return;
         v.driver = uint8_t(player);
         v.working = false;
         sim->state.players[player].vehicle = uint8_t(vehicle);
@@ -224,7 +228,7 @@ namespace rats::detail {
                 for (const Heap& heap : base_of(s).heaps) {
                     if (glm::length(glm::vec2(at.x - heap.pos.x, at.z - heap.pos.z)) > 1.6f || at.y - heap.pos.y > 1.3f) continue;
                     v.load = heap.kind;
-                    v.loads = DIG_SCOOPS;
+                    v.loads = uint8_t(scoops_of(v));
                     emit(sim, Sound::Dig, at);
                     return;
                 }
@@ -235,7 +239,7 @@ namespace rats::detail {
             const auto over = [&](glm::vec3 p) { return glm::length(glm::vec2(at.x - p.x, at.z - p.z)) < 1.2f && at.y > p.y; };
             Vehicle& lorry = truck(s);
             while (v.loads > 0) {
-                const bool taken = over(hopper(lorry) - glm::vec3(0, 0.6f, 0)) && mixer_add(sim, lorry.mixer, TRUCK_CAPACITY, v.load, at);
+                const bool taken = lorry.model && over(hopper(lorry) - glm::vec3(0, 0.6f, 0)) && mixer_add(sim, lorry.mixer, drum_capacity(lorry), v.load, at);
                 if (!taken) {
                     if (count_kind(sim, v.load) >= ITEMS_PER_KIND) { emit(sim, Sound::Buzzer, at); return; }
                     const float a = float(v.loads) * 1.7f;
@@ -280,7 +284,7 @@ namespace rats::detail {
         rt.brake = 1.0f;
         if (!v.working) {
             const float speed = glm::dot(v.vel, v.rot * glm::vec3(0, 0, -1));
-            const float top = VehicleKind(k) == VehicleKind::Digger ? DIGGER_SPEED : DRIVE_SPEED;
+            const float top = top_speed(v, k);
             rt.throttle = std::fabs(speed) > top && speed * in.move_y > 0.0f ? 0.0f : glm::clamp(in.move_y, -1.0f, 1.0f);
             rt.turn = glm::clamp(in.move_x, -1.0f, 1.0f);
             const bool against = in.move_y * speed < -0.5f;             // braking before going the other way
@@ -295,10 +299,10 @@ namespace rats::detail {
                 v.swing += rt.slew * DT;
                 if (v.working) {
                     const bool telescope = in.buttons & BtnSprint;
-                    if (telescope) v.reach = approach(v.reach, in.move_y, BOOM_TELESCOPE, BOOM_MIN, BOOM_MAX);
+                    if (telescope) v.reach = approach(v.reach, in.move_y, BOOM_TELESCOPE, BOOM_MIN, boom_max(v));
                     else v.lift = approach(v.lift, -in.move_y, BOOM_LUFF, BOOM_LOW, BOOM_HIGH);
                 }
-                v.hoist.rope = approach(v.hoist.rope, v.working ? held(in, BtnDown, BtnJump) : 0.0f, CRANE_LIFT_SPEED, ROPE_MIN, ROPE_MAX);
+                v.hoist.rope = approach(v.hoist.rope, v.working ? held(in, BtnDown, BtnJump) : 0.0f, lift_speed(v), ROPE_MIN, ROPE_MAX);
                 if (pressed[PressGrab]) hoist_toggle(sim);
                 if (pressed[PressRotate]) v.hoist.turn = uint8_t((v.hoist.turn + 1) & 3);
                 break;
@@ -337,6 +341,7 @@ namespace rats::detail {
         for (int k = 0; k < VEHICLES; k++) {
             Vehicle& v = sim->state.vehicles[k];
             VehicleRuntime& rt = sim->vehicles[k];
+            if (!v.model) continue;
             v.steer += glm::clamp(rt.turn - v.steer, -3.0f * DT, 3.0f * DT);
             const bool digger = VehicleKind(k) == VehicleKind::Digger;
             physics::vehicle_drive(&sim->world, &rt.body, rt.throttle, digger ? rt.turn : v.steer, rt.brake);
@@ -348,6 +353,7 @@ namespace rats::detail {
         for (int k = 0; k < VEHICLES; k++) {
             Vehicle& v = sim->state.vehicles[k];
             VehicleRuntime& rt = sim->vehicles[k];
+            if (!v.model) continue;
             physics::body_get_transform(&sim->world, rt.body.body, &v.pos, &v.rot);
             physics::body_get_velocity(&sim->world, rt.body.body, &v.vel, nullptr);
             v.wheel_drop = 0.0f;
@@ -356,7 +362,7 @@ namespace rats::detail {
             if (VehicleKind(k) == VehicleKind::Digger) {
                 physics::body_get_velocity(&sim->world, rt.scoop, &rt.scoop_vel, nullptr);
             }
-            if (VehicleKind(k) == VehicleKind::Truck) mixer_turn(sim, v.mixer, glm::length(v.vel) > 1.0f ? 1.5f : 1.0f, v.pos);
+            if (VehicleKind(k) == VehicleKind::Truck) mixer_turn(sim, v.mixer, (glm::length(v.vel) > 1.0f ? 1.5f : 1.0f) * mix_speed(v), v.pos);
 
             // VEH-06: sunk or overturned vehicles are towed home, so a contract cannot get stuck
             const bool sunk = v.pos.y < WATER_LEVEL - 0.7f && ground_at(sim, v.pos.x, v.pos.z) < WATER_LEVEL;

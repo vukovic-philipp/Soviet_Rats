@@ -26,6 +26,8 @@ namespace rats::detail {
 
     void desk_operate(Sim* sim, int player, const PlayerInput& in, const bool* pressed) {
         Desk& d = sim->state.desk;
+        Ledger& book = sim->state.ledger;
+        const Contract& plan = contracts()[d.contract];
         PlayerRuntime& rt = sim->players[player];
         const int x = direction(in.move_x), y = direction(in.move_y);
         const int step_x = x != rt.nav_x ? x : 0, step_y = y != rt.nav_y ? y : 0;      // once per push of the stick
@@ -33,30 +35,69 @@ namespace rats::detail {
         rt.nav_y = y;
         if (d.signing > 0.0f) return;
 
-        if (pressed[PressThrow]) {
-            if (d.paper) d.paper = false;
-            else d.user = NOBODY;
-            emit(sim, Sound::Click, BUREAU_SCREEN);
-        } else if (pressed[PressUse] || pressed[PressGrab]) {
-            if (d.paper) {
-                d.signing = SIGN_SECONDS;                      // BUR-04
-                emit(sim, Sound::Tamp, BUREAU_SCREEN);
-                emit(sim, Sound::Ding, BUREAU_SCREEN);
-            } else {
-                d.paper = true;
-                emit(sim, Sound::Grab, BUREAU_SCREEN);
+        const auto open = [&](DeskPage page, int row = 0) { d.page = page; d.row = uint8_t(row); };
+        const auto scroll = [&](int rows) { if (rows > 0) d.row = uint8_t((int(d.row) - step_y + rows) % rows); };
+        const bool ok = pressed[PressUse] || pressed[PressGrab], back = pressed[PressThrow];
+        Sound sound = Sound::Click;
+        bool heard = back || ok || step_x || step_y;
+
+        switch (d.page) {
+            case DeskPage::Home:                               // BUR-05
+                if (back) d.user = NOBODY;
+                else if (ok) open(d.row == HomeContracts ? DeskPage::Contracts : d.row == HomePool ? DeskPage::Pool : DeskPage::Shop);
+                else scroll(HomeRows);
+                break;
+            case DeskPage::Contracts:
+                if (back) open(DeskPage::Home, HomeContracts);
+                else if (ok) { open(DeskPage::Paper); sound = Sound::Grab; }
+                else if (step_x || step_y) browse(d, -step_y, step_x);
+                break;
+            case DeskPage::Paper:
+                if (back) open(DeskPage::Contracts);
+                else if (ok) { open(DeskPage::Packing); sim->state.loadout = usual_loadout(book, plan); }
+                else heard = false;
+                break;
+            case DeskPage::Packing:                            // LOAD-01
+                if (back) open(DeskPage::Paper);
+                else if (ok) {
+                    d.signing = SIGN_SECONDS;                  // BUR-04
+                    emit(sim, Sound::Tamp, BUREAU_SCREEN);
+                    sound = Sound::Ding;
+                } else if (step_x) {
+                    if (!change_loadout(&sim->state.loadout, book, plan, d.row, step_x)) sound = Sound::Buzzer;
+                } else scroll(LoadRows);
+                break;
+            case DeskPage::Pool:                               // SHOP-03
+                if (back) open(DeskPage::Home, HomePool);
+                else if (step_y) scroll(int(pool_of(book).size()));
+                else heard = false;
+                break;
+            case DeskPage::Shop: {                             // SHOP-04
+                const std::vector<int> offers = shop_of(book);
+                if (back) open(DeskPage::Home, HomeShop);
+                else if (ok) {
+                    const int chosen = d.row < offers.size() ? offers[d.row] : -1;
+                    if (chosen >= 0 && book.bulbles >= machines()[size_t(chosen)].price) {
+                        book.bulbles -= machines()[size_t(chosen)].price;
+                        book.owned |= uint8_t(1 << chosen);
+                        d.row = uint8_t(std::min<int>(d.row, std::max(0, int(offers.size()) - 2)));
+                        sound = Sound::Fanfare;
+                    } else sound = Sound::Buzzer;
+                } else if (step_y) scroll(int(offers.size()));
+                else heard = false;
+                break;
             }
-        } else if (!d.paper && (step_x || step_y)) {
-            browse(d, -step_y, step_x);
-            emit(sim, Sound::Click, BUREAU_SCREEN);
+            case DeskPage::Count: break;
         }
+        if (heard) emit(sim, sound, BUREAU_SCREEN);
     }
 
     void desk_sit(Sim* sim, int player) {
         Desk& d = sim->state.desk;
         if (d.user != NOBODY) return;
         d.user = uint8_t(player);
-        d.paper = false;
+        d.page = DeskPage::Home;
+        d.row = 0;
         sim_teleport_player(sim, player, BUREAU_STOOL + glm::vec3(0, 0.33f + RAT_FEET, 0), sim->state.players[player].yaw);
         sim->players[player].nav_x = sim->players[player].nav_y = 0;
         emit(sim, Sound::Click, BUREAU_SCREEN);

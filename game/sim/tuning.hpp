@@ -4,8 +4,10 @@ namespace rats::tune {
     constexpr float PANEL_W = 2.4f, PANEL_H = 2.0f, PANEL_T = 0.24f;
     constexpr float SLAB_T = 0.2f;
     constexpr float SLAB_W = PANEL_W + PANEL_T;       // reaches the middle of the walls below
+    constexpr float PANEL_PITCH = PANEL_W + PANEL_T;  // from one slot to the next in a row
+    constexpr float WIDE_W = PANEL_PITCH + PANEL_W;   // a wall over two slots, the corner between them included
     constexpr float PANEL_MASS = 120.0f;
-    constexpr float MOLD_MASS = 160.0f;
+    constexpr float MOLD_MASS = 160.0f;               // wide ones weigh twice as much
     constexpr float MOLD_ROLLING = 0.05f, MOLD_BRAKED = 1.0f;      // friction of its casters
     constexpr float MOLD_SPILL = 0.7f;                // wet concrete runs out when its up axis tips below this
 
@@ -67,10 +69,18 @@ namespace rats::tune {
     constexpr int   TRUCK_CAPACITY = 24;
     constexpr float HOPPER_RADIUS = 1.1f;             // around the hopper, things fall in
     constexpr float POUR_SECONDS = 1.2f;
+    // SHOP-02: what the heavy models do better
+    constexpr float HEAVY_BOOM_MAX = 21.0f, HEAVY_LIFT_SPEED = 2.8f;
+    constexpr int   HEAVY_CAPACITY = 36, HEAVY_SCOOPS = 8;
+    constexpr float HEAVY_MIX = 1.6f, HEAVY_DRIVE = 1.35f;
+    constexpr unsigned char FIRST_FLEET = 0b0011;     // a new bureau owns a crane and a cement truck
+
     constexpr float VEHICLE_LOST_SECONDS = 5.0f;      // sunk or overturned
 
     constexpr int   MAX_PLAYERS = 4;
     constexpr int   VEHICLES = 4;
+    constexpr int   BUCKETS = 4, TROWELS = 2;         // on the rack, at most
+    constexpr int   WIDE_MOLDS = 1;                   // per site, at most
     constexpr int   MOLDS = 4;                        // at most; a contract says how many it gets
     constexpr int   MAX_CONTRACTS = 32;
     constexpr int   ITEMS_PER_KIND = 12;
