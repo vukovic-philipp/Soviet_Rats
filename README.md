@@ -20,6 +20,17 @@ To hand the game to friends, make a self-contained folder and zip it:
 
     powershell -ExecutionPolicy Bypass -File tools\package.ps1
 
+## Build (Linux)
+
+With Nix, `nix develop` provides everything (CMake, Ninja, glslang, SDL3, glm). Otherwise install those
+yourself, plus a Vulkan driver.
+
+    nix develop
+    cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+    cmake --build build
+    ctest --test-dir build --output-on-failure -j 4
+    build/bin/SovietRats
+
 ## Play together
 
 One player picks a contract under **Host**. Everybody needs the same version of the game, and the host must allow it

@@ -10,6 +10,11 @@ Read `docs/GDD.md` first: requirement IDs, constants and invariants live there.
     build\bin\sim_test.exe                                             # game rules, headless; "sim_test 0 4" runs a quarter
     tools\build.ps1 -BuildDir build_dev                                # when build\ is in use by a running game
 
+## Commands (Linux, repository root)
+
+    nix develop --command bash -c 'cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build && ctest --test-dir build --output-on-failure -j 4'
+    build/bin/SovietRats                                                # same flags as below, without .exe
+
 Automated checks without a visible window:
 
     build\bin\SovietRats.exe --screenshot shot.bmp --view site         # menu | yard | site | crane | eyes | cab | seat | haul | truck | cargo | mold | river | hill | dacha | grave | invite
