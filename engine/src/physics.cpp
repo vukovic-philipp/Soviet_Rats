@@ -1,0 +1,386 @@
+#include <spaghetti/physics.hpp>
+#include <SDL3/SDL.h>
+#include <algorithm>
+#include <cmath>
+#include <mutex>
+#include <thread>
+
+#include <Jolt/Jolt.h>
+#include "Jolt/Physics/Character/CharacterVirtual.h"
+#include "Jolt/Physics/Collision/Shape/CapsuleShape.h"
+#include "Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h"
+#include "Jolt/Core/Factory.h"
+#include "Jolt/RegisterTypes.h"
+#include "Jolt/Physics/Collision/ObjectLayer.h"
+#include "Jolt/Physics/Collision/BroadPhase/BroadPhaseLayer.h"
+#include "Jolt/Core/JobSystemThreadPool.h"
+#include "Jolt/Core/TempAllocator.h"
+#include "Jolt/Physics/PhysicsSettings.h"
+#include "Jolt/Physics/PhysicsSystem.h"
+#include "Jolt/Physics/Body/BodyCreationSettings.h"
+#include "Jolt/Physics/Collision/Shape/BoxShape.h"
+#include "Jolt/Physics/Collision/Shape/MeshShape.h"
+#include "Jolt/Physics/Collision/ContactListener.h"
+#include "Jolt/Physics/Body/BodyFilter.h"
+#include "Jolt/Physics/Collision/Shape/StaticCompoundShape.h"
+#include "Jolt/Physics/Collision/RayCast.h"
+#include "Jolt/Physics/Collision/CastResult.h"
+#include "Jolt/Physics/Collision/NarrowPhaseQuery.h"
+#include "Jolt/Physics/Body/BodyLock.h"
+
+JPH_SUPPRESS_WARNINGS
+
+namespace spaghetti::physics {
+
+    namespace { namespace L { constexpr JPH::ObjectLayer STATIC = 0, MOVING = 1; } }
+
+    struct BPMap final : JPH::BroadPhaseLayerInterface {
+        JPH::uint GetNumBroadPhaseLayers() const override { return 2;}
+        JPH::BroadPhaseLayer GetBroadPhaseLayer(JPH::ObjectLayer l) const override {
+            return JPH::BroadPhaseLayer(1);
+        }
+
+#if defined(JPH_EXTERNAL_PROFILE) || defined(JPH_PROFILE_ENABLED)
+        const char* GetBroadPhaseLayerName(JPH::BroadPhaseLayer layer) const override {
+            switch ((JPH::BroadPhaseLayer::Type)layer) {
+                case (JPH::BroadPhaseLayer::Type)L::STATIC: return "STATIC";
+                case (JPH::BroadPhaseLayer::Type)L::MOVING: return "MOVING";
+                default: return "INVALID";
+            }
+        }
+#endif
+    };
+
+    struct ObjVsBP final : JPH::ObjectVsBroadPhaseLayerFilter {
+        bool ShouldCollide(JPH::ObjectLayer o, JPH::BroadPhaseLayer bp) const override {
+            return o == L::MOVING || bp == JPH::BroadPhaseLayer(L::MOVING);
+        }
+    };
+
+    struct ObjPair final : JPH::ObjectLayerPairFilter {
+        bool ShouldCollide(JPH::ObjectLayer a, JPH::ObjectLayer b) const override {
+            return a == L::MOVING || b == L::MOVING;
+        }   // static never hits static
+    };
+
+
+    // Jolt calls this from worker threads while stepping, hence the mutex.
+    struct Contacts final : JPH::ContactListener {
+        std::mutex mtx;
+        std::vector<Contact> events;
+        void OnContactAdded(const JPH::Body& a, const JPH::Body& b, const JPH::ContactManifold&,
+                            JPH::ContactSettings&) override {
+            std::lock_guard<std::mutex> lock(mtx);
+            events.push_back({uint32_t(a.GetUserData()), uint32_t(b.GetUserData())});
+        }
+    };
+
+    struct Impl {
+        JPH::TempAllocatorImplWithMallocFallback temp{16 * 1024 * 1024};
+        JPH::JobSystemThreadPool jobs{
+            JPH::cMaxPhysicsJobs,
+            JPH::cMaxPhysicsBarriers,
+            std::max(1, std::min(4, int(std::thread::hardware_concurrency()) - 1))};
+        BPMap bp;
+        ObjVsBP ovb;
+        ObjPair opf;
+        Contacts contacts;
+        JPH::PhysicsSystem sys;
+    };
+
+    // Reports the first touch between a character and a body into the shared contact queue, as
+    // {character user value, body user value}. CharacterVirtual only calls OnContactAdded when a contact
+    // begins (it tracks them across updates), so no extra de-duplication is needed here.
+    struct CharContacts final : JPH::CharacterContactListener {
+        Contacts* queue = nullptr;
+        JPH::PhysicsSystem* sys = nullptr;
+        uint32_t user = 0;
+        void OnContactAdded(const JPH::CharacterVirtual*, const JPH::CharacterContact& c,
+                            JPH::CharacterContactSettings&) override {
+            const uint32_t other = uint32_t(sys->GetBodyInterfaceNoLock().GetUserData(c.mBodyB));
+            std::lock_guard<std::mutex> lock(queue->mtx);
+            queue->events.push_back({user, other});
+        }
+    };
+
+    struct CharImpl {
+        CharContacts listener;   // the character keeps a raw pointer to it, so it must outlive `ch`
+        JPH::Ref<JPH::CharacterVirtual> ch;
+    };
+
+    namespace { int g_worlds = 0; }
+
+    bool world_create(World* w, const WorldConfig& conf) {
+        if (g_worlds++ == 0) {
+            JPH::RegisterDefaultAllocator();
+            JPH::Factory::sInstance = new JPH::Factory();
+            JPH::RegisterTypes();
+        }
+
+        w->impl = new Impl();
+        w->impl->sys.Init(conf.max_bodies, 0, conf.max_bodies, conf.max_bodies, w->impl->bp,
+            w->impl->ovb, w->impl->opf);
+        w->impl->sys.SetGravity(JPH::Vec3(conf.gravity.x, conf.gravity.y, conf.gravity.z));
+        w->impl->sys.SetContactListener(&w->impl->contacts);
+
+        return true;
+    }
+
+    void world_step(World* w, float dt) {
+        w->impl->sys.Update(dt, 1, &w->impl->temp, &w->impl->jobs);
+    }
+
+    void world_destroy(World* w) {
+        delete w->impl;
+        w->impl = nullptr;
+        if (--g_worlds == 0) {
+            JPH::UnregisterTypes();
+            delete JPH::Factory::sInstance;
+            JPH::Factory::sInstance = nullptr;
+        }
+    }
+
+    uint32_t body_create_box(World* w, glm::vec3 pos, glm::vec3 half_extents, BodyType type) {
+        JPH::BoxShapeSettings ShapeS(JPH::Vec3(half_extents.x, half_extents.y, half_extents.z));
+        ShapeS.SetEmbedded();
+        JPH::ShapeRefC shape = ShapeS.Create().Get();
+        JPH::BodyCreationSettings bcs(shape, JPH::RVec3(pos.x, pos.y, pos.z), JPH::Quat::sIdentity(),
+            type == BodyType::Static ? JPH::EMotionType::Static
+          : type == BodyType::Kinematic ? JPH::EMotionType::Kinematic
+                                        : JPH::EMotionType::Dynamic,
+            type == BodyType::Static ? L::STATIC : L::MOVING);
+        JPH::BodyID id = w->impl->sys.GetBodyInterface().CreateAndAddBody(bcs, JPH::EActivation::Activate);
+        return id.GetIndexAndSequenceNumber();
+    }
+
+    uint32_t body_create_from_mesh(World* w, const glm::vec3* positions, size_t stride_bytes, uint32_t vertex_count,
+                                   const uint32_t* indices, uint32_t index_count,
+                                   glm::vec3 pos, glm::quat rot, BodyType type, float scale) {
+        if (type == BodyType::Dynamic) {
+            SDL_Log("body_create_from_mesh: mesh bodies must be Static or Kinematic");
+            return INVALID_BODY;
+        }
+        if (!positions || !indices || vertex_count == 0 || index_count < 3 || index_count % 3 != 0 || stride_bytes < sizeof(glm::vec3)) {
+            SDL_Log("body_create_from_mesh: invalid mesh data");
+            return INVALID_BODY;
+        }
+
+        JPH::VertexList verts;
+        verts.reserve(vertex_count);
+        const auto* base = reinterpret_cast<const uint8_t*>(positions);
+        for (uint32_t i = 0; i < vertex_count; i++) {
+            const glm::vec3 p = *reinterpret_cast<const glm::vec3*>(base + i * stride_bytes) * scale;
+            verts.push_back(JPH::Float3(p.x, p.y, p.z));
+        }
+        JPH::IndexedTriangleList tris;
+        tris.reserve(index_count / 3);
+        for (uint32_t i = 0; i < index_count; i += 3) {
+            if (indices[i] >= vertex_count || indices[i + 1] >= vertex_count || indices[i + 2] >= vertex_count) {
+                SDL_Log("body_create_from_mesh: index out of range");
+                return INVALID_BODY;
+            }
+            tris.push_back(JPH::IndexedTriangle(indices[i], indices[i + 1], indices[i + 2]));
+        }
+
+        JPH::MeshShapeSettings shape_settings(std::move(verts), std::move(tris));
+        shape_settings.SetEmbedded();
+        JPH::ShapeSettings::ShapeResult result = shape_settings.Create();
+        if (result.HasError()) {
+            SDL_Log("body_create_from_mesh: %s", result.GetError().c_str());
+            return INVALID_BODY;
+        }
+
+        JPH::BodyCreationSettings bcs(result.Get(), JPH::RVec3(pos.x, pos.y, pos.z),
+            JPH::Quat(rot.x, rot.y, rot.z, rot.w),
+            type == BodyType::Static ? JPH::EMotionType::Static : JPH::EMotionType::Kinematic,
+            type == BodyType::Static ? L::STATIC : L::MOVING);
+        JPH::BodyID id = w->impl->sys.GetBodyInterface().CreateAndAddBody(bcs, JPH::EActivation::Activate);
+        if (id.IsInvalid()) {
+            SDL_Log("body_create_from_mesh: body creation failed (out of bodies?)");
+            return INVALID_BODY;
+        }
+        return id.GetIndexAndSequenceNumber();
+    }
+
+    void body_destroy(World* w, uint32_t handle) {
+        JPH::BodyID id(handle);
+        auto& bi = w->impl->sys.GetBodyInterface();
+        bi.RemoveBody(id);
+        bi.DestroyBody(id);
+    }
+
+    void body_set_transform(World* w, uint32_t handle, glm::vec3 pos, glm::quat rot) {
+        JPH::BodyID id(handle);
+        w->impl->sys.GetBodyInterface().SetPositionAndRotation(
+            id, JPH::RVec3(pos.x, pos.y, pos.z), JPH::Quat(rot.x, rot.y, rot.z, rot.w),
+            JPH::EActivation::Activate);
+    }
+
+    void body_get_transform(World* w, uint32_t handle, glm::vec3* pos, glm::quat* rot) {
+        JPH::BodyID id(handle);
+        auto& bi = w->impl->sys.GetBodyInterface();
+        JPH::RVec3 p = bi.GetPosition(id);
+        JPH::Quat  q = bi.GetRotation(id);
+        *pos = { p.GetX(), p.GetY(), p.GetZ() };
+        *rot = glm::quat(q.GetW(), q.GetX(), q.GetY(), q.GetZ());
+    }
+
+    void body_set_continuous(World* w, uint32_t handle, bool enabled) {
+        w->impl->sys.GetBodyInterface().SetMotionQuality(
+            JPH::BodyID(handle), enabled ? JPH::EMotionQuality::LinearCast : JPH::EMotionQuality::Discrete);
+    }
+
+    void body_set_user(World* w, uint32_t handle, uint32_t user) {
+        w->impl->sys.GetBodyInterface().SetUserData(JPH::BodyID(handle), user);
+    }
+
+    void world_take_contacts(World* w, std::vector<Contact>* out) {
+        std::lock_guard<std::mutex> lock(w->impl->contacts.mtx);
+        out->insert(out->end(), w->impl->contacts.events.begin(), w->impl->contacts.events.end());
+        w->impl->contacts.events.clear();
+    }
+
+    void body_set_velocity(World* w, uint32_t handle, glm::vec3 v) {
+        JPH::BodyID id(handle);
+        w->impl->sys.GetBodyInterface().SetLinearVelocity(id, JPH::Vec3(v.x, v.y, v.z));
+    }
+
+    void character_create(World* w, Character* c, glm::vec3 pos, float radius, float height) {
+        JPH::CharacterVirtualSettings s;
+        s.mShape = JPH::RotatedTranslatedShapeSettings(
+            JPH::Vec3(0, height * 0.05f, 0),
+            JPH::Quat::sIdentity(),
+            new JPH::CapsuleShape(height * 0.5f - radius, radius)).Create().Get();
+        s.mUp = JPH::Vec3::sAxisY();
+        s.mMaxSlopeAngle = JPH::DegreesToRadians(45.0f);
+        s.mSupportingVolume = JPH::Plane(JPH::Vec3::sAxisY(), -radius);
+        c->impl = new CharImpl();
+        c->impl->listener.queue = &w->impl->contacts;
+        c->impl->listener.sys = &w->impl->sys;
+        c->impl->ch = new JPH::CharacterVirtual(&s, JPH::RVec3(pos.x, pos.y, pos.z),
+                                                JPH::Quat::sIdentity(), 0, &w->impl->sys);
+        c->impl->ch->SetListener(&c->impl->listener);
+    }
+
+    void body_move_kinematic(World* w, uint32_t handle, glm::vec3 pos, glm::quat rot, float dt) {
+        w->impl->sys.GetBodyInterface().MoveKinematic(
+            JPH::BodyID(handle), JPH::RVec3(pos.x, pos.y, pos.z), JPH::Quat(rot.x, rot.y, rot.z, rot.w), dt);
+    }
+
+    void character_update(World* w, Character* c, glm::vec3 velocity, float dt, uint32_t ignore_body) {
+        c->impl->ch->SetLinearVelocity(JPH::Vec3(velocity.x, velocity.y, velocity.z));
+        JPH::CharacterVirtual::ExtendedUpdateSettings eus;
+        JPH::IgnoreSingleBodyFilter body_filter{JPH::BodyID(ignore_body)};   // invalid ID ignores nothing
+        c->impl->ch->ExtendedUpdate(dt, w->impl->sys.GetGravity(), eus,
+            w->impl->sys.GetDefaultBroadPhaseLayerFilter(L::MOVING),
+            w->impl->sys.GetDefaultLayerFilter(L::MOVING),
+            body_filter, {}, w->impl->temp);
+    }
+
+    void character_set_user(Character* c, uint32_t user) {
+        c->impl->listener.user = user;
+    }
+
+    void character_destroy(World*, Character* c) {
+        if (!c->impl) return;
+        delete c->impl;   // releases the JPH::Ref, which frees the CharacterVirtual
+        c->impl = nullptr;
+    }
+
+    glm::vec3 character_position(World* w, Character* c) {
+        JPH::RVec3 p = c->impl->ch->GetPosition();
+        return { p.GetX(), p.GetY(), p.GetZ() };
+    }
+
+    bool character_grounded(Character* c) {
+        return c->impl->ch->GetGroundState() == JPH::CharacterVirtual::EGroundState::OnGround;
+    }
+
+    uint32_t body_create(World* w, const BoxBodyDesc& d) {
+        if (!d.parts || d.part_count == 0) return INVALID_BODY;
+        const auto make_box = [](glm::vec3 half) {
+            const float radius = std::min(0.02f, 0.5f * std::min({half.x, half.y, half.z}));
+            return new JPH::BoxShape(JPH::Vec3(half.x, half.y, half.z), radius);
+        };
+        JPH::ShapeRefC shape;
+        if (d.part_count == 1 && d.parts[0].center == glm::vec3(0.0f)) {
+            shape = make_box(d.parts[0].half);
+        } else {
+            JPH::StaticCompoundShapeSettings cs;
+            for (uint32_t i = 0; i < d.part_count; i++) {
+                const BoxPart& p = d.parts[i];
+                cs.AddShape(JPH::Vec3(p.center.x, p.center.y, p.center.z), JPH::Quat::sIdentity(), make_box(p.half));
+            }
+            cs.SetEmbedded();
+            JPH::ShapeSettings::ShapeResult r = cs.Create();
+            if (r.HasError()) { SDL_Log("body_create: %s", r.GetError().c_str()); return INVALID_BODY; }
+            shape = r.Get();
+        }
+
+        JPH::BodyCreationSettings bcs(shape, JPH::RVec3(d.pos.x, d.pos.y, d.pos.z),
+            JPH::Quat(d.rot.x, d.rot.y, d.rot.z, d.rot.w).Normalized(),
+            d.type == Static ? JPH::EMotionType::Static
+          : d.type == Kinematic ? JPH::EMotionType::Kinematic : JPH::EMotionType::Dynamic,
+            d.type == Static ? L::STATIC : L::MOVING);
+        bcs.mFriction = d.friction;
+        bcs.mRestitution = d.restitution;
+        bcs.mUserData = d.user;
+        if (d.type == Dynamic && d.mass > 0.0f) {
+            bcs.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;
+            bcs.mMassPropertiesOverride.mMass = d.mass;
+        }
+        const JPH::BodyID id = w->impl->sys.GetBodyInterface().CreateAndAddBody(bcs, JPH::EActivation::Activate);
+        if (id.IsInvalid()) { SDL_Log("body_create: out of bodies"); return INVALID_BODY; }
+        return id.GetIndexAndSequenceNumber();
+    }
+
+    void body_get_velocity(World* w, uint32_t handle, glm::vec3* linear, glm::vec3* angular) {
+        auto& bi = w->impl->sys.GetBodyInterface();
+        JPH::Vec3 l, a;
+        bi.GetLinearAndAngularVelocity(JPH::BodyID(handle), l, a);
+        if (linear) *linear = {l.GetX(), l.GetY(), l.GetZ()};
+        if (angular) *angular = {a.GetX(), a.GetY(), a.GetZ()};
+    }
+
+    void body_set_angular_velocity(World* w, uint32_t handle, glm::vec3 v) {
+        auto& bi = w->impl->sys.GetBodyInterface();
+        bi.ActivateBody(JPH::BodyID(handle));
+        bi.SetAngularVelocity(JPH::BodyID(handle), JPH::Vec3(v.x, v.y, v.z));
+    }
+
+    glm::vec3 body_point_velocity(World* w, uint32_t handle, glm::vec3 p) {
+        const JPH::Vec3 v = w->impl->sys.GetBodyInterface().GetPointVelocity(JPH::BodyID(handle), JPH::RVec3(p.x, p.y, p.z));
+        return {v.GetX(), v.GetY(), v.GetZ()};
+    }
+
+    void body_add_force_at(World* w, uint32_t handle, glm::vec3 f, glm::vec3 p) {
+        w->impl->sys.GetBodyInterface().AddForce(JPH::BodyID(handle), JPH::Vec3(f.x, f.y, f.z), JPH::RVec3(p.x, p.y, p.z));
+    }
+
+    void body_activate(World* w, uint32_t handle) {
+        w->impl->sys.GetBodyInterface().ActivateBody(JPH::BodyID(handle));
+    }
+
+    bool world_raycast(World* w, glm::vec3 origin, glm::vec3 dir, float max_dist, RayHit* out, uint32_t ignore) {
+        const float len = std::sqrt(dir.x * dir.x + dir.y * dir.y + dir.z * dir.z);
+        if (len < 1e-6f || max_dist <= 0.0f) return false;
+        const float k = max_dist / len;
+        const JPH::RRayCast ray{JPH::RVec3(origin.x, origin.y, origin.z), JPH::Vec3(dir.x * k, dir.y * k, dir.z * k)};
+        JPH::RayCastResult hit;
+        const JPH::IgnoreSingleBodyFilter filter{JPH::BodyID(ignore)};
+        if (!w->impl->sys.GetNarrowPhaseQuery().CastRay(ray, hit, {}, {}, filter)) return false;
+        out->distance = hit.mFraction * max_dist;
+        out->body = hit.mBodyID.GetIndexAndSequenceNumber();
+        out->user = uint32_t(w->impl->sys.GetBodyInterface().GetUserData(hit.mBodyID));
+        return true;
+    }
+
+    void character_set_position(World* w, Character* c, glm::vec3 p) {
+        c->impl->ch->SetPosition(JPH::RVec3(p.x, p.y, p.z));
+        c->impl->ch->SetLinearVelocity(JPH::Vec3::sZero());
+        c->impl->ch->RefreshContacts(w->impl->sys.GetDefaultBroadPhaseLayerFilter(L::MOVING),
+                                     w->impl->sys.GetDefaultLayerFilter(L::MOVING), {}, {}, w->impl->temp);
+    }
+
+    void character_set_strength(Character* c, float newtons) { c->impl->ch->SetMaxStrength(newtons); }
+}
