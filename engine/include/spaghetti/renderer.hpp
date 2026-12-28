@@ -104,6 +104,7 @@ namespace spaghetti::renderer {
     void renderer_set_camera(Renderer* r, glm::vec3 pos, float yaw, float pitch);
     int  renderer_add_light(Renderer* r, const Light& l);  // returns the light index, -1 if full
     void renderer_clear_lights(Renderer* r);
+    void renderer_keep_lights(Renderer* r, int count);     // forgets all but the first ones
 
     // Loads a .ttf and registers it as `name` (Latin-1 glyphs, rasterised once at `bake_px` pixels; use a
     // value >= TEXT_BASE_PX * the largest scale you plan to draw at). Fonts live until renderer_destroy.

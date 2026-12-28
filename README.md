@@ -73,7 +73,7 @@ swim) and the hopper of the running cement truck. The state sends a replacement 
 ## Vehicles
 
 You see them from outside; the mouse turns the camera. **E** gets in and out, **right mouse** switches between driving and
-the machine's tool, **F5** has it towed home.
+the machine's tool, **L** switches the beacon lights, **F5** has it towed home.
 
 | | Tool |
 |---|---|
@@ -92,6 +92,7 @@ the machine's tool, **F5** has it towed home.
 | E | use |
 | R | turn what you carry |
 | Space / Ctrl (crane) | hook up / down |
+| L (at the wheel) | beacon lights on / off |
 | F1, F5, Esc | help, respawn, menu |
 
 A gamepad works too.

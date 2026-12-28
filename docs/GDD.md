@@ -1,6 +1,6 @@
 # Soviet Rats - Game Design Document
 
-Version 0.4 · 2026-12-28
+Version 0.5 · 2026-12-28
 
 This document is the single source of truth for what the game is. It is written to be worked from by AI agents
 as well as people. `AGENTS.md` says how to build and test. This file says what to build.
@@ -163,6 +163,7 @@ hilly landscape of `WORLD_HALF` metres each way.
 | WLD-01 | Hills, a crag and rising ground at the edge of the world, from one deterministic height function. Collision and drawing use the same mesh. | MUST | H |
 | WLD-02 | Trees, rocks, bushes and grass; everything but bushes and grass is solid. | SHOULD | P |
 | WLD-03 | A river deep enough to drown in, with a current, crossed by a bridge that carries the vehicles. The road leads over it to a quarry with sand and gravel heaps, and to a second building plot. | MUST | H |
+| WLD-04 | A dirt road (`site_road`) from the bridge to the second building plot, levelled and free of trees, so that every vehicle gets there without driving over grass. | SHOULD | H |
 
 ## 7a. Vehicles
 
@@ -176,6 +177,7 @@ hilly landscape of `WORLD_HALF` metres each way.
 | VEH-06 | A sunk or overturned vehicle returns to its parking spot; the driver can have it towed any time (Respawn). | MUST | H |
 | VEH-07 | Digging into the terrain itself, felling trees. | LATER | - |
 | VEH-08 | **Cargo truck.** Six wheels, long bonnet, stake bed wide enough for a mold or a slab. Whatever lies on the bed rides along by friction alone. Grab sounds the horn. | MUST | H |
+| VEH-09 | Every vehicle has one or two orange beacons on its roof. The driver switches them on and off (L); they stay as they are when the driver gets out. Lit, they turn and sweep light over the surroundings. | SHOULD | H (switching), P (looks) |
 
 ## 7b. Death
 
@@ -221,6 +223,7 @@ clunk (snap), squeak, click, jump, tamp, buzzer, fanfare, splat, dig, engine sta
 | Use | E | X |
 | Rotate held or hanging load; start the drum in the cement truck | R | right shoulder |
 | Hook / bucket down | Ctrl or C | B |
+| Vehicle beacons on/off | L | Y |
 | Vehicle tool on/off | right mouse | left trigger |
 | Respawn; tow the vehicle home | F5 | back |
 | Menu | Esc | start |

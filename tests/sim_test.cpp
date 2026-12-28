@@ -749,6 +749,60 @@ namespace {
         CHECK(y.s().vehicles[k].pos.y > -0.5f);
     }
 
+    void test_site_road() {   // WLD-04: from the bridge to the second plot without touching the grass
+        const std::vector<glm::vec2>& road = site_road();
+        CHECK(glm::distance(road.front(), {bridge_centre().x + BRIDGE_HALF, ROAD_Z}) < 2.0f);
+        CHECK(glm::distance(road.back(), {yard::DACHA.x, yard::DACHA.z}) < 7.0f);
+        for (size_t i = 0; i + 1 < road.size(); i++)
+            for (float t = 0.0f; t < 1.0f; t += 0.1f) {
+                const glm::vec2 a = glm::mix(road[i], road[i + 1], t), d = glm::normalize(road[i + 1] - road[i]);
+                const float here = ground_height(a.x, a.y);
+                CHECK(std::fabs(ground_height(a.x + d.x, a.y + d.y) - here) < 0.3f);              // no steep climb
+                CHECK(std::fabs(ground_height(a.x - d.y * 2, a.y + d.x * 2) - here) < 0.5f);      // no side slope
+            }
+        for (const Placed& p : scenery()) CHECK(p.kind == Decor::Fence || site_road_distance(p.pos.x, p.pos.z) > 5.0f);
+
+        for (const VehicleKind kind : {VehicleKind::Cargo, VehicleKind::Crane, VehicleKind::Truck, VehicleKind::Digger}) {
+            Yard y;
+            const int k = int(kind);
+            y.park(k, {bridge_centre().x + 8.0f, 0.3f, ROAD_Z}, EAST);
+            y.drive(k);
+            y.in[0].move_y = 0.6f;
+            size_t next = 1;
+            float worst = 0.0f;
+            for (int i = 0; i < 40 * 60 && next < road.size(); i++) {
+                const Vehicle& v = y.s().vehicles[k];
+                const glm::vec2 at(v.pos.x, v.pos.z), to = road[next] - at;
+                if (glm::length(to) < 3.5f) { next++; continue; }
+                const glm::vec3 f = v.rot * glm::vec3(0, 0, -1);
+                const float error = std::remainder(std::atan2(to.x, -to.y) - std::atan2(f.x, -f.z), glm::two_pi<float>());
+                y.in[0].move_x = glm::clamp(error * 2.0f, -1.0f, 1.0f);
+                y.in[0].move_y = glm::length(v.vel) > 3.5f ? 0.0f : 0.6f;
+                if (at.x > bridge_centre().x + BRIDGE_HALF) worst = std::max(worst, site_road_distance(at.x, at.y));
+                y.run(1.0f / 60.0f);
+            }
+            CHECK(next == road.size());
+            CHECK(worst < SITE_ROAD_HALF);
+        }
+    }
+
+    void test_beacons() {   // VEH-09
+        Yard y;
+        y.press(PressBeacon);                        // on foot the key does nothing
+        for (const Vehicle& v : y.s().vehicles) CHECK(!v.beacon);
+        for (int k = 0; k < tune::VEHICLES; k++) {
+            y.drive(k);
+            y.press(PressBeacon);
+            for (int i = 0; i < tune::VEHICLES; i++) CHECK(y.s().vehicles[i].beacon == (i == k));
+            y.press(PressUse);                       // stays on when the driver gets out
+            CHECK(y.s().vehicles[k].beacon && y.s().players[0].vehicle == NOBODY);
+            y.drive(k);
+            y.press(PressBeacon);
+            CHECK(!y.s().vehicles[k].beacon);
+            y.press(PressUse);
+        }
+    }
+
     void test_digger_and_truck() {   // VEH-03, VEH-04, VEH-05
         Yard y;
         const int dig = int(VehicleKind::Digger), lorry = int(VehicleKind::Truck);
@@ -964,7 +1018,7 @@ int main(int argc, char** argv) {
         T(test_crane_drags_what_it_hooks_at_one_side), T(test_walk_and_jump), T(test_respawn), T(test_grab_carry_throw),
         T(test_things_hang_from_where_they_are_held), T(test_panel_needs_two), T(test_dispenser_and_scrap),
         T(test_snap_and_order), T(test_mortar_and_loose_panels), T(test_knockdown), T(test_players_come_and_go),
-        T(test_terrain), T(test_run_over), T(test_bridge), T(test_mold_on_the_truck), T(test_mobile_molds),
+        T(test_terrain), T(test_run_over), T(test_bridge), T(test_site_road), T(test_beacons), T(test_mold_on_the_truck), T(test_mobile_molds),
         T(test_loading_the_truck_by_paw), T(test_hitboxes_match_the_models)};
     int n = 0;
     for (const auto& t : tests) {

@@ -95,6 +95,7 @@ namespace rats {
         glm::vec3 vel{0.0f};
         uint8_t driver = NOBODY;
         bool working = false;      // false: driving, true: boom / chute / arm
+        bool beacon = false;       // VEH-09: warning lights on the roof
         float steer = 0.0f;        // -1..1
         float wheel_drop = 0.0f;   // mean suspension length (m)
         float swing = 0.0f;        // radians: boom, chute or digger house
@@ -144,7 +145,7 @@ namespace rats {
 
     // What one player is pressing. "presses" count up so that a lost packet cannot lose a press.
     enum Buttons : uint8_t { BtnJump = 1, BtnSprint = 2, BtnUse = 4, BtnDown = 8 };
-    enum Press { PressGrab, PressThrow, PressUse, PressRotate, PressRespawn, PressCount };
+    enum Press { PressGrab, PressThrow, PressUse, PressRotate, PressRespawn, PressBeacon, PressCount };
 
     struct PlayerInput {
         float move_x = 0.0f, move_y = 0.0f;   // right, forward

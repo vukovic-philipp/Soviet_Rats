@@ -274,6 +274,7 @@ namespace rats::detail {
         VehicleRuntime& rt = sim->vehicles[k];
         if (pressed[PressUse]) { vehicle_leave(sim, player); return; }
         if (pressed[PressThrow] && VehicleKind(k) != VehicleKind::Cargo) { v.working = !v.working; emit(sim, Sound::Click, v.pos); }
+        if (pressed[PressBeacon]) { v.beacon = !v.beacon; emit(sim, Sound::Click, v.pos); }
 
         rt.throttle = rt.turn = 0.0f;
         rt.brake = 1.0f;
