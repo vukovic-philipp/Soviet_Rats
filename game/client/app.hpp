@@ -22,6 +22,9 @@ namespace rats::client {
     };
     enum Axis { AxMoveX, AxMoveY, AxLookX, AxLookY };
 
+    // UI-01: what the player can turn down on its own. Everything scales the others.
+    enum Volume { VolEverything, VolEngines, VolMachines, VolSignals, VolEffects, VolSurroundings, VolCount };
+
     struct Options {
         std::string assets = "assets";
         std::string name = "Comrade";
@@ -29,10 +32,12 @@ namespace rats::client {
         uint16_t port = tune::NET_PORT;
         int level = BUREAU;            // where a hosted game starts: the bureau or a contract's site
         bool host = false, join = false;
+        int volume[VolCount] = {10, 10, 10, 10, 10, 10};   // steps of ten percent
+        std::string settings;          // file to keep name, address and volumes in; empty = the usual one
         bool upnp = true;              // ask the router to let friends in
         std::string screenshot;        // render a staged scene to this BMP and quit
         std::string view = "yard";     // menu | yard | site | crane | eyes | cab | seat | haul | truck | cargo | mold | river | hill | dacha | grave | invite | beacon | road
-                                       // bureau | computer | paper | tundra | steppe | giant | climb | crash
+                                       // bureau | computer | paper | tundra | steppe | giant | climb | crash | container | sound
         float seconds = 0.0f;          // > 0: hidden window, quit after this long (automated runs)
         bool hidden() const { return seconds > 0.0f || !screenshot.empty(); }
         bool staged() const { return !screenshot.empty() && seconds <= 0.0f; }
@@ -49,6 +54,17 @@ namespace rats::client {
     struct RatAnim {
         float phase = 0.0f;
         float swing = 0.0f;
+    };
+
+    // What a vehicle sounds like right now (VEH-10).
+    struct MotorSound {
+        bool running = false;
+        double started = 0.0;              // when somebody got in
+        float revs = 1.0f, volume = 0.0f;  // 1 = idling
+        float speed = 0.0f;
+        float tool = 0.0f;                 // sum of the joint positions, to notice movement
+        float pump = 0.0f;                 // 0..1: hydraulics at work
+        bool rolled = false;               // was fast enough for the brakes to hiss when it stops
     };
 
     struct App {
@@ -87,13 +103,17 @@ namespace rats::client {
         float drum_angle = 0.0f, truck_drum = 0.0f, wheel_angle[tune::MOLDS] = {};
         audio::Audio audio;
         std::vector<int> sounds;
-        int loop_mixer = -1, loop_steam = -1, loop_crane = -1, loop_motor = -1;
+        int loop_mixer = -1, loop_steam = -1, loop_crane = -1, loop_roll = -1, loop_tracks = -1, loop_reverse = -1, loop_ambient = -1;
+        int loop_motor[tune::VEHICLES] = {-1, -1, -1, -1};
+        int sound_airbrake = -1;
+        MotorSound motors[tune::VEHICLES];
         float wheel_spin[tune::VEHICLES] = {};
         uint32_t heard = 0;                // newest event already played
-        glm::vec3 last_hook{0.0f};
 
         // menu
         int menu_row = 0;
+        bool sound_open = false;           // the volume screen, over the menu or the pause screen
+        int sound_row = 0, sound_drag = -1;
         std::string message;               // why the last session ended
         std::string notice;                // pause screen: what was copied
         float last_mouse_x = -1.0f, last_mouse_y = -1.0f;
@@ -117,7 +137,11 @@ namespace rats::client {
     void draw_hud(App* app, engine::Engine* e, const GameState& view);
     void menu_update(App* app, engine::Engine* e);
     void pause_update(App* app, engine::Engine* e);
+    void sound_update(App* app, engine::Engine* e);
     // app.cpp
+    float volume_of(const App* app, Volume v);      // 0..1, as the ear hears it
+    void preview_volume(App* app, Volume v);        // plays an example
+    void close_sound(App* app);
     bool start_hosting(App* app, engine::Engine* e);
     void start_joining(App* app, engine::Engine* e, const std::string& address);
     void leave_session(App* app, engine::Engine* e, const char* why);

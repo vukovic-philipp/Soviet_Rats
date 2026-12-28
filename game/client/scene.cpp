@@ -201,7 +201,7 @@ namespace rats::client {
                 if (tuft && glm::distance(d.pos, p.app->camera) > 55.0f) continue;
                 renderer::Renderable* r = p.draw(decor_model(d.kind), d.pos, decor_rotation(d));
                 r->scale = d.scale;
-                if (tuft || d.kind == Decor::Drift) r->outline = false;
+                if (tuft || d.kind == Decor::Fence || d.kind == Decor::Drift) r->outline = false;
                 if (land == Land::Steppe && d.kind == Decor::Rock) r->tint = {1.25f, 0.95f, 0.7f, 1.0f};
             }
         }
@@ -593,7 +593,13 @@ namespace rats::client {
             app->loop_mixer = load("mixer_loop");
             app->loop_steam = load("steam_loop");
             app->loop_crane = load("crane_loop");
-            app->loop_motor = load("motor_loop");
+            app->loop_roll = load("roll_loop");
+            app->loop_tracks = load("tracks_loop");
+            app->loop_reverse = load("reverse_loop");
+            app->loop_ambient = load("ambient_loop");
+            app->sound_airbrake = load("airbrake");
+            const char* const motors[tune::VEHICLES] = {"motor_crane", "motor_truck", "motor_digger", "motor_cargo"};   // as VehicleKind
+            for (int i = 0; i < tune::VEHICLES; i++) app->loop_motor[i] = load(motors[i]);
         }
         return true;
     }

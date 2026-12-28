@@ -69,7 +69,7 @@ namespace spaghetti::audio {
         SDL_FlushAudioStream(v);
     }
 
-    void audio_set_loop(Audio* a, int sound, bool on, float volume) {
+    void audio_set_loop(Audio* a, int sound, bool on, float volume, float pitch) {
         if (!a->impl || sound < 0 || sound >= int(a->impl->sounds.size())) return;
         Sound& s = a->impl->sounds[size_t(sound)];
         if (!on) {
@@ -83,6 +83,7 @@ namespace spaghetti::audio {
             SDL_BindAudioStream(a->impl->device, s.loop);
         }
         SDL_SetAudioStreamGain(s.loop, volume);
+        SDL_SetAudioStreamFrequencyRatio(s.loop, SDL_clamp(pitch, 0.1f, 4.0f));
         while (SDL_GetAudioStreamQueued(s.loop) < int(s.size))
             if (!SDL_PutAudioStreamData(s.loop, s.data, int(s.size))) break;
     }

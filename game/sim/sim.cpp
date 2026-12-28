@@ -412,9 +412,12 @@ namespace rats {
             }
         }
 
-        bool in_zone(const Prop& p, glm::vec3 at, float radius, float lo, float hi) {
-            return std::fabs(p.pos.x - at.x) <= radius && std::fabs(p.pos.z - at.z) <= radius
-                && p.pos.y >= lo && p.pos.y <= hi;
+        // PRD-12: inside the debris container, whose far end slopes outwards. Panels do not fit: being laid on it
+        // or against it is enough.
+        bool in_container(const Prop& p, glm::vec3 scrap) {
+            const glm::vec3 d = p.pos - scrap;
+            if (is_panel(p.kind)) return std::fabs(d.x) < 2.3f && std::fabs(d.z) < 1.6f && d.y < 2.7f;
+            return d.x > -1.5f && d.x < 1.05f + 0.56f * d.y && std::fabs(d.z) < 0.82f && d.y > 0.0f && d.y < 1.3f;
         }
 
         bool comes_home(Kind k) { return is_tool(k) || k == Kind::Mold; }
@@ -437,7 +440,7 @@ namespace rats {
                     else gone.push_back(prop.id);
                     continue;
                 }
-                if (!held && prop.kind != Kind::Mold && in_zone(prop, scrap, is_panel(prop.kind) ? 1.5f : 0.75f, -0.5f, is_panel(prop.kind) ? 2.3f : 1.0f)) {
+                if (!held && prop.kind != Kind::Mold && in_container(prop, scrap)) {
                     emit(sim, Sound::Clunk, scrap);
                     if (is_tool(prop.kind)) {
                         if (prop.content != Content::Empty) set_content(sim, prop, Content::Empty, 0.0f);

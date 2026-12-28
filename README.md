@@ -112,6 +112,9 @@ the machine's tool, **L** switches the beacon lights, **F5** has it towed home.
 
 A gamepad works too.
 
+**Sound** in the menu and on the Esc screen sets the volume of engines, machines, signals, rats and things, and the
+surroundings separately. The game remembers it.
+
 ## Status
 
 First playable. The rules and the networking are covered by automated tests; handling and balance are only as

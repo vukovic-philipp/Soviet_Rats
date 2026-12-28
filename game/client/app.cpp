@@ -65,7 +65,7 @@ namespace rats::client {
             app->notice.clear();
             app->menu_row = 0;
             finder_close(&app->finder);
-            if (!app->options.hidden()) save_settings(app->options);
+            save_settings(app->options);
             for (RatAnim& a : app->anim) a = RatAnim{};
             if (!app->options.hidden()) {
                 mouse_capture(e, true);
@@ -217,7 +217,8 @@ namespace rats::client {
                     app->finder.yards = {y};
                 }
                 if (app->options.view != "menu" && start_hosting(app, e)) stage_scene(app);
-                app->paused = app->options.view == "invite";
+                app->paused = app->options.view == "invite" || app->options.view == "sound";
+                app->sound_open = app->options.view == "sound";
                 return;
             }
             if (app->options.host) start_hosting(app, e);
@@ -416,13 +417,35 @@ namespace rats::client {
                 {"river", {24, 6, 24}, {48, -1, 8}}, {"hill", {-40, 14, 20}, {-62, 6, -22}}, {"dacha", {58, 6, 2}, {66, 2.5f, -14}},
                 {"beacon", {-1.0f, 4.5f, -21.0f}, {1.5f, 1.5f, -12.0f}}, {"road", {52, 13, 25}, {68, 0, -2}},
                 {"bureau", {2.2f, 1.75f, 0.9f}, {-1.6f, 0.8f, -0.35f}}, {"tundra", {15, 11, 21}, {-3, 1, -1}}, {"steppe", {18, 9, 26}, {-1, 3, 3}},
-                {"giant", {17, 10, 27}, {-3, 5.5f, 0}}, {"climb", {17.5f, 7.5f, 8.5f}, {10, 4.5f, 1}}, {"crash", {17, 9, 19}, {5, 5, 0}}};
+                {"giant", {17, 10, 27}, {-3, 5.5f, 0}}, {"climb", {17.5f, 7.5f, 8.5f}, {10, 4.5f, 1}}, {"crash", {17, 9, 19}, {5, 5, 0}},
+                {"container", {-1.5f, 2.3f, 7.0f}, {4.0f, 0.4f, 13.5f}}};
             for (const auto& shot : shots) {
                 if (app->options.view != shot.name) continue;
                 const glm::vec3 d = glm::normalize(shot.at - shot.eye);
                 app->camera = shot.eye;
                 renderer::renderer_set_camera(&e->renderer, shot.eye, std::atan2(d.x, -d.z), std::asin(d.y));
             }
+        }
+
+        Volume volume_group(Sound sound) {
+            switch (sound) {
+                case Sound::Engine: return VolEngines;
+                case Sound::Dig: return VolMachines;
+                case Sound::Horn:
+                case Sound::Ding:
+                case Sound::Buzzer:
+                case Sound::Fanfare: return VolSignals;
+                default: return VolEffects;
+            }
+        }
+
+        // Everything the game plays goes through these two, so no sound can escape its slider.
+        void play(App* app, int sound, Volume group, float volume) {
+            const float v = volume * volume_of(app, group);
+            if (v > 0.0f) audio::audio_play(&app->audio, sound, v);
+        }
+        void loop(App* app, int sound, Volume group, bool on, float volume, float pitch = 1.0f) {
+            audio::audio_set_loop(&app->audio, sound, on, volume * volume_of(app, group), pitch);
         }
 
         void play_events(App* app, const GameState& s) {
@@ -434,31 +457,87 @@ namespace rats::client {
                 const float volume = glm::clamp(1.3f - glm::distance(ev.pos, app->camera) / 30.0f, 0.1f, 1.0f);
                 const int i = int(ev.sound);
                 if (i < int(app->sounds.size()))
-                    audio::audio_play(&app->audio, app->sounds[size_t(i)], ev.sound == Sound::Fanfare ? 1.0f : volume);
+                    play(app, app->sounds[size_t(i)], volume_group(ev.sound), ev.sound == Sound::Fanfare ? 1.0f : volume);
             }
             app->heard = s.event_seq;
+        }
+
+        // Engine speed for a road speed: through the gears, falling back at every change.
+        float revs_at(int vehicle, float speed) {
+            if (VehicleKind(vehicle) == VehicleKind::Digger) return speed > 0.2f ? 1.3f + 0.4f * std::min(1.0f, speed / tune::DIGGER_SPEED) : 1.0f;
+            const float gears[] = {0.0f, 2.4f, 5.2f, tune::DRIVE_SPEED * 1.1f};
+            for (int g = 0; g < 3; g++)
+                if (speed < gears[g + 1]) {
+                    const float t = (speed - gears[g]) / (gears[g + 1] - gears[g]);
+                    return g ? 1.3f + 0.6f * t : 1.0f + 0.85f * t;
+                }
+            return 1.9f;
+        }
+
+        // VEH-10: every vehicle has its own engine, heard from where it stands.
+        void vehicle_sounds(App* app, const GameState& s, float dt) {
+            if (dt <= 0.0f) return;
+            float roll = 0.0f, roll_speed = 0.0f, tracks = 0.0f, track_speed = 0.0f, pump = 0.0f, reverse = 0.0f;
+            for (int i = 0; i < tune::VEHICLES; i++) {
+                const Vehicle& v = s.vehicles[i];
+                MotorSound& m = app->motors[i];
+                const float near = glm::clamp(1.2f - glm::distance(v.pos, app->camera) / 40.0f, 0.0f, 1.0f);
+                const float forward = glm::dot(v.vel, v.rot * glm::vec3(0, 0, -1)), speed = std::fabs(forward);
+                const bool on = v.driver != NOBODY;
+                if (on && !m.running) m.started = app->clock;
+                m.running = on;
+
+                const float tool = v.swing + v.lift + v.reach + v.hoist.rope;
+                const bool moving = on && v.working && std::fabs(tool - m.tool) > 0.08f * dt;
+                m.tool = tool;
+                m.pump += ((moving ? 1.0f : 0.0f) - m.pump) * (1.0f - std::exp(-8.0f * dt));
+
+                const float push = glm::clamp((speed - m.speed) / dt * 0.04f, 0.0f, 0.15f);      // pulling hard
+                m.speed = speed;
+                // the starter turns first; when the driver leaves, the engine dies away
+                const bool caught = on && app->clock - m.started > 0.9;
+                const float revs = on ? std::max(revs_at(i, speed) + push, 1.0f + 0.35f * m.pump) : 0.45f;
+                m.revs += (revs - m.revs) * (1.0f - std::exp(-(on ? 6.0f : 3.0f) * dt));
+                const float loud = caught ? 0.55f + 0.4f * glm::clamp(m.revs - 1.0f, 0.0f, 1.0f) : 0.0f;
+                m.volume += (loud - m.volume) * (1.0f - std::exp(-5.0f * dt));
+                loop(app, app->loop_motor[i], VolEngines, m.volume > 0.01f, m.volume * near, m.revs);
+
+                pump = std::max(pump, m.pump * near);
+                if (on && forward < -0.4f) reverse = std::max(reverse, near);
+                if (VehicleKind(i) == VehicleKind::Digger) {
+                    tracks = std::min(1.0f, speed) * near;
+                    track_speed = speed;
+                    continue;
+                }
+                const float rumble = std::min(1.0f, speed / 6.0f) * near;
+                if (rumble > roll) { roll = rumble; roll_speed = speed; }
+                if (speed > 3.0f) m.rolled = true;
+                if (m.rolled && speed < 0.3f) {
+                    m.rolled = false;
+                    play(app, app->sound_airbrake, VolEngines, 0.5f * near);
+                }
+            }
+            loop(app, app->loop_roll, VolEngines, roll > 0.02f, 0.8f * roll, 0.75f + 0.05f * roll_speed);
+            loop(app, app->loop_tracks, VolEngines, tracks > 0.02f, 0.8f * tracks, 0.5f + 0.2f * track_speed);
+            loop(app, app->loop_crane, VolMachines, pump > 0.02f, 0.8f * pump, 0.9f + 0.1f * pump);
+            loop(app, app->loop_reverse, VolSignals, reverse > 0.0f, 0.5f * reverse);
         }
 
         void loops(App* app, const GameState& s, float dt) {
             const auto near = [&](glm::vec3 p) { return glm::clamp(1.2f - glm::distance(p, app->camera) / 22.0f, 0.0f, 1.0f); };
             const Vehicle& lorry = s.vehicles[int(VehicleKind::Truck)];
-            audio::audio_set_loop(&app->audio, app->loop_mixer, lorry.mixer.state == MixerState::Mixing, 0.7f * near(lorry.pos));
+            loop(app, app->loop_mixer, VolMachines, lorry.mixer.state == MixerState::Mixing, 0.7f * near(lorry.pos));
             const int hissing = int(std::find(std::begin(s.steam), std::end(s.steam), true) - std::begin(s.steam));
-            const bool steam = hissing < tune::MOLDS;
-            audio::audio_set_loop(&app->audio, app->loop_steam, steam, 0.6f * (steam && find_prop(s, s.molds[hissing].prop) ? near(find_prop(s, s.molds[hissing].prop)->pos) : 0.0f));
-            const Vehicle& lifter = s.vehicles[int(VehicleKind::Crane)];
-            const bool moving = lifter.driver != NOBODY && lifter.working && glm::distance(s.vehicles[int(VehicleKind::Crane)].hoist.tip, app->last_hook) > dt * 0.3f;
-            audio::audio_set_loop(&app->audio, app->loop_crane, moving, 0.5f * near(s.vehicles[int(VehicleKind::Crane)].hoist.hook));
-            app->last_hook = s.vehicles[int(VehicleKind::Crane)].hoist.tip;
-            float motor = 0.0f;
-            for (const Vehicle& v : s.vehicles)
-                if (v.driver != NOBODY) motor = std::max(motor, near(v.pos) * (0.35f + 0.05f * std::min(8.0f, glm::length(v.vel))));
-            audio::audio_set_loop(&app->audio, app->loop_motor, motor > 0.0f, motor);
+            const Prop* steaming = hissing < tune::MOLDS ? find_prop(s, s.molds[hissing].prop) : nullptr;
+            loop(app, app->loop_steam, VolMachines, steaming != nullptr, steaming ? 0.6f * near(steaming->pos) : 0.0f);
+            vehicle_sounds(app, s, dt);
         }
 
         void stop_loops(App* app) {
-            for (int loop : {app->loop_mixer, app->loop_steam, app->loop_crane, app->loop_motor})
-                audio::audio_set_loop(&app->audio, loop, false);
+            for (int id : {app->loop_mixer, app->loop_steam, app->loop_crane, app->loop_roll, app->loop_tracks, app->loop_reverse})
+                audio::audio_set_loop(&app->audio, id, false);
+            for (int id : app->loop_motor) audio::audio_set_loop(&app->audio, id, false);
+            for (MotorSound& m : app->motors) m = MotorSound{};
         }
 
         void frame_update(engine::Engine* e, void* user, float dt, float alpha) {
@@ -468,10 +547,13 @@ namespace rats::client {
 
             if (app->mode == Mode::Menu) {
                 if (!app->options.hidden()) finder_update(&app->finder, app->options.port, app->clock);
-                menu_update(app, e);
+                if (app->sound_open && input::action_pressed(&e->input, ActMenu)) close_sound(app);
+                if (!app->sound_open) menu_update(app, e);
             } else {
                 gather_input(app, e, dt);
-                if (input::action_pressed(&e->input, ActMenu)) {
+                if (input::action_pressed(&e->input, ActMenu) && app->sound_open) {
+                    close_sound(app);
+                } else if (input::action_pressed(&e->input, ActMenu)) {
                     app->paused = !app->paused;
                     app->menu_row = 0;
                     app->notice.clear();
@@ -535,8 +617,10 @@ namespace rats::client {
                     const char* text = app->net.rejoining ? "Lost the host. Knocking again..." : "Knocking on the gate...";
                     renderer::renderer_ui_text(&e->renderer, w / 2 - renderer::renderer_ui_text_width(&e->renderer, 1.0f, text) / 2, h / 2, 1.0f, {1, 1, 1, 1}, text);
                 }
-                if (app->paused) pause_update(app, e);
+                if (app->paused && !app->sound_open) pause_update(app, e);
             }
+            if (app->sound_open) sound_update(app, e);
+            loop(app, app->loop_ambient, VolSurroundings, app->mode != Mode::Menu || app->sound_open, 0.5f);
 
             // hide whatever the pool did not hand out this frame
             for (size_t i = app->scene.used; i < app->scene.pool.size(); i++) app->scene.pool[i]->visible = false;
@@ -606,6 +690,7 @@ namespace rats::client {
         app->sim.reset();
         app->mode = Mode::Menu;
         app->paused = false;
+        app->sound_open = false;
         app->message = why;
         app->menu_row = 0;
         mouse_capture(e, false);
@@ -622,14 +707,36 @@ namespace rats::client {
     }
 
     void load_settings(Options* o) {
-        std::ifstream in(settings_path());
+        std::ifstream in(o->settings.empty() ? settings_path() : o->settings);
         std::string line;
         if (std::getline(in, line) && !line.empty()) o->name = line.substr(0, 15);
         if (std::getline(in, line) && !line.empty()) o->address = line.substr(0, 40);
+        for (int step, i = 0; i < VolCount && in >> step; i++) o->volume[i] = glm::clamp(step, 0, 10);
     }
 
     void save_settings(const Options& o) {
-        std::ofstream(settings_path()) << o.name << "\n" << o.address << "\n";
+        if (o.hidden() && o.settings.empty()) return;       // automated runs leave the player's file alone
+        std::ofstream out(o.settings.empty() ? settings_path() : o.settings);
+        out << o.name << "\n" << o.address << "\n";
+        for (int step : o.volume) out << step << " ";
+        out << "\n";
+    }
+
+    float volume_of(const App* app, Volume v) {
+        const auto heard = [&](Volume k) { const float x = float(app->options.volume[k]) / 10.0f; return x * x; };   // half way sounds half as loud
+        return heard(VolEverything) * (v == VolEverything ? 1.0f : heard(v));
+    }
+
+    void preview_volume(App* app, Volume v) {
+        const Sound examples[VolCount] = {Sound::Ding, Sound::Engine, Sound::Dig, Sound::Horn, Sound::Thud, Sound::Count};
+        const size_t i = size_t(examples[v]);               // the surroundings are heard anyway
+        if (i < app->sounds.size()) play(app, app->sounds[i], v, 0.8f);
+    }
+
+    void close_sound(App* app) {
+        app->sound_open = false;
+        app->sound_drag = -1;
+        save_settings(app->options);
     }
 
     void load_ledger(Ledger* l) {

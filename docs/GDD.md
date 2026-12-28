@@ -1,6 +1,6 @@
 # Soviet Rats - Game Design Document
 
-Version 0.6 · 2026-12-28
+Version 0.8 · 2026-12-28
 
 This document is the single source of truth for what the game is. It is written to be worked from by AI agents
 as well as people. `AGENTS.md` says how to build and test. This file says what to build.
@@ -111,7 +111,7 @@ a kind at a time. Buckets (4) and trowels (2) are tools: there is a fixed number
 | PRD-09 | **Tamping.** While the concrete is wet, rats jumping on it remove air bubbles: `TAMP_PER_JUMP` quality each, up to `TAMP_MAX`. Slop (below `MIX_MIN_QUALITY`) cannot be tamped. Panel quality = 0.8 x mix + tamping - rebar penalty. | MUST | H |
 | PRD-10 | **Curing** takes `CURE_SECONDS` after the mold is full, wherever the mold is. The steam valve on the mold speeds it up while held. | MUST | H |
 | PRD-11 | **Demold.** Using the lever of a cured mold ejects the panel as a heavy dynamic body and empties the mold. Walls stand up beside it; without room there (on a truck, or something in the way) they come out lying flat. | MUST | H |
-| PRD-12 | Drop a panel or item that is stuck or wrong into the scrap bin to destroy it; tools go back to their place instead. Tools and molds lost in the river or off the world return too. Guarantees P3. | MUST | H |
+| PRD-12 | Drop a panel or item that is stuck or wrong into the debris container to destroy it (a panel may also lean on it); tools go back to their place instead. Tools and molds lost in the river or off the world return too. Guarantees P3. | MUST | H |
 | PRD-13 | A mold tipped past `MOLD_SPILL` loses its wet concrete. | SHOULD | H |
 
 ### 5.3 Panel types
@@ -190,7 +190,7 @@ hilly landscape of `WORLD_HALF` metres each way.
 - Centre-west: the cement truck starts here, hopper towards the raw materials
 - Centre: the molds start here
 - East: foundation with ghost slots, trowels beside it
-- South: rat spawn, contract board hut, scrap bin
+- South: rat spawn, contract board hut, debris container
 - North: parking for the crane, the excavator and the cargo truck
 - Gates: east (road), west, south
 
@@ -201,6 +201,7 @@ hilly landscape of `WORLD_HALF` metres each way.
 | WLD-03 | A river deep enough to drown in, with a current, crossed by a bridge that carries the vehicles. The road leads over it to a quarry with sand and gravel heaps, and to a second building plot. | MUST | H |
 | WLD-04 | A dirt road (`site_road`) from the bridge to the second building plot, levelled and free of trees, so that every vehicle gets there without driving over grass. | SHOULD | H |
 | WLD-05 | Lands differ in height function, scenery, light, sky and base layout, and share the rules. Everything a contract needs stands on level ground inside the fence. Only the meadow has water. | MUST | H (layout), P (looks) |
+| WLD-06 | A construction site fence around the yard: wire panels in tube frames on rubber feet, an onion sign on each. You can see through it, but nothing gets through. | SHOULD | H |
 
 ## 7a. Vehicles
 
@@ -215,6 +216,7 @@ hilly landscape of `WORLD_HALF` metres each way.
 | VEH-07 | Digging into the terrain itself, felling trees. | LATER | - |
 | VEH-08 | **Cargo truck.** Six wheels, long bonnet, stake bed wide enough for a mold or a slab. Whatever lies on the bed rides along by friction alone. Grab sounds the horn. | MUST | H |
 | VEH-09 | Every vehicle has one or two orange beacons on its roof. The driver switches them on and off (L); they stay as they are when the driver gets out. Lit, they turn and sweep light over the surroundings. | SHOULD | H (switching), P (looks) |
+| VEH-10 | Every vehicle has its own engine sound: starter, idling, revs that rise through the gears and under load, dying away when the driver leaves. Tyres rumble, tracks clank, hydraulics whine, brakes hiss, reversing beeps. | SHOULD | P |
 
 ## 7b. Death
 
@@ -244,7 +246,12 @@ hilly landscape of `WORLD_HALF` metres each way.
 ## 9. Audio
 
 Synthesised by `tools/make_sounds.py`, original only: grab, throw, drop/thud, splash, pour, ding (cured, mixed),
-clunk (snap), squeak, click, jump, tamp, buzzer, fanfare, splat, dig, engine start, horn. Loops: mixer, steam, crane, motor.
+clunk (snap), squeak, click, jump, tamp, buzzer, fanfare, splat, dig, engine start, air horn, air brake.
+Loops: drum, steam, hydraulics, tyres, tracks, reversing alarm, and one engine per vehicle, played faster for higher revs; wind with birds.
+
+| ID | Requirement | Pri | Check |
+|---|---|---|---|
+| UI-01 | A sound screen, reached from the menu and the pause screen, sets the volume in steps of 10 % for everything and separately for engines, machines, signals, rats and things, and surroundings. Every sound belongs to one category. Changes are heard at once and kept between runs. | SHOULD | P |
 
 ## 10. Controls
 
