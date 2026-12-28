@@ -19,6 +19,7 @@ namespace rats {
             d.pos = center;
             d.type = physics::Static;
             d.friction = 0.8f;
+            d.user = STATIC_USER;
             physics::body_create(w, d);
         }
     }

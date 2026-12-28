@@ -13,3 +13,14 @@ if (NOT MSVC)
     target_compile_options(rats_sim PRIVATE -Wall -Wextra)
     target_compile_options(rats_net PRIVATE -Wall -Wextra)
 endif ()
+
+add_executable(SovietRats
+        client/main.cpp
+        client/app.cpp
+        client/scene.cpp
+        client/hud.cpp
+)
+target_link_libraries(SovietRats PRIVATE rats_net)
+if (NOT MSVC)
+    target_compile_options(SovietRats PRIVATE -Wall -Wextra)
+endif ()

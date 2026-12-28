@@ -382,6 +382,7 @@ namespace rats {
             d.pos = prop.pos;
             d.rot = prop.rot;
             d.type = physics::Kinematic;
+            d.user = slotted ? STATIC_USER : 0;
             keep[prop.id] = {physics::body_create(&p->world, d), slotted};
         }
         for (const auto& [id, proxy] : p->proxies) physics::body_destroy(&p->world, proxy.body);

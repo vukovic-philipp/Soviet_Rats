@@ -1,0 +1,104 @@
+#pragma once
+// The windowed game: menu, hosting or joining, input, camera, drawing and sound.
+#include <memory>
+#include <string>
+#include <vector>
+
+#include <spaghetti/audio.hpp>
+#include <spaghetti/engine.hpp>
+
+#include "session.hpp"
+
+namespace rats::client {
+    namespace engine = spaghetti::engine;
+    namespace renderer = spaghetti::renderer;
+    namespace input = spaghetti::input;
+    namespace audio = spaghetti::audio;
+
+    enum Action {
+        ActJump, ActSprint, ActGrab, ActThrow, ActUse, ActRotate, ActDown, ActRespawn, ActMenu, ActHelp,
+        ActUp, ActLeft, ActRight, ActAccept, ActMenuDown
+    };
+    enum Axis { AxMoveX, AxMoveY, AxLookX, AxLookY };
+
+    struct Options {
+        std::string assets = "assets";
+        std::string name = "Comrade";
+        std::string address = "127.0.0.1";
+        uint16_t port = tune::NET_PORT;
+        int contract = 0;
+        bool host = false, join = false;
+        std::string screenshot;        // render a staged scene to this BMP and quit
+        std::string view = "yard";     // menu | yard | site | crane
+        float seconds = 0.0f;          // > 0: hidden window, quit after this long (automated runs)
+        bool hidden() const { return seconds > 0.0f || !screenshot.empty(); }
+        bool staged() const { return !screenshot.empty() && seconds <= 0.0f; }
+    };
+
+    enum class Mode { Menu, Hosting, Joined };
+
+    // Renderables are re-issued every frame from a pool, so drawing is "immediate mode".
+    struct Scene {
+        std::vector<std::unique_ptr<renderer::Renderable>> pool;
+        size_t used = 0;
+    };
+
+    struct RatAnim {
+        float phase = 0.0f;
+        float swing = 0.0f;
+    };
+
+    struct App {
+        Options options;
+        Mode mode = Mode::Menu;
+
+        // session
+        std::unique_ptr<Sim> sim;          // hosting
+        Host host;
+        Client net;                        // joined
+        Predictor predictor;
+        int local = 0;                     // our player index
+
+        // two states to blend between, and how far we are
+        GameState previous, current;
+        float since_snapshot = 0.0f;
+        uint32_t ticks = 0, input_seq = 0;
+        double clock = 0.0;
+
+        // local controls
+        PlayerInput input;
+        float yaw = 0.0f, pitch = LEVEL_PITCH;
+        bool paused = false, show_help = true;
+        glm::vec3 camera{0.0f, 6.0f, 16.0f};
+
+        // presentation
+        Scene scene;
+        RatAnim anim[tune::MAX_PLAYERS];
+        float drum_angle = 0.0f, wheel_angle[2] = {};
+        audio::Audio audio;
+        std::vector<int> sounds;
+        int loop_mixer = -1, loop_steam = -1, loop_crane = -1;
+        uint32_t heard = 0;                // newest event already played
+        glm::vec3 last_hook{0.0f};
+
+        // menu
+        int menu_row = 0;
+        std::string message;               // why the last session ended
+        float last_mouse_x = -1.0f, last_mouse_y = -1.0f;
+        int frames = 0;
+    };
+
+    bool app_load(App* app, engine::Engine* e);
+    engine::GameHooks app_hooks(App* app);
+
+    // scene.cpp
+    void draw_world(App* app, engine::Engine* e, const GameState& view, float dt);
+    // hud.cpp
+    void draw_hud(App* app, engine::Engine* e, const GameState& view);
+    void menu_update(App* app, engine::Engine* e);
+    void pause_update(App* app, engine::Engine* e);
+    // app.cpp
+    bool start_hosting(App* app, engine::Engine* e);
+    void start_joining(App* app, engine::Engine* e);
+    void leave_session(App* app, engine::Engine* e, const char* why);
+}

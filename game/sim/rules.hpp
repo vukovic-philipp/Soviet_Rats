@@ -25,17 +25,22 @@ namespace rats {
         inline const glm::vec3 CRANK{-6.9f, 0.0f, 0.5f};
         inline const glm::vec3 MOLD[2] = {{-1.8f, 0.0f, -4.0f}, {-1.8f, 0.0f, 4.0f}};
         inline const glm::vec3 MOLD_PANEL[2] = {{-3.7f, 0.0f, -4.0f}, {-3.7f, 0.0f, 4.0f}};   // selector / demold
-        inline const glm::vec3 VALVE[2] = {{-1.8f, 0.0f, -6.1f}, {-1.8f, 0.0f, 6.1f}};
+        inline const glm::vec3 VALVE[2] = {{-2.7f, 0.0f, -6.1f}, {-2.7f, 0.0f, 6.1f}};
         inline const glm::vec3 FOUNDATION{6.5f, 0.0f, 0.0f};
         constexpr float FOUNDATION_TOP = 0.2f;
         inline const glm::vec3 CRANE{5.0f, 0.0f, 0.0f};      // centre of the gantry runway
         constexpr float CRANE_HALF_X = 5.7f, CRANE_HALF_Z = 5.6f;
         inline const glm::vec3 CONSOLE{3.0f, 0.0f, 7.4f};
         inline const glm::vec3 SCRAP{2.0f, 0.0f, 11.0f};
-        inline const glm::vec3 HUT{-4.0f, 0.0f, 13.0f};
+        inline const glm::vec3 HUT{-12.0f, 0.0f, 13.0f};
         inline const glm::vec3 TROWELS{3.5f, 0.0f, 5.0f};
-        inline const glm::vec3 SPAWN{0.0f, 0.5f, 9.0f};
+        inline const glm::vec3 SPAWN{-4.0f, 0.5f, 9.5f};
     }
+
+    // Body user value of things a camera must not look through.
+    constexpr uint32_t STATIC_USER = 1;
+    // Camera pitch at which carried things are held level (the default view looks slightly down).
+    constexpr float LEVEL_PITCH = -0.35f;
 
     // Static collision of the yard. The same call builds the host world and a client's prediction world.
     void build_level(physics::World* w);

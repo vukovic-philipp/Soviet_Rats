@@ -32,6 +32,7 @@ namespace rats {
             d.type = type;
             d.mass = prop_mass(prop.kind, prop.content);
             d.friction = is_panel(prop.kind) ? 0.6f : 0.8f;
+            d.user = type == physics::Static ? STATIC_USER : 0;
             return physics::body_create(&sim->world, d);
         }
 
@@ -66,8 +67,9 @@ namespace rats {
             Body& b = sim->bodies[prop->id];
             if (holders(sim, prop->id) == 0) prop->flags &= uint8_t(~PropHeld);
             if (thrown) {
-                const glm::vec3 dir(std::sin(p.yaw) * std::cos(p.pitch), std::sin(p.pitch) + 0.25f,
-                                    -std::cos(p.yaw) * std::cos(p.pitch));
+                const float aim = p.pitch - LEVEL_PITCH;
+                const glm::vec3 dir(std::sin(p.yaw) * std::cos(aim), std::sin(aim) + 0.25f,
+                                    -std::cos(p.yaw) * std::cos(aim));
                 // heavy things barely budge
                 const float speed = THROW_SPEED * std::min(1.0f, 14.0f / b.mass);
                 physics::body_set_velocity(&sim->world, b.handle, glm::normalize(dir) * speed);
@@ -129,7 +131,7 @@ namespace rats {
                     if (!p.active || p.held != prop.id) continue;
                     const glm::vec3 half = prop_half_extents(prop.kind);
                     const float away = is_panel(prop.kind) ? 0.9f : 0.45f + std::min(half.x, half.z);
-                    const float lift = glm::clamp(std::sin(p.pitch) * 1.6f, -0.45f, 1.0f);
+                    const float lift = glm::clamp(std::sin(p.pitch - LEVEL_PITCH) * 1.6f, -0.45f, 1.0f);
                     const glm::vec3 target = p.pos + forward_of(p.yaw) * away + glm::vec3(0, 0.35f + lift, 0);
                     const glm::vec3 grip = prop.pos + prop.rot * rt.grip;
                     if (glm::distance(grip, p.pos) > 3.2f) { release(sim, i, false); continue; }

@@ -356,6 +356,95 @@ namespace {
         CHECK(sloppy.stars == 0);
     }
 
+    // M5: contract 1 from raw materials to payday, using only what a player can do (items are carried
+    // to the stations by the test, everything else goes through inputs).
+    void test_full_contract_with_the_crane() {
+        Yard y;
+        const Contract& c = contracts()[0];
+
+        const auto pour_and_cure = [&](int mold) {
+            const glm::vec3 above = yard::MOLD[mold] + glm::vec3(0, 0.6f, 0);
+            y.drop(sim_spawn_prop(&y.sim, Kind::Rebar, above), above);
+            for (int i = 0; i < tune::BUCKETS_PER_PANEL; i++) {
+                const uint16_t b = y.bucket_with(Content::Empty);
+                y.drop(b, yard::SPOUT + glm::vec3(0, 0.4f, 0));
+                y.drop(b, above);
+            }
+            y.run(tune::CURE_SECONDS + 0.5f);
+            y.stand(yard::MOLD_PANEL[mold] + glm::vec3(-1.0f, 0, 0), EAST);
+            y.press(PressUse);
+            y.run(1.0f);
+        };
+        const auto drive = [&](glm::vec3 target) {
+            for (int i = 0; i < 900; i++) {
+                const glm::vec3 d = target - y.s().crane.hook;
+                if (glm::length(d) < 0.06f) break;
+                y.in[0].move_x = glm::clamp(d.x * 3.0f, -1.0f, 1.0f);
+                y.in[0].move_y = glm::clamp(-d.z * 3.0f, -1.0f, 1.0f);
+                y.in[0].buttons = uint8_t(d.y > 0.04f ? BtnJump : d.y < -0.04f ? BtnDown : 0);
+                y.run(1.0f / 60.0f);
+            }
+            y.in[0].move_x = y.in[0].move_y = 0.0f;
+            y.in[0].buttons = 0;
+            y.run(1.5f);
+        };
+        const auto crane_to_slot = [&](int slot) {
+            const Slot& s = c.slots[size_t(slot)];
+            uint16_t id = 0;
+            for (const Prop& p : y.s().props)
+                if (p.kind == s.kind && !(p.flags & PropSlotted)) id = p.id;
+            CHECK(id != 0);
+            if (!id) return;
+            y.stand(yard::CONSOLE + glm::vec3(0, 0, 1.0f), 0.0f);
+            y.press(PressUse);
+            const glm::vec3 at = find_prop(y.s(), id)->pos;
+            const float top = prop_half_extents(s.kind).y + 0.25f;
+            drive({at.x, 6.0f, at.z});
+            drive({at.x, at.y + top, at.z});
+            y.press(PressGrab);
+            CHECK(y.s().crane.attached == id);
+            drive({y.s().crane.hook.x, 6.5f, y.s().crane.hook.z});
+            const int turn = std::fabs(s.yaw) > 0.1f ? 1 : 0;
+            while ((y.s().crane.turn & 1) != turn) y.press(PressRotate);
+            drive({s.pos.x, 6.5f, s.pos.z});
+            drive({s.pos.x, s.pos.y + top + 0.1f, s.pos.z});
+            y.press(PressGrab);
+            y.run(2.0f);
+            CHECK(y.s().slots[size_t(slot)].prop == id);
+            y.press(PressUse);
+        };
+
+        y.mix_batch();
+        pour_and_cure(0);
+        crane_to_slot(0);
+        pour_and_cure(0);
+        crane_to_slot(1);
+        y.mix_batch();
+        pour_and_cure(0);
+        crane_to_slot(2);
+        pour_and_cure(1);
+        crane_to_slot(3);
+
+        const uint16_t trowel = y.first(Kind::Trowel);
+        for (int i = 0; i < int(c.slots.size()); i++) {
+            const Slot& s = c.slots[size_t(i)];
+            // outside the shelter, next to the panel
+            const glm::vec3 out[4] = {{0, 0, -1.2f}, {-1.2f, 0, 0}, {1.2f, 0, 0}, {0, 0, 2.0f}};
+            const float yaw[4] = {glm::pi<float>(), EAST, WEST, 0.0f};
+            y.stand({s.pos.x + out[i].x, 0.0f, s.pos.z + out[i].z}, yaw[i]);
+            if (y.s().players[0].held != trowel) {
+                y.drop(trowel, y.s().players[0].pos + forward_of(yaw[i]) * 0.5f);
+                y.press(PressGrab);
+            }
+            y.press(PressUse);
+            CHECK(y.s().slots[size_t(i)].mortared);
+        }
+        y.run(0.2f);
+        CHECK(y.s().contract.done);
+        CHECK(y.s().contract.stars >= 2);
+        CHECK(y.s().contract.quality > 0.7f);
+    }
+
     void test_players_come_and_go() {   // NET-03 capacity, NET-06 drop on leave
         Yard y(0, 4);
         CHECK(sim_add_player(&y.sim, "fifth") == -1);
@@ -386,5 +475,6 @@ int main() {
     RUN(test_knockdown);
     RUN(test_contracts_and_scoring);
     RUN(test_players_come_and_go);
+    RUN(test_full_contract_with_the_crane);
     return TEST_RESULT();
 }
