@@ -2,8 +2,11 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/type_ptr.hpp>
 
+#include "../animation_gltf.hpp"
+
 #define CGLTF_IMPLEMENTATION
 #include <cgltf.h>
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <tuple>
@@ -29,6 +32,25 @@ namespace spaghetti::model {
 
     static size_t primitive_index_count(const cgltf_primitive* p) {
         return p->indices ? p->indices->count : find_attr(p, cgltf_attribute_type_position)->count;
+    }
+
+    // Weights as bytes that add up to exactly 255: the rounding error goes to the strongest one.
+    static pipelines::SkinVertex read_skin(const cgltf_accessor* joints, const cgltf_accessor* weights, size_t v, const std::vector<uint8_t>& remap) {
+        cgltf_uint j[4] = {};
+        float w[4] = {};
+        cgltf_accessor_read_uint(joints, v, j, 4);
+        cgltf_accessor_read_float(weights, v, w, 4);
+        const float sum = w[0] + w[1] + w[2] + w[3];
+        pipelines::SkinVertex out{{0, 0, 0, 0}, {255, 0, 0, 0}};
+        if (sum <= 1e-6f) return out;
+        int left = 255;
+        for (int k = 0; k < 4; k++) {
+            out.joints[k] = j[k] < remap.size() ? remap[j[k]] : 0;
+            out.weights[k] = uint8_t(w[k] / sum * 255.0f);
+            left -= out.weights[k];
+        }
+        out.weights[std::max_element(w, w + 4) - w] += uint8_t(left);
+        return out;
     }
 
     // Flat shaded meshes duplicate vertices per face. Averaging normals per position keeps the
@@ -93,6 +115,14 @@ namespace spaghetti::model {
         out->vcount = 0;
         out->icount = 0;
 
+        // The first skin bends the whole model; parts without weights hang on the joint 0.
+        std::vector<uint8_t> remap;
+        if (data->skins_count > 0) {
+            out->skeleton = std::make_unique<anim::Skeleton>();
+            if (anim::skeleton_from_gltf(data, &data->skins[0], out->skeleton.get(), &remap)) out->skin.resize(vtotal, {{0, 0, 0, 0}, {255, 0, 0, 0}});
+            else out->skeleton.reset();
+        }
+
         // fill data (pass 2)
         bool have_material = false;
         for (size_t n = 0; n < data->nodes_count; ++n) {
@@ -101,7 +131,8 @@ namespace spaghetti::model {
 
             float m[16];
             cgltf_node_transform_world(node, m);
-            const glm::mat4 world = glm::make_mat4(m);
+            // the joints alone say where a skinned mesh is
+            const glm::mat4 world = node->skin && out->skeleton ? glm::mat4(1.0f) : glm::make_mat4(m);
             // Mirrored transform flip winding, fix per triangle
             const bool flip = glm::determinant(glm::mat3(world)) < 0.0f;
 
@@ -139,6 +170,10 @@ namespace spaghetti::model {
                 }
 
                 const uint32_t base_vertex = out->vcount;
+                const cgltf_accessor* jnt = find_attr(prim, cgltf_attribute_type_joints);
+                const cgltf_accessor* wgt = find_attr(prim, cgltf_attribute_type_weights);
+                if (out->skeleton && node->skin == &data->skins[0] && jnt && wgt)
+                    for (size_t v = 0; v < pos->count; ++v) out->skin[base_vertex + v] = read_skin(jnt, wgt, v, remap);
 
                 // Each primitive's material colour is baked into its vertices, so one mesh can use many
                 // flat colours. glTF factors are linear; the swapchain is not sRGB, so convert here.

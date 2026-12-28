@@ -10,7 +10,7 @@
 
 namespace spaghetti::renderer {
     namespace {
-        struct MeshEntry    { mesh::Mesh mesh{}; Material material; std::string embedded_tex; uint32_t refs = 0; };
+        struct MeshEntry    { mesh::Mesh mesh{}; std::unique_ptr<anim::Skeleton> skeleton; Material material; std::string embedded_tex; uint32_t refs = 0; };
         struct TextureEntry { texture::Texture tex{}; uint32_t refs = 0; };
         struct ModelEntry   { RegisteredModel model; std::string mesh_key, tex_key; uint32_t refs = 0; };
     }
@@ -68,7 +68,9 @@ namespace spaghetti::renderer {
             if (!model::model_load(&md, path)) { SDL_Log("assets: could not load model %s", path); return nullptr; }
 
             auto e = std::make_unique<MeshEntry>();
-            const bool ok = mesh::mesh_create(&e->mesh, &r->impl->gpu, md.verts, md.vcount, md.idx, md.icount);
+            const bool ok = mesh::mesh_create(&e->mesh, &r->impl->gpu, md.verts, md.vcount, md.idx, md.icount,
+                                             md.skin.empty() ? nullptr : md.skin.data());
+            e->skeleton = std::move(md.skeleton);
             e->material.base_color = md.material.base_color;
             e->material.roughness = md.material.roughness;
             if (ok) {
@@ -117,6 +119,7 @@ namespace spaghetti::renderer {
 
         auto m = std::make_unique<ModelEntry>();
         m->model.mesh = &me->mesh;
+        m->model.skeleton = me->skeleton.get();
         m->model.tex = &te->tex;
         m->model.material = me->material;
         m->mesh_key = model_path;

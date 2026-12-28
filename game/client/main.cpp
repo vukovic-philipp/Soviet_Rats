@@ -28,7 +28,7 @@ namespace {
         const char* base = SDL_GetBasePath();
         for (const char* rel : {"assets", "../../assets"}) {
             const std::string path = std::string(base ? base : "") + rel;
-            if (exists(path + "/models/rat_body.glb")) return path;
+            if (exists(path + "/models/rat.glb")) return path;
         }
         return "assets";
     }

@@ -79,7 +79,7 @@ between two banners, a samovar, a radiator, a locked door, and a desk with an ol
 | MOV-06 | A fast or heavy body hitting a rat knocks it flat for a short time. What kills is in section 7b. | SHOULD | H |
 | MOV-07 | Fall off the world or press Respawn to return to the spawn point. | MUST | H |
 | MOV-08 | Rats are visually distinct by hat colour (red, yellow, blue, green) and a name tag. | MUST | P |
-| MOV-09 | Procedural animation: leg swing, body bob, tail sway, arms up while carrying. No skinning. | SHOULD | P |
+| MOV-09 | The rat is one skinned model with 21 joints. Clips: idle, walk, run, air, sit, lie, cheer; carry and work play on the arms alone while the legs go on. Clips fade into each other, the feet keep pace with the ground, the head looks where the player looks. | SHOULD | T: animation_test, P |
 
 ## 5. Production chain
 
@@ -403,7 +403,7 @@ Invariants (do not break):
 
 ## 15. Out of scope
 
-Character skinning, voice chat, matchmaking, destructible concrete fracture, interior furnishing,
+Voice chat, matchmaking, destructible concrete fracture, interior furnishing,
 utilities (plumbing, wiring), console ports.
 
 ## 16. Status (2026-12-28)

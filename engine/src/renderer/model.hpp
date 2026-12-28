@@ -1,6 +1,9 @@
 #pragma once
 #include <cstdint>
+#include <memory>
+#include <vector>
 #include <glm/vec4.hpp>
+#include <spaghetti/animation.hpp>
 #include "pipelines.hpp"
 
 namespace spaghetti::model {
@@ -20,6 +23,8 @@ namespace spaghetti::model {
         uint32_t* idx;
         uint32_t icount;
         MaterialData material;
+        std::vector<pipelines::SkinVertex> skin;      // one per vertex, empty for stiff models
+        std::unique_ptr<anim::Skeleton> skeleton;
     };
 
     bool model_load(MeshData* out, const char* path);

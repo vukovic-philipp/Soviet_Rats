@@ -204,7 +204,7 @@ namespace spaghetti::gpu {
     return SDL_BeginGPURenderPass(f->cmd, &color, 1, nullptr);
   }
 
-  SDL_GPUShader* load_shader(gpu::GPU* g, const char* name, SDL_GPUShaderStage stage, uint32_t num_uniform_buffers, uint32_t num_samplers) {
+  SDL_GPUShader* load_shader(gpu::GPU* g, const char* name, SDL_GPUShaderStage stage, uint32_t num_uniform_buffers, uint32_t num_samplers, uint32_t num_storage_buffers) {
     // Compiled SPIR-V lives where the build put it (SPAGHETTI_SHADER_DIR); fall back to ./shaders/compiled.
     const char* base = SDL_GetBasePath();
     char beside[1024];
@@ -237,6 +237,7 @@ namespace spaghetti::gpu {
     info.stage                  = stage;
     info.num_uniform_buffers    = num_uniform_buffers;
     info.num_samplers           = num_samplers;
+    info.num_storage_buffers    = num_storage_buffers;
 
     SDL_GPUShader* shader = SDL_CreateGPUShader(g->device, &info);
     SDL_free(code);

@@ -12,7 +12,7 @@
 #include "texture.hpp"
 
 namespace spaghetti::renderer {
-    struct DrawRange { RegisteredModel* model; uint32_t first, count; };
+    struct DrawRange { RegisteredModel* model; uint32_t first, count; bool posed; };   // posed: bent by a skeleton
 
     struct TextVertex {
         glm::vec2 pos;     // window pixels, origin top-left
@@ -31,10 +31,11 @@ namespace spaghetti::renderer {
         // drawn in the main pass: made again when the number of samples changes
         int samples = 0;
         int samples_asked = 0;                   // for which the device was last asked
-        SDL_GPUGraphicsPipeline* pipeline = nullptr;
-        SDL_GPUGraphicsPipeline* shadow_pipeline = nullptr;
-        SDL_GPUGraphicsPipeline* outline_pipeline = nullptr;
-        SDL_GPUGraphicsPipeline* ghost_pipeline = nullptr;
+        // [0] for stiff models, [1] for posed ones
+        SDL_GPUGraphicsPipeline* pipeline[2] = {};
+        SDL_GPUGraphicsPipeline* shadow_pipeline[2] = {};
+        SDL_GPUGraphicsPipeline* outline_pipeline[2] = {};
+        SDL_GPUGraphicsPipeline* ghost_pipeline[2] = {};
         std::string screenshot_path;
         gpu::ColorTarget msaa{};
         bool vsync = true;
@@ -42,6 +43,7 @@ namespace spaghetti::renderer {
         gpu::DepthTarget shadow_map{};
         SDL_GPUSampler* shadow_sampler = nullptr;
         gpu::DynamicBuffer instances{};
+        gpu::DynamicBuffer joints{};             // matrices of all posed models of the frame
         std::vector<Renderable*> renderables;
 
         glm::vec3 cam_pos{0.0f};
@@ -66,6 +68,7 @@ namespace spaghetti::renderer {
         std::vector<pipelines::InstanceData> inst_all, inst_visible;
         std::vector<DrawRange> ranges_all, ranges_visible, ranges_outline, ranges_ghost;
         std::vector<pipelines::InstanceData> inst_ghost;
+        std::vector<glm::mat4> joint_matrices;
     };
 
     // text.cpp

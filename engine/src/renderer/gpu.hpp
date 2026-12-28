@@ -67,6 +67,6 @@ namespace spaghetti::gpu {
     // Draws on top of what is in the frame, one sample per pixel, no depth.
     SDL_GPURenderPass *begin_overlay_pass(const Frame* f);
 
-    SDL_GPUShader* load_shader(gpu::GPU* g, const char* name, SDL_GPUShaderStage stage, uint32_t num_uniform_buffers = 0, uint32_t num_samplers = 0);
+    SDL_GPUShader* load_shader(gpu::GPU* g, const char* name, SDL_GPUShaderStage stage, uint32_t num_uniform_buffers = 0, uint32_t num_samplers = 0, uint32_t num_storage_buffers = 0);
 
 }

@@ -8,9 +8,10 @@ namespace spaghetti::pipelines {
             return a;
         }
 
-        void vertex_layout(SDL_GPUVertexBufferDescription* vb, SDL_GPUVertexAttribute* attrs, bool all_attrs, uint32_t* n) {
+        void vertex_layout(SDL_GPUVertexBufferDescription* vb, SDL_GPUVertexAttribute* attrs, bool all_attrs, bool skinned, uint32_t* n) {
             vb[0] = {}; vb[0].slot = 0; vb[0].pitch = sizeof(Vertex);       vb[0].input_rate = SDL_GPU_VERTEXINPUTRATE_VERTEX;
             vb[1] = {}; vb[1].slot = 1; vb[1].pitch = sizeof(InstanceData); vb[1].input_rate = SDL_GPU_VERTEXINPUTRATE_INSTANCE;
+            vb[2] = {}; vb[2].slot = 2; vb[2].pitch = sizeof(SkinVertex);   vb[2].input_rate = SDL_GPU_VERTEXINPUTRATE_VERTEX;
             uint32_t i = 0;
             attrs[i++] = attr(0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, offsetof(Vertex, pos));
             if (all_attrs) {
@@ -21,6 +22,11 @@ namespace spaghetti::pipelines {
             for (uint32_t c = 0; c < 4; c++)   // mat4 = 4 consecutive float4 attributes
                 attrs[i++] = attr(4 + c, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, c * 16);
             if (all_attrs) attrs[i++] = attr(9, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, offsetof(InstanceData, tint));
+            if (skinned) {
+                attrs[i++] = attr(10, 2, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4, offsetof(SkinVertex, joints));
+                attrs[i++] = attr(11, 2, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM, offsetof(SkinVertex, weights));
+                attrs[i++] = attr(12, 1, SDL_GPU_VERTEXELEMENTFORMAT_UINT4, offsetof(InstanceData, joints));
+            }
             *n = i;
         }
     }
@@ -28,9 +34,10 @@ namespace spaghetti::pipelines {
     namespace {
         enum class Kind { Scene, Ghost, Outline };
 
-        SDL_GPUGraphicsPipeline* create_color_pipeline(gpu::GPU* g, Kind kind, SDL_GPUSampleCount samples) {
+        SDL_GPUGraphicsPipeline* create_color_pipeline(gpu::GPU* g, Kind kind, SDL_GPUSampleCount samples, bool skinned) {
             const bool outline = kind == Kind::Outline;
-            SDL_GPUShader *vs = gpu::load_shader(g, outline ? "outline.vert.spv" : "scene.vert.spv", SDL_GPU_SHADERSTAGE_VERTEX, 1);
+            SDL_GPUShader *vs = gpu::load_shader(g, skinned ? (outline ? "outline_skinned.vert.spv" : "scene_skinned.vert.spv")
+                                                         : (outline ? "outline.vert.spv" : "scene.vert.spv"), SDL_GPU_SHADERSTAGE_VERTEX, 1, 0, skinned);
             SDL_GPUShader *fs = gpu::load_shader(g, outline ? "outline.frag.spv" : "scene.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT,
                                                  outline ? 0 : 2, outline ? 0 : 2);
             if (!vs || !fs) {
@@ -39,10 +46,10 @@ namespace spaghetti::pipelines {
                 return nullptr;
             }
 
-            SDL_GPUVertexBufferDescription vb[2];
-            SDL_GPUVertexAttribute attrs[12];
+            SDL_GPUVertexBufferDescription vb[3];
+            SDL_GPUVertexAttribute attrs[16];
             uint32_t n = 0;
-            vertex_layout(vb, attrs, !outline, &n);
+            vertex_layout(vb, attrs, !outline, skinned, &n);
             if (outline) attrs[n++] = attr(8, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, offsetof(Vertex, smooth));
 
             SDL_GPUColorTargetDescription color_desc{};
@@ -62,7 +69,7 @@ namespace spaghetti::pipelines {
             pi.fragment_shader = fs;
             pi.primitive_type  = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
             pi.vertex_input_state.vertex_buffer_descriptions = vb;
-            pi.vertex_input_state.num_vertex_buffers         = 2;
+            pi.vertex_input_state.num_vertex_buffers         = skinned ? 3 : 2;
             pi.vertex_input_state.vertex_attributes          = attrs;
             pi.vertex_input_state.num_vertex_attributes      = n;
             pi.rasterizer_state.fill_mode  = SDL_GPU_FILLMODE_FILL;
@@ -85,12 +92,12 @@ namespace spaghetti::pipelines {
         }
     }
 
-    SDL_GPUGraphicsPipeline* create_scene_pipeline(gpu::GPU* g, SDL_GPUSampleCount samples)   { return create_color_pipeline(g, Kind::Scene, samples); }
-    SDL_GPUGraphicsPipeline* create_ghost_pipeline(gpu::GPU* g, SDL_GPUSampleCount samples)   { return create_color_pipeline(g, Kind::Ghost, samples); }
-    SDL_GPUGraphicsPipeline* create_outline_pipeline(gpu::GPU* g, SDL_GPUSampleCount samples) { return create_color_pipeline(g, Kind::Outline, samples); }
+    SDL_GPUGraphicsPipeline* create_scene_pipeline(gpu::GPU* g, SDL_GPUSampleCount samples, bool skinned)   { return create_color_pipeline(g, Kind::Scene, samples, skinned); }
+    SDL_GPUGraphicsPipeline* create_ghost_pipeline(gpu::GPU* g, SDL_GPUSampleCount samples, bool skinned)   { return create_color_pipeline(g, Kind::Ghost, samples, skinned); }
+    SDL_GPUGraphicsPipeline* create_outline_pipeline(gpu::GPU* g, SDL_GPUSampleCount samples, bool skinned) { return create_color_pipeline(g, Kind::Outline, samples, skinned); }
 
-    SDL_GPUGraphicsPipeline* create_shadow_pipeline(gpu::GPU* g) {
-        SDL_GPUShader *vs = gpu::load_shader(g, "shadow.vert.spv", SDL_GPU_SHADERSTAGE_VERTEX, 1);
+    SDL_GPUGraphicsPipeline* create_shadow_pipeline(gpu::GPU* g, bool skinned) {
+        SDL_GPUShader *vs = gpu::load_shader(g, skinned ? "shadow_skinned.vert.spv" : "shadow.vert.spv", SDL_GPU_SHADERSTAGE_VERTEX, 1, 0, skinned);
         SDL_GPUShader *fs = gpu::load_shader(g, "shadow.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 0);
         if (!vs || !fs) {
             if (vs) SDL_ReleaseGPUShader(g->device, vs);
@@ -98,17 +105,17 @@ namespace spaghetti::pipelines {
             return nullptr;
         }
 
-        SDL_GPUVertexBufferDescription vb[2];
-        SDL_GPUVertexAttribute attrs[12];
+        SDL_GPUVertexBufferDescription vb[3];
+        SDL_GPUVertexAttribute attrs[16];
         uint32_t n = 0;
-        vertex_layout(vb, attrs, false, &n);
+        vertex_layout(vb, attrs, false, skinned, &n);
 
         SDL_GPUGraphicsPipelineCreateInfo pi{};
         pi.vertex_shader   = vs;
         pi.fragment_shader = fs;
         pi.primitive_type  = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
         pi.vertex_input_state.vertex_buffer_descriptions = vb;
-        pi.vertex_input_state.num_vertex_buffers         = 2;
+        pi.vertex_input_state.num_vertex_buffers         = skinned ? 3 : 2;
         pi.vertex_input_state.vertex_attributes          = attrs;
         pi.vertex_input_state.num_vertex_attributes      = n;
         pi.rasterizer_state.fill_mode  = SDL_GPU_FILLMODE_FILL;

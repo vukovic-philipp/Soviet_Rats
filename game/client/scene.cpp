@@ -9,7 +9,7 @@
 namespace rats::client {
     namespace {
         const char* const MODELS[] = {
-            "rat_body", "rat_head", "rat_hat", "rat_arm", "rat_leg", "rat_tail",
+            "rat", "rat_hat", "rat_arm",
             "sack", "sand", "gravel", "bucket", "bucket_water", "bucket_concrete", "rebar", "trowel",
             "panel_wall", "panel_door", "panel_window", "panel_slab", "mortar_post",
             "lever", "truck_drum", "cargo_body", "axle",
@@ -51,6 +51,7 @@ namespace rats::client {
                 r->tint = glm::vec4(1.0f);
                 r->visible = true;
                 r->outline = true;
+                r->joints = nullptr;
                 return r;
             }
         };
@@ -78,67 +79,81 @@ namespace rats::client {
             }
         }
 
-        void draw_rat(Painter& p, int index, const Player& player, const Prop* held, float dt) {
-            RatAnim& a = p.app->anim[index];
-            const float speed = glm::length(glm::vec2(player.vel.x, player.vel.z));
-            a.phase += dt * (2.0f + speed * 3.2f);
-            const float target = std::min(1.0f, speed / 4.0f);
-            a.swing += (target - a.swing) * std::min(1.0f, dt * 10.0f);
+        // MOV-09: which clip the whole body plays, and how fast.
+        struct Gait { const char* clip; float rate; };
+        Gait gait_of(const Player& player, bool cheering) {
+            if (player.dead > 0.0f || player.knocked > 0.0f) return {"lie", 1.0f};
+            if (player.vehicle != NOBODY) return {"sit", 1.0f};
+            if (!(player.flags & PlayerGrounded)) return {"air", 1.0f};
+            const glm::vec3 local = glm::inverse(yaw_quat(player.yaw)) * player.vel;
+            const float speed = glm::length(glm::vec2(local.x, local.z));
+            // the feet keep up with the ground; walking backwards plays the clip backwards
+            const float way = local.z > 0.3f * speed ? -1.0f : 1.0f;
+            if (speed > 0.5f * (tune::RAT_WALK + tune::RAT_SPRINT)) return {"run", way * speed / 4.6f};
+            if (speed > 0.3f) return {"walk", way * std::max(0.5f, speed / 2.6f)};
+            return {cheering ? "cheer" : "idle", 1.0f};
+        }
 
-            const bool grounded = player.flags & PlayerGrounded;
-            const float bob = grounded ? std::fabs(std::sin(a.phase)) * 0.05f * a.swing : 0.0f;
+        void draw_rat(Painter& p, int index, const Player& player, const Prop* held, bool cheering, float dt) {
+            const renderer::RegisteredModel* model = renderer::assets_find_model(&p.e->assets, "rat");
+            if (!model || !model->skeleton) return;
+            const anim::Skeleton& bones = *model->skeleton;
+            RatAnim& a = p.app->anim[index];
+            if (p.app->options.staged()) dt = 1.0f / 60.0f;      // the same picture every time
+
+            const Gait gait = gait_of(player, cheering);
+            anim::animator_play(&a.body, anim::find_clip(bones, gait.clip), 0.18f);
+            anim::animator_advance(&a.body, dt * gait.rate);
+            anim::Pose pose;
+            anim::animator_pose(a.body, bones, &pose);
+
+            // the arms do something else while the legs walk on
+            const bool down = player.dead > 0.0f || player.knocked > 0.0f;
+            const char* task = down || player.vehicle != NOBODY ? nullptr : held ? "carry" : player.flags & PlayerUsing ? "work" : nullptr;
+            if (task) anim::animator_play(&a.arms, anim::find_clip(bones, task), 0.15f);
+            anim::animator_advance(&a.arms, dt);
+            a.busy += ((task ? 1.0f : 0.0f) - a.busy) * (1.0f - std::exp(-12.0f * dt));
+            if (p.app->options.staged()) a.busy = task ? 1.0f : 0.0f;
+            if (a.busy > 0.01f && a.arms.clip >= 0) {
+                if (a.arm_mask.empty()) {
+                    a.arm_mask = anim::mask_below(bones, "arm.L");
+                    const std::vector<float> right = anim::mask_below(bones, "arm.R");
+                    for (size_t i = 0; i < right.size(); i++) a.arm_mask[i] += right[i];
+                }
+                anim::Pose arms;
+                anim::animator_pose(a.arms, bones, &arms);
+                pose_blend(&pose, arms, a.busy, &a.arm_mask);
+            }
+
+            // looks where the player looks, and reaches there with a load
+            const int head = anim::find_joint(bones, "head");
+            if (!down) {
+                pose[size_t(head)].rot = pose[size_t(head)].rot * about(X, glm::clamp(player.pitch, -0.7f, 0.7f));
+                if (held)
+                    for (const char* arm : {"arm.L", "arm.R"}) {
+                        glm::quat& q = pose[size_t(anim::find_joint(bones, arm))].rot;
+                        q = about(X, player.pitch * 0.6f) * q;
+                    }
+            }
+            anim::Matrices joints;
+            anim::pose_to_model(bones, pose, &joints);
+            anim::pose_to_skin(bones, pose, &a.skin);
+
             glm::vec3 root = player.pos - glm::vec3(0, tune::RAT_FEET, 0);
             glm::quat facing = yaw_quat(player.yaw);
-            if (player.knocked > 0.0f) {
+            glm::vec3 stretch(1.0f);
+            if (down) {
                 facing = facing * about(X, glm::half_pi<float>());
-                root.y += 0.25f;
+                const bool flat = player.dead > 0.0f && (player.cause == Death::Crushed || player.cause == Death::RunOver);
+                if (flat) stretch = {1.4f, 1.3f, 0.1f};      // a pancake with a hat on
+                root.y += flat ? 0.05f : player.dead > 0.0f && player.cause == Death::Drowned ? std::max(0.25f, tune::WATER_LEVEL - root.y) : 0.25f;
             }
-            const bool flat = player.dead > 0.0f && (player.cause == Death::Crushed || player.cause == Death::RunOver);
-            if (flat) {
-                // a pancake with a hat on
-                for (const char* part : {"rat_body", "rat_head"}) {
-                    renderer::Renderable* r = p.draw(part, root + facing * glm::vec3(0, 0.02f, part[4] == 'h' ? -0.5f : 0.1f), facing);
-                    r->stretch = {1.7f, 0.1f, 1.7f};
-                }
-                p.draw("rat_hat", root + facing * glm::vec3(0.3f, -0.25f, -0.9f), facing * about(Z, 0.25f))->tint = HAT_COLOURS[index];
-                return;
-            }
-            if (player.dead > 0.0f) {
-                facing = facing * about(X, glm::half_pi<float>());
-                root.y += player.cause == Death::Drowned ? std::max(0.25f, tune::WATER_LEVEL - root.y) : 0.25f;
-            }
-            const auto at = [&](glm::vec3 local) { return root + facing * (local + glm::vec3(0, bob, 0)); };
+            renderer::Renderable* body = p.draw("rat", root, facing);
+            body->joints = &a.skin;
+            body->stretch = stretch;
 
-            const float walk = std::sin(a.phase) * 0.8f * a.swing;
-            p.draw("rat_body", at({0, 0, 0}), facing * about(Z, std::sin(a.phase) * 0.06f * a.swing));
-            const float nod = glm::clamp(player.pitch, -0.7f, 0.7f);
-            const glm::quat head = facing * about(X, nod);
-            p.draw("rat_head", at({0, 0.6f, -0.01f}), head);
-            p.draw("rat_hat", at({0, 0.6f, -0.01f}), head)->tint = HAT_COLOURS[index];
-
-            const bool busy = player.flags & PlayerUsing;
-            for (int side : {-1, 1}) {
-                float arm = -walk * float(side);
-                if (held || player.vehicle != NOBODY) arm = 1.55f + (held ? player.pitch * 0.6f : 0.0f);
-                else if (busy) arm = 1.2f + std::sin(a.phase * 4.0f + float(side)) * 0.5f;
-                else if (!grounded) arm = 2.4f;
-                p.draw("rat_arm", at({float(side) * 0.24f, 0.53f, -0.02f}),
-                       facing * about(X, arm) * about(Z, float(side) * 0.15f));
-                const float leg = player.vehicle != NOBODY ? 1.4f : grounded ? walk * float(side) : 0.5f;
-                p.draw("rat_leg", at({float(side) * 0.11f, 0.19f, 0.02f}), facing * about(X, leg));
-            }
-
-            // tail: a chain of segments with a lazy wave
-            glm::vec3 joint(0, 0.2f, 0.19f);
-            float droop = 0.45f;
-            for (int i = 0; i < 7; i++) {
-                const float wave = std::sin(a.phase * 0.8f - float(i) * 0.7f) * (0.25f + 0.25f * a.swing);
-                const glm::quat q = about(Y, wave) * about(X, droop);
-                renderer::Renderable* r = p.draw("rat_tail", at(joint), facing * q);
-                r->scale = 1.0f - float(i) * 0.07f;
-                joint += q * glm::vec3(0, 0, 0.15f * r->scale);
-                droop = std::max(-0.35f, droop - 0.16f);
-            }
+            const glm::mat4& neck = joints[size_t(head)];
+            p.draw("rat_hat", root + facing * (stretch * glm::vec3(neck[3])), facing * glm::quat_cast(glm::mat3(neck)))->tint = HAT_COLOURS[index];
         }
 
         // How a land looks: its sky and its sun.
@@ -621,7 +636,7 @@ namespace rats::client {
             const Prop* held = find_prop(s, player.held);
             const bool own_eyes = i == app->local && player.dead <= 0.0f && app->mode != Mode::Menu && glm::distance(app->camera, player.pos) < 1.2f + (s.desk.user == i ? 2.0f : 0.0f);
             if (own_eyes) draw_own_arms(p, player, held);
-            else draw_rat(p, i, player, held, dt);
+            else draw_rat(p, i, player, held, s.contract.done && s.contract.stars > 0, dt);
         }
     }
 }

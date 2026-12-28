@@ -18,7 +18,7 @@ Read `docs/GDD.md` first: requirement IDs, constants and invariants live there.
 
 Automated checks without a visible window:
 
-    build\bin\SovietRats.exe --screenshot shot.bmp --view site         # menu | yard | site | crane | eyes | cab | seat | haul | truck | cargo | mold | river | hill | dacha | grave | invite | beacon | road | bureau | computer | paper | tundra | steppe | giant | climb | crash | container | sound | rack | settings | language | controls | signed | inspection | obituary
+    build\bin\SovietRats.exe --screenshot shot.bmp --view site         # menu | yard | site | crane | eyes | cab | seat | haul | truck | cargo | mold | river | hill | dacha | grave | invite | beacon | road | rats | bureau | computer | paper | tundra | steppe | giant | climb | crash | container | sound | rack | settings | language | controls | signed | inspection | obituary
                                                                        # --lang en|de|fr|ru|ro
     build\bin\SovietRats.exe --host 2 --seconds 10                      # on the site of contract 2; --host alone starts in the bureau
     build\bin\SovietRats.exe --join 127.0.0.1 --seconds 5 --screenshot join.bmp
@@ -45,6 +45,7 @@ Look at a screenshot after any change to rendering, HUD or assets.
 | `game/client/` | menu, settings, camera, drawing, HUD, sound |
 | `game/client/ui.cpp` | the look of the interface: colours, cards, ribbons, keys, bars, icons; `hud.cpp` puts them together |
 | `game/client/lang.cpp` | all translations |
+| `engine/include/spaghetti/animation.hpp` | skeletons, clips, blending (no GPU; `animation_test`); the rat's rig and clips are made by `rat()` in `make_assets.py` |
 | `tools/make_assets.py`, `tools/make_sounds.py` | generate everything in `assets/` |
 
 ## Rules
@@ -60,7 +61,7 @@ Look at a screenshot after any change to rendering, HUD or assets.
 - Contracts are numbered by their index: append to `make_contracts`, never reorder.
 - Move held or hanging things only through `apply_pulls`; do not set their velocity (only `damage.cpp` does, for a load that broke through).
 - Panel openings are defined twice and must match: `prop_shape` (rules.cpp) and `panels()` (make_assets.py).
-- Regenerate models: `blender --background --factory-startup --python tools\make_assets.py`
+- Regenerate models: `blender --background --factory-startup --python tools\make_assets.py` (append `-- rat items` to make only those sections of `main()`)
 - Play sounds only through `play` and `loop` in `client/app.cpp`, with the volume category they belong to.
 - Every text a player reads goes through `tr("...")`, or `trn(n, "%d wall", "%d walls")` if it counts something, and gets a line
   in `client/lang.cpp` for every language; `lang_test` finds the missing ones. The sim and the network only know English.

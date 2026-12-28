@@ -10,6 +10,8 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
 
+#include <spaghetti/animation.hpp>
+
 // Public renderer API. GPU objects, pipelines and mesh/texture storage are private to the engine.
 namespace spaghetti::mesh { struct Mesh; }
 namespace spaghetti::texture { struct Texture; }
@@ -26,6 +28,7 @@ namespace spaghetti::renderer {
         mesh::Mesh* mesh = nullptr;         // opaque: the geometry lives inside the engine
         texture::Texture* tex = nullptr;
         Material material{};
+        const anim::Skeleton* skeleton = nullptr;    // of a skinned model, with its clips
     };
 
     // position/rotation are the latest simulated transform; prev_* is the one from the step before.
@@ -41,6 +44,9 @@ namespace spaghetti::renderer {
         bool outline = true;
         glm::vec3 prev_position{0.0f};
         glm::quat prev_rotation{1.0f, 0.0f, 0.0f, 0.0f};
+        // Pose of a skinned model (anim::pose_to_skin). Read when the frame is drawn, so it must live that long.
+        // nullptr: the rest pose.
+        const anim::Matrices* joints = nullptr;
     };
 
     // Teleport: no interpolation across this change.

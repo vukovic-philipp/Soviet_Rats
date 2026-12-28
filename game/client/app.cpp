@@ -201,6 +201,15 @@ namespace rats::client {
                 sim_spawn_prop(&sim, Kind::PanelWindow, {14.4f, 3.5f, 8}, glm::angleAxis(1.45f, glm::vec3(1, 0, 0)));
                 for (int i = 0; i < 80; i++) sim_step(&sim);
             }
+            if (view == "rats") {                 // MOV-09: run, walk, work, lie
+                for (int i = 0; i < 4; i++) sim_teleport_player(&sim, i, {4.0f + float(i) * 1.1f, 0.45f, 8.0f}, i == 1 ? -1.2f : 2.4f);
+                for (int i = 0; i < 4; i++) sim.state.players[i].flags = PlayerGrounded;
+                app->yaw = 2.4f;
+                sim.state.players[0].vel = yaw_quat(2.4f) * glm::vec3(0, 0, -tune::RAT_SPRINT);
+                sim.state.players[1].vel = yaw_quat(-1.2f) * glm::vec3(0, 0, -tune::RAT_WALK);
+                sim.state.players[2].flags |= PlayerUsing;
+                sim.state.players[3].knocked = 1.0f;
+            }
             if (view == "inspection") {
                 sim.state.contract.done = true;
                 sim.state.contract.stars = 2;
@@ -435,7 +444,7 @@ namespace rats::client {
                 {"bureau", {2.2f, 1.75f, 0.9f}, {-1.6f, 0.8f, -0.35f}}, {"tundra", {15, 11, 21}, {-3, 1, -1}}, {"steppe", {18, 9, 26}, {-1, 3, 3}},
                 {"giant", {17, 10, 27}, {-3, 5.5f, 0}}, {"climb", {17.5f, 7.5f, 8.5f}, {10, 4.5f, 1}}, {"crash", {17, 9, 19}, {5, 5, 0}},
                 {"container", {-1.5f, 2.3f, 7.0f}, {4.0f, 0.4f, 13.5f}},
-                {"rack", {-4.3f, 1.5f, 11.6f}, {-5.6f, 0.95f, 14.4f}}};
+                {"rats", {5.0f, 1.25f, 11.0f}, {5.5f, 0.45f, 8.0f}}, {"rack", {-4.3f, 1.5f, 11.6f}, {-5.6f, 0.95f, 14.4f}}};
             for (const auto& shot : shots) {
                 if (app->options.view != shot.name) continue;
                 const glm::vec3 d = glm::normalize(shot.at - shot.eye);

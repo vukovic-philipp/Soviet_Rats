@@ -15,6 +15,7 @@ namespace rats::client {
     namespace renderer = spaghetti::renderer;
     namespace input = spaghetti::input;
     namespace audio = spaghetti::audio;
+    namespace anim = spaghetti::anim;
 
     enum Action {
         ActJump, ActSprint, ActGrab, ActThrow, ActUse, ActRotate, ActDown, ActRespawn, ActMenu, ActHelp,
@@ -43,7 +44,7 @@ namespace rats::client {
         bool upnp = true;              // ask the router to let friends in
         std::string screenshot;        // render a staged scene to this BMP and quit
         std::string view = "yard";     // menu | yard | site | crane | eyes | cab | seat | haul | truck | cargo | mold | river | hill | dacha | grave | invite | beacon | road
-                                       // bureau | computer | paper | tundra | steppe | giant | climb | crash | container | sound | rack | settings | language | controls
+                                       // rats | bureau | computer | paper | tundra | steppe | giant | climb | crash | container | sound | rack | settings | language | controls
                                        // signed | inspection | obituary
         float seconds = 0.0f;          // > 0: hidden window, quit after this long (automated runs)
         bool hidden() const { return seconds > 0.0f || !screenshot.empty(); }
@@ -63,8 +64,10 @@ namespace rats::client {
     };
 
     struct RatAnim {
-        float phase = 0.0f;
-        float swing = 0.0f;
+        anim::Animator body, arms;
+        float busy = 0.0f;                 // how much the arms follow their own clip
+        std::vector<float> arm_mask;
+        anim::Matrices skin;               // read by the renderer at the end of the frame
     };
 
     // What a vehicle sounds like right now (VEH-10).

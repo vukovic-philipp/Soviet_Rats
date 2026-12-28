@@ -1,15 +1,18 @@
 # Generates every model in assets/models. Run:
 #   blender --background --factory-startup --python tools/make_assets.py
+# or only some of the sections in main(), which leaves the other files alone:
+#   blender --background --factory-startup --python tools/make_assets.py -- rat items
 #
 # Everything here is written in GAME space (metres, Y up, a rat faces -Z) and converted to Blender's
 # Z-up on the way in; the glTF exporter converts it back.
 import math
 import os
 import random
+import sys
 
 import bmesh
 import bpy
-from mathutils import Vector
+from mathutils import Quaternion, Vector
 from mathutils.bvhtree import BVHTree
 
 OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "models")
@@ -188,34 +191,252 @@ def onion(center, s):
         rod((x, y - s * 0.42, z), (x + dx * s, y - s * 0.6, z), s * 0.02, "onion_dark")
 
 
+# --- skeletons ---------------------------------------------------------------------------------
+def tube(points, radii, color, sides=8):
+    """A closed hose along the points, with a ring of vertices at each: something that can bend."""
+    pts = [to_bl(p) for p in points]
+    verts, faces = [], []
+    for i, p in enumerate(pts):
+        d = (pts[min(i + 1, len(pts) - 1)] - pts[max(i - 1, 0)]).normalized()
+        turn = Vector((0, 0, 1)).rotation_difference(d)
+        for k in range(sides):
+            a = k * math.tau / sides
+            verts.append(p + turn @ Vector((math.cos(a) * radii[i], math.sin(a) * radii[i], 0)))
+    n = len(pts)
+    for i in range(n - 1):
+        for k in range(sides):
+            m = (k + 1) % sides
+            faces.append((i * sides + k, i * sides + m, (i + 1) * sides + m, (i + 1) * sides + k))
+    faces += [tuple(reversed(range(sides))), tuple((n - 1) * sides + k for k in range(sides))]
+    mesh = bpy.data.meshes.new("tube")
+    mesh.from_pydata(verts, [], faces)
+    o = bpy.data.objects.new("tube", mesh)
+    bpy.context.collection.objects.link(o)
+    return finish(o, color)
+
+
+def weigh(obj, weights):
+    """weights: a joint's name, or a function from a point in game space to {joint: weight}."""
+    obj["skin"] = len(skins)
+    skins.append(weights if callable(weights) else lambda p, name=weights: {name: 1.0})
+    return obj
+
+
+skins = []
+
+
+def export_skinned(name, joints, clips):
+    """joints: {name: (parent or None, position)}, parents first. clips: {name: (seconds, pose)}, where pose maps
+    0..1 to {joint: [(axis, angle), ...] or ([...], offset)}: turns about the axes of the game, carried along by the parent."""
+    written.append(name)
+    check_connected(name)
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in parts:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = parts[0]
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    for o in parts:
+        for v in o.data.vertices:
+            for joint, w in skins[o["skin"]]((v.co.x, v.co.z, -v.co.y)).items():
+                if w > 0.0:
+                    (o.vertex_groups.get(joint) or o.vertex_groups.new(name=joint)).add([v.index], w, "REPLACE")
+    bpy.ops.object.join()
+    mesh = bpy.context.object
+
+    rig = bpy.data.objects.new(name, bpy.data.armatures.new(name))
+    bpy.context.collection.objects.link(rig)
+    bpy.context.view_layer.objects.active = rig
+    bpy.ops.object.mode_set(mode="EDIT")
+    for joint, (parent, at) in joints.items():
+        bone = rig.data.edit_bones.new(joint)
+        bone.head = to_bl(at)
+        bone.tail = bone.head + Vector((0, 0, 0.05))       # all bones alike: only their heads matter
+        bone.parent = rig.data.edit_bones[parent] if parent else None
+    bpy.ops.object.mode_set(mode="OBJECT")
+    mesh.parent = rig
+    mesh.modifiers.new("rig", "ARMATURE").object = rig
+
+    fps = 30
+    bpy.context.scene.render.fps = fps
+    rig.animation_data_create()
+    for clip, (seconds, pose) in clips.items():
+        action = bpy.data.actions.new(clip)
+        rig.animation_data.action = action
+        frames = round(seconds * fps)
+        for f in range(frames + 1):
+            wanted = pose(f / frames)
+            for joint in joints:
+                turns, offset = wanted.get(joint, ()), (0, 0, 0)
+                if isinstance(turns, tuple) and len(turns) == 2:
+                    turns, offset = turns
+                q = Quaternion()
+                for axis, angle in turns:
+                    q = q @ Quaternion(to_bl(axis), angle)
+                bone = rig.pose.bones[joint]
+                rest = rig.data.bones[joint].matrix_local.to_quaternion()
+                bone.rotation_mode = "QUATERNION"
+                bone.rotation_quaternion = rest.inverted() @ q @ rest
+                bone.location = rest.inverted() @ to_bl(offset)
+                bone.keyframe_insert("rotation_quaternion", frame=f)
+                if any(offset) or joint == "hips":
+                    bone.keyframe_insert("location", frame=f)
+        track = rig.animation_data.nla_tracks.new()
+        track.name = clip
+        track.strips.new(clip, 0, action)
+        rig.animation_data.action = None
+
+    bpy.ops.object.select_all(action="DESELECT")
+    mesh.select_set(True)
+    rig.select_set(True)
+    bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, name + ".glb"), export_format="GLB", use_selection=True, export_yup=True,
+                              export_materials="EXPORT", export_texcoords=False, export_skins=True, export_animations=True,
+                              export_animation_mode="NLA_TRACKS", export_force_sampling=True, export_optimize_animation_size=True)
+    bpy.ops.object.delete()
+    for action in list(bpy.data.actions):
+        bpy.data.actions.remove(action)
+    parts.clear()
+    skins.clear()
+
+
 # --- rat ---------------------------------------------------------------------------------------
+TAIL = 7                                  # joints
+X, Y, Z = (1, 0, 0), (0, 1, 0), (0, 0, 1)
+
+
 def rat():
-    # torso, origin at the feet
-    ball((0, 0.38, 0.02), (0.46, 0.5, 0.42), "fur")
-    ball((0, 0.34, -0.09), (0.34, 0.36, 0.26), "fur_light")
-    cylinder((0, 0.27, 0.01), 0.215, 0.17, "overall", top=0.225)
+    # Origin at the feet. Joints that move by themselves: hips and chest, head, ears, two per arm and leg, the tail.
+    joints = {"root": (None, (0, 0, 0)), "hips": ("root", (0, 0.24, 0.02)), "chest": ("hips", (0, 0.42, 0.01)), "head": ("chest", (0, 0.6, -0.01))}
+    for s, x in (("L", -1), ("R", 1)):
+        joints["ear." + s] = ("head", (x * 0.17, 0.81, 0.01))
+        joints["arm." + s] = ("chest", (x * 0.24, 0.53, -0.02))
+        joints["paw." + s] = ("arm." + s, (x * 0.24, 0.42, -0.025))
+        joints["leg." + s] = ("hips", (x * 0.11, 0.19, 0.02))
+        joints["foot." + s] = ("leg." + s, (x * 0.11, 0.06, 0.02))
+    start, step = 0.19, 0.118
+    for i in range(TAIL):
+        joints[f"tail.{i}"] = (f"tail.{i - 1}" if i else "hips", (0, 0.2, start + i * step))
+
+    def between(low, high, y0, y1):       # belongs to `low` below y0 and to `high` above y1
+        def weights(p):
+            t = min(1.0, max(0.0, (p[1] - y0) / (y1 - y0)))
+            t = t * t * (3 - 2 * t)
+            return {low: 1 - t, high: t}
+        return weights
+
+    body = between("hips", "chest", 0.24, 0.5)
+    weigh(ball((0, 0.38, 0.02), (0.46, 0.5, 0.42), "fur", detail=3), body)
+    weigh(ball((0, 0.34, -0.09), (0.34, 0.36, 0.26), "fur_light", detail=3), body)
+    weigh(tube([(0, 0.185 + k * 0.0425, 0.01) for k in range(5)], [0.226, 0.231, 0.235, 0.237, 0.237], "overall", 12), body)
     for x in (-0.1, 0.1):
-        box((x, 0.44, -0.185), (0.05, 0.22, 0.04), "overall", (0.22, 0, 0))
-        ball((x, 0.36, -0.215), (0.05, 0.05, 0.03), "mustard")
-    export("rat_body")
+        weigh(box((x, 0.44, -0.185), (0.05, 0.22, 0.04), "overall", (0.22, 0, 0)), body)
+        weigh(ball((x, 0.36, -0.215), (0.05, 0.05, 0.03), "mustard"), body)
 
-    # head, origin at the neck
-    ball((0, 0.13, -0.02), (0.4, 0.34, 0.36), "fur")
-    cylinder((0, 0.09, -0.24), 0.11, 0.22, "fur_light", (-math.pi / 2, 0, 0), top=0.035, sides=10)
-    ball((0, 0.09, -0.36), (0.08, 0.07, 0.06), "pink")
+    # head, the neck at (0, 0.6, -0.01)
+    def h(x, y, z):
+        return (x, y + 0.6, z - 0.01)
+    weigh(ball(h(0, 0.13, -0.02), (0.4, 0.34, 0.36), "fur"), "head")
+    weigh(cylinder(h(0, 0.09, -0.24), 0.11, 0.22, "fur_light", (-math.pi / 2, 0, 0), top=0.035, sides=10), "head")
+    weigh(ball(h(0, 0.09, -0.36), (0.08, 0.07, 0.06), "pink"), "head")
     for x in (-0.085, 0.085):
-        ball((x, 0.18, -0.165), (0.085, 0.1, 0.06), "white")
-        ball((x, 0.18, -0.2), (0.042, 0.052, 0.025), "black")
+        weigh(ball(h(x, 0.18, -0.165), (0.085, 0.1, 0.06), "white"), "head")
+        weigh(ball(h(x, 0.18, -0.2), (0.042, 0.052, 0.025), "black"), "head")
     for x in (-0.022, 0.022):
-        box((x, 0.015, -0.265), (0.036, 0.07, 0.015), "white")
-    for side in (-1, 1):
-        ball((side * 0.22, 0.27, 0.02), (0.17, 0.19, 0.05), "fur", (0, -side * 0.35, -side * 0.35))
-        ball((side * 0.22, 0.27, -0.005), (0.11, 0.13, 0.03), "pink", (0, -side * 0.35, -side * 0.35))
+        weigh(box(h(x, 0.015, -0.265), (0.036, 0.07, 0.015), "white"), "head")
+    for s, side in (("L", -1), ("R", 1)):
+        weigh(ball(h(side * 0.22, 0.27, 0.02), (0.17, 0.19, 0.05), "fur", (0, -side * 0.35, -side * 0.35)), "ear." + s)
+        weigh(ball(h(side * 0.22, 0.27, -0.005), (0.11, 0.13, 0.03), "pink", (0, -side * 0.35, -side * 0.35)), "ear." + s)
         for dy in (-0.025, 0.025):
-            rod((side * 0.0, 0.08, -0.29), (side * 0.27, 0.08 + dy * 2.2, -0.24), 0.004, "black", 4)
-    export("rat_head")
+            weigh(rod(h(0, 0.08, -0.29), h(side * 0.27, 0.08 + dy * 2.2, -0.24), 0.004, "black", 4), "head")
 
-    # hard hat, same origin as the head; white so the player colour can tint it
+        # limbs are hoses that bend at the elbow and the ankle
+        x = side * 0.24
+        arm = between("paw." + s, "arm." + s, 0.37, 0.47)
+        weigh(tube([(x, 0.545 - 0.03 * k, -0.02 - 0.001 * k) for k in range(8)], [0.03, 0.045, 0.046, 0.045, 0.044, 0.043, 0.042, 0.04], "fur"), arm)
+        weigh(ball((x, 0.3, -0.035), (0.1, 0.09, 0.1), "pink"), "paw." + s)
+        x = side * 0.11
+        weigh(tube([(x, 0.21 - 0.028 * k, 0.02) for k in range(6)], [0.05, 0.058, 0.057, 0.055, 0.052, 0.05], "fur"), between("foot." + s, "leg." + s, 0.05, 0.12))
+        weigh(ball((x, 0.04, -0.03), (0.13, 0.08, 0.2), "pink"), "foot." + s)
+
+    def tail(p):
+        t = min(TAIL - 1.0, max(0.0, (p[2] - start) / step - 0.5))
+        i = min(TAIL - 2, int(t))
+        return {f"tail.{i}": 1 - (t - i), f"tail.{i + 1}": t - i}
+    rings = TAIL * 3 + 1
+    weigh(tube([(0, 0.2, start + k * step / 3) for k in range(rings)], [0.036 - 0.026 * k / (rings - 1) for k in range(rings)], "pink", 7), tail)
+
+    # --- clips -------------------------------------------------------------------------------------
+    def wave(t, k=1.0, shift=0.0):
+        return math.sin((t * k + shift) * math.tau)
+
+    def tail_pose(t, sway, rise=0.0, cycles=1):
+        out = {}
+        for i in range(TAIL):
+            out[f"tail.{i}"] = [(Y, sway * wave(t, cycles, -i * 0.11)), (X, (0.42 if i == 0 else -0.13 if i > 2 else -0.05) - rise * 0.12)]
+        return out
+
+    def both(joint, left, right):
+        return {joint + ".L": left, joint + ".R": right}
+
+    def out(side, angle):                 # away from the body
+        return (Z, side * angle)
+
+    def idle(t):
+        breath = wave(t)
+        return {"hips": ([(Z, 0.02 * wave(t, 1, 0.2))], (0, 0.004 * breath, 0)), "chest": [(X, 0.02 * breath)],
+                "head": [(Y, 0.1 * wave(t, 1, 0.1)), (X, -0.02 * breath)],
+                **both("arm", [(X, 0.08 + 0.03 * breath), out(-1, 0.16)], [(X, 0.08 + 0.03 * breath), out(1, 0.16)]),
+                **both("paw", [(X, 0.25)], [(X, 0.25)]),
+                "ear.L": [(Z, 0.35 * max(0.0, wave(t, 1, 0.6)) ** 24)], **tail_pose(t, 0.16)}
+
+    def stride(leg, arm, elbow, bob, lean, sway):
+        def pose(t):
+            s, c = wave(t), wave(t, 1, 0.25)
+            return {"hips": ([(X, -lean * 0.4), (Y, -sway * s), (Z, 0.06 * s)], (0, bob * abs(s) - bob * 0.3, 0)),
+                    "chest": [(X, -lean * 0.6), (Y, sway * 1.8 * s)], "head": [(X, lean * 0.8), (Y, -sway * 0.8 * s)],
+                    **both("arm", [(X, arm * s), out(-1, 0.14)], [(X, -arm * s), out(1, 0.14)]),
+                    **both("paw", [(X, elbow * (1 + 0.5 * s))], [(X, elbow * (1 - 0.5 * s))]),
+                    **both("leg", [(X, -leg * s)], [(X, leg * s)]),
+                    # toes up while the leg comes forward, down when it pushes off
+                    **both("foot", [(X, 0.5 * leg * c)], [(X, -0.5 * leg * c)]),
+                    **both("ear", [(X, lean * 0.7 + 0.1 * c)], [(X, lean * 0.7 - 0.1 * c)]), **tail_pose(t, 0.22 + sway, lean)}
+        return pose
+
+    def air(t):
+        s = wave(t)
+        return {"chest": [(X, 0.1)], "head": [(X, 0.1)], **both("arm", [(X, 2.3 + 0.25 * s), out(-1, 0.5)], [(X, 2.3 - 0.25 * s), out(1, 0.5)]),
+                **both("paw", [(X, 0.3)], [(X, 0.3)]), **both("leg", [(X, 0.65 + 0.2 * s)], [(X, 0.25 - 0.2 * s)]),
+                **both("foot", [(X, -0.4)], [(X, -0.4)]), **both("ear", [(X, -0.4)], [(X, -0.4)]), **tail_pose(t, 0.15, 1.6)}
+
+    def carry(t):
+        s = 0.03 * wave(t)
+        return {"chest": [(X, 0.06 + s * 0.5)], **both("arm", [(X, 1.3 + s), out(-1, 0.02)], [(X, 1.3 + s), out(1, 0.02)]), **both("paw", [(X, 0.3)], [(X, 0.3)])}
+
+    def work(t):                          # typing, turning a valve
+        s = wave(t)
+        return {"chest": [(X, -0.08), (Y, 0.05 * s)], **both("arm", [(X, 1.0 + 0.22 * s), out(-1, 0.05)], [(X, 1.0 - 0.22 * s), out(1, 0.05)]),
+                **both("paw", [(X, 0.45 - 0.3 * s)], [(X, 0.45 + 0.3 * s)])}
+
+    def sit(t):
+        s = wave(t)
+        return {"chest": [(X, 0.02 * s)], **both("arm", [(X, 1.25), out(-1, 0.05)], [(X, 1.25), out(1, 0.05)]), **both("paw", [(X, 0.3)], [(X, 0.3)]),
+                **both("leg", [(X, 1.4), out(-1, 0.12)], [(X, 1.4), out(1, 0.12)]), **tail_pose(t, 0.1, 1.0)}
+
+    def lie(t):                           # flat on the back; the game lays the root down
+        s = wave(t)
+        return {"head": [(Z, 0.2)], **both("arm", [(X, 0.5), out(-1, 1.1)], [(X, 0.2), out(1, 1.5)]), **both("paw", [(X, 0.5 + 0.1 * s)], [(X, 0.3)]),
+                **both("leg", [(X, 0.5), out(-1, 0.35)], [(X, 0.15 + 0.06 * s), out(1, 0.3)]), **tail_pose(t, 0.12, -0.6)}
+
+    def cheer(t):
+        s, up = wave(t), abs(wave(t))
+        return {"hips": ([], (0, 0.13 * up, 0)), "chest": [(X, 0.12), (Z, 0.06 * s)], "head": [(X, 0.2), (Z, 0.12 * s)],
+                **both("arm", [(X, 2.7), out(-1, 0.35 + 0.25 * s)], [(X, 2.7), out(1, 0.35 - 0.25 * s)]), **both("paw", [(X, 0.2)], [(X, 0.2)]),
+                **both("leg", [(X, 0.35 * up)], [(X, 0.35 * up)]), **both("foot", [(X, -0.4 * up)], [(X, -0.4 * up)]), **tail_pose(t, 0.35, 0.8)}
+
+    export_skinned("rat", joints, {
+        "idle": (3.2, idle), "walk": (0.8, stride(0.7, 0.55, 0.35, 0.035, 0.08, 0.08)), "run": (0.6, stride(1.05, 1.0, 0.95, 0.06, 0.4, 0.13)),
+        "air": (0.8, air), "carry": (1.6, carry), "work": (0.4, work), "sit": (2.4, sit), "lie": (2.4, lie), "cheer": (0.8, cheer)})
+
+    # hard hat, origin at the neck; white so the player colour can tint it. It rides on the head joint.
     ball((0, 0.3, 0.0), (0.36, 0.26, 0.36), "white")
     cylinder((0, 0.29, -0.01), 0.23, 0.03, "white", sides=14)
     box((0, 0.42, 0.0), (0.05, 0.04, 0.3), "white")
@@ -223,20 +444,10 @@ def rat():
     cylinder((0, 0.4, -0.175), 0.012, 0.03, "onion_dark", top=0.0, sides=6)
     export("rat_hat")
 
-    # arm, origin at the shoulder, hanging down
+    # arm for the rat's own view, origin at the shoulder, hanging down; stretched to whatever it holds
     rod((0, 0, 0), (0, -0.2, -0.01), 0.045, "fur")
     ball((0, -0.23, -0.015), (0.1, 0.09, 0.1), "pink")
     export("rat_arm")
-
-    # leg, origin at the hip
-    rod((0, 0, 0), (0, -0.14, 0.0), 0.055, "fur")
-    ball((0, -0.15, -0.05), (0.13, 0.08, 0.2), "pink")
-    export("rat_leg")
-
-    # tail segment along +Z
-    rod((0, 0, 0), (0, 0, 0.15), 0.034, "pink", 6)
-    ball((0, 0, 0.15), (0.066, 0.066, 0.066), "pink", detail=1)
-    export("rat_tail")
 
 
 # --- carried things, origin at the centre ------------------------------------------------------
@@ -1212,24 +1423,17 @@ def far_lands():
 def main():
     os.makedirs(OUT, exist_ok=True)
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    rat()
-    items()
-    panels()
-    yard_sources()
-    mold_and_crane()
-    scenery()
-    vehicles()
-    nature()
-    beacon()
-    bureau()
-    site_base()
-    far_lands()
+    sections = [rat, items, panels, yard_sources, mold_and_crane, scenery, vehicles, nature, beacon, bureau, site_base, far_lands]
+    chosen = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    for section in sections:
+        if not chosen or section.__name__ in chosen:
+            section()
     for f in floating:
         print("FLOATING", f)
     if floating:
         raise SystemExit(f"{len(floating)} parts do not touch the rest of their model")
     for f in os.listdir(OUT):
-        if f.endswith(".glb") and f[:-4] not in written:
+        if not chosen and f.endswith(".glb") and f[:-4] not in written:
             os.remove(os.path.join(OUT, f))
     print("models written:", len([f for f in os.listdir(OUT) if f.endswith(".glb")]))
 

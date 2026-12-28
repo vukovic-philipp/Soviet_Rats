@@ -7,7 +7,7 @@
 
 namespace spaghetti::renderer {
     static_assert(sizeof(pipelines::Vertex) == 56, "Vertex must be tightly packed");
-    static_assert(sizeof(pipelines::InstanceData) == 80, "mat4 + tint");
+    static_assert(sizeof(pipelines::InstanceData) == 96, "mat4 + tint + joints");
 
     namespace {
         struct Frustum { glm::vec4 planes[6]; };
@@ -32,9 +32,9 @@ namespace spaghetti::renderer {
             return true;
         }
 
-        void add_to_ranges(std::vector<DrawRange>* ranges, RegisteredModel* m, uint32_t index) {
-            if (!ranges->empty() && ranges->back().model == m && ranges->back().first + ranges->back().count == index) ranges->back().count++;
-            else ranges->push_back({m, index, 1});
+        void add_to_ranges(std::vector<DrawRange>* ranges, RegisteredModel* m, uint32_t index, bool posed) {
+            if (!ranges->empty() && ranges->back().model == m && ranges->back().posed == posed && ranges->back().first + ranges->back().count == index) ranges->back().count++;
+            else ranges->push_back({m, index, 1, posed});
         }
 
         // Orthographic view-projection of the sun, centred on the camera and snapped to shadow texels.
@@ -59,10 +59,11 @@ namespace spaghetti::renderer {
         }
 
         void release_scene_pipelines(Renderer::Impl* im) {
-            for (SDL_GPUGraphicsPipeline** p : {&im->pipeline, &im->outline_pipeline, &im->ghost_pipeline}) {
-                if (*p) SDL_ReleaseGPUGraphicsPipeline(im->gpu.device, *p);
-                *p = nullptr;
-            }
+            for (auto* pair : {&im->pipeline, &im->outline_pipeline, &im->ghost_pipeline})
+                for (SDL_GPUGraphicsPipeline*& p : *pair) {
+                    if (p) SDL_ReleaseGPUGraphicsPipeline(im->gpu.device, p);
+                    p = nullptr;
+                }
         }
 
         // The pipelines of the main pass are tied to its number of samples.
@@ -70,10 +71,14 @@ namespace spaghetti::renderer {
             release_scene_pipelines(im);
             im->samples = samples;
             const auto count = SDL_GPUSampleCount(std::countr_zero(unsigned(samples)));      // 1, 2, 4, 8 -> 0, 1, 2, 3
-            im->pipeline = pipelines::create_scene_pipeline(&im->gpu, count);
-            im->outline_pipeline = pipelines::create_outline_pipeline(&im->gpu, count);
-            im->ghost_pipeline = pipelines::create_ghost_pipeline(&im->gpu, count);
-            return im->pipeline && im->outline_pipeline && im->ghost_pipeline;
+            bool ok = true;
+            for (int k = 0; k < 2; k++) {
+                im->pipeline[k] = pipelines::create_scene_pipeline(&im->gpu, count, k);
+                im->outline_pipeline[k] = pipelines::create_outline_pipeline(&im->gpu, count, k);
+                im->ghost_pipeline[k] = pipelines::create_ghost_pipeline(&im->gpu, count, k);
+                ok = ok && im->pipeline[k] && im->outline_pipeline[k] && im->ghost_pipeline[k];
+            }
+            return ok;
         }
 
         // Settings that need new GPU objects take effect here, between two frames.
@@ -109,8 +114,8 @@ namespace spaghetti::renderer {
         r->impl->samples_asked = r->settings.samples;
         if (!create_scene_pipelines(r->impl, gpu::supported_samples(&r->impl->gpu, r->settings.samples))) { SDL_Log("renderer_create: scene pipeline failed (are the shaders compiled?)"); renderer_destroy(r); return false; }
 
-        r->impl->shadow_pipeline = pipelines::create_shadow_pipeline(&r->impl->gpu);
-        if (!r->impl->shadow_pipeline) { SDL_Log("renderer_create: shadow pipeline failed"); renderer_destroy(r); return false; }
+        for (int k = 0; k < 2; k++) r->impl->shadow_pipeline[k] = pipelines::create_shadow_pipeline(&r->impl->gpu, k);
+        if (!r->impl->shadow_pipeline[0] || !r->impl->shadow_pipeline[1]) { SDL_Log("renderer_create: shadow pipeline failed"); renderer_destroy(r); return false; }
 
         r->impl->text_pipeline = text_pipeline_create(&r->impl->gpu);
         if (!r->impl->text_pipeline) { SDL_Log("renderer_create: text pipeline failed"); renderer_destroy(r); return false; }
@@ -148,10 +153,12 @@ namespace spaghetti::renderer {
         if (!r->impl) return;
         if (r->impl->gpu.device) SDL_WaitForGPUIdle(r->impl->gpu.device);
         gpu::dynbuf_destroy(&r->impl->instances, &r->impl->gpu);
+        gpu::dynbuf_destroy(&r->impl->joints, &r->impl->gpu);
         text_destroy_all(r->impl);
         if (r->impl->text_pipeline) SDL_ReleaseGPUGraphicsPipeline(r->impl->gpu.device, r->impl->text_pipeline);
         if (r->impl->shadow_sampler) SDL_ReleaseGPUSampler(r->impl->gpu.device, r->impl->shadow_sampler);
-        if (r->impl->shadow_pipeline) SDL_ReleaseGPUGraphicsPipeline(r->impl->gpu.device, r->impl->shadow_pipeline);
+        for (SDL_GPUGraphicsPipeline* p : r->impl->shadow_pipeline)
+            if (p) SDL_ReleaseGPUGraphicsPipeline(r->impl->gpu.device, p);
         if (r->impl->gpu.device) release_scene_pipelines(r->impl);
         gpu::color_destroy(&r->impl->msaa, &r->impl->gpu);
         gpu::depth_destroy(&r->impl->shadow_map, &r->impl->gpu);
@@ -199,11 +206,39 @@ namespace spaghetti::renderer {
             return proj * view;
         }
 
-        void draw_ranges(Renderer* r, SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass,
+        bool any_of_kind(const std::vector<DrawRange>& ranges, bool posed) {
+            return std::any_of(ranges.begin(), ranges.end(), [&](const DrawRange& d) { return d.posed == posed; });
+        }
+
+        // Binds the pipeline for stiff or posed models. False if nothing needs it.
+        bool bind_kind(Renderer* r, SDL_GPURenderPass* pass, SDL_GPUGraphicsPipeline* const (&pair)[2], const std::vector<DrawRange>& ranges, bool posed) {
+            if (!any_of_kind(ranges, posed)) return false;
+            SDL_BindGPUGraphicsPipeline(pass, pair[posed]);
+            if (posed) SDL_BindGPUVertexStorageBuffers(pass, 0, &r->impl->joints.buf, 1);
+            return true;
+        }
+
+        // Shape only: shadows and outlines.
+        void draw_shapes(Renderer* r, SDL_GPURenderPass* pass, SDL_GPUGraphicsPipeline* const (&pair)[2],
                          const std::vector<DrawRange>& ranges, uint32_t base_bytes) {
+            for (bool posed : {false, true}) {
+                if (!bind_kind(r, pass, pair, ranges, posed)) continue;
+                for (const DrawRange& dr : ranges) {
+                    if (dr.posed != posed) continue;
+                    mesh::mesh_bind(pass, dr.model->mesh, r->impl->instances.buf,
+                                    base_bytes + dr.first * uint32_t(sizeof(pipelines::InstanceData)), posed);
+                    mesh::mesh_draw_instanced(pass, dr.model->mesh, dr.count);
+                    r->stats.draw_calls++;
+                }
+            }
+        }
+
+        void draw_ranges(Renderer* r, SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, SDL_GPUGraphicsPipeline* const (&pair)[2],
+                         const std::vector<DrawRange>& ranges, uint32_t base_bytes, bool posed) {
+            if (!bind_kind(r, pass, pair, ranges, posed)) return;
             for (const DrawRange& dr : ranges) {
                 const RegisteredModel* rm = dr.model;
-                if (!rm->tex) continue;
+                if (!rm->tex || dr.posed != posed) continue;
                 SDL_GPUTextureSamplerBinding binds[2] = {
                     { rm->tex->tex, rm->tex->sampler },
                     { r->impl->shadow_map.tex, r->impl->shadow_sampler },
@@ -212,7 +247,7 @@ namespace spaghetti::renderer {
                 MaterialUBO mat { rm->material.base_color, glm::vec4(rm->material.roughness, rm->material.specular, 0, 0) };
                 SDL_PushGPUFragmentUniformData(cmd, 1, &mat, sizeof(mat));
                 mesh::mesh_bind(pass, rm->mesh, r->impl->instances.buf,
-                                base_bytes + dr.first * uint32_t(sizeof(pipelines::InstanceData)));
+                                base_bytes + dr.first * uint32_t(sizeof(pipelines::InstanceData)), posed);
                 mesh::mesh_draw_instanced(pass, rm->mesh, dr.count);
                 r->stats.draw_calls++;
             }
@@ -303,7 +338,7 @@ namespace spaghetti::renderer {
             std::stable_sort(im.sorted.begin(), im.sorted.end(),
                              [](const Renderable* a, const Renderable* b) { return a->model < b->model; });
 
-            im.inst_all.clear(); im.inst_visible.clear(); im.inst_ghost.clear();
+            im.inst_all.clear(); im.inst_visible.clear(); im.inst_ghost.clear(); im.joint_matrices.clear();
             im.ranges_all.clear(); im.ranges_visible.clear(); im.ranges_outline.clear(); im.ranges_ghost.clear();
             for (Renderable* rd : im.sorted) {
                 const glm::vec3 pos = glm::mix(rd->prev_position, rd->position, alpha);
@@ -312,22 +347,24 @@ namespace spaghetti::renderer {
                 const glm::mat4 model = glm::translate(glm::mat4(1.0f), pos) * glm::mat4_cast(rot)
                                       * glm::scale(glm::mat4(1.0f), scale);
                 const mesh::Mesh* m = rd->model->mesh;
-                const pipelines::InstanceData data{model, rd->tint};
+                const bool posed = m->skin_buffer && rd->joints && rd->model->skeleton && rd->joints->size() == rd->model->skeleton->joints.size();
+                const pipelines::InstanceData data{model, rd->tint, glm::uvec4(uint32_t(im.joint_matrices.size()), 0, 0, 0)};
+                if (posed) im.joint_matrices.insert(im.joint_matrices.end(), rd->joints->begin(), rd->joints->end());
                 const bool ghost = rd->tint.a < 0.999f;
-                const float radius = m->radius * std::max({scale.x, scale.y, scale.z});
+                const float radius = m->radius * std::max({scale.x, scale.y, scale.z}) * (posed ? 1.5f : 1.0f);      // limbs reach out
                 const bool seen = sphere_visible(frustum, glm::vec3(model * glm::vec4(m->center, 1.0f)), radius);
 
                 if (!ghost) {
-                    add_to_ranges(&im.ranges_all, rd->model, uint32_t(im.inst_all.size()));
+                    add_to_ranges(&im.ranges_all, rd->model, uint32_t(im.inst_all.size()), posed);
                     im.inst_all.push_back(data);
                 }
                 if (!seen) { r->stats.culled++; continue; }
                 if (ghost) {
-                    add_to_ranges(&im.ranges_ghost, rd->model, uint32_t(im.inst_ghost.size()));
+                    add_to_ranges(&im.ranges_ghost, rd->model, uint32_t(im.inst_ghost.size()), posed);
                     im.inst_ghost.push_back(data);
                 } else {
-                    add_to_ranges(&im.ranges_visible, rd->model, uint32_t(im.inst_visible.size()));
-                    if (rd->outline && r->settings.outlines_enabled && glm::distance(pos, eye) < r->settings.outline_distance) add_to_ranges(&im.ranges_outline, rd->model, uint32_t(im.inst_visible.size()));
+                    add_to_ranges(&im.ranges_visible, rd->model, uint32_t(im.inst_visible.size()), posed);
+                    if (rd->outline && r->settings.outlines_enabled && glm::distance(pos, eye) < r->settings.outline_distance) add_to_ranges(&im.ranges_outline, rd->model, uint32_t(im.inst_visible.size()), posed);
                     im.inst_visible.push_back(data);
                 }
                 r->stats.drawn++;
@@ -338,7 +375,14 @@ namespace spaghetti::renderer {
             const uint32_t vis_bytes = uint32_t(im.inst_visible.size() * sizeof(pipelines::InstanceData));
             const uint32_t ghost_bytes = uint32_t(im.inst_ghost.size() * sizeof(pipelines::InstanceData));
             const uint32_t total = all_bytes + vis_bytes + ghost_bytes;
-            const bool have_instances = total > 0
+            const uint32_t joint_bytes = uint32_t(im.joint_matrices.size() * sizeof(glm::mat4));
+            const bool have_joints = joint_bytes == 0
+                || gpu::dynbuf_reserve(&im.joints, &im.gpu, SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, joint_bytes);
+            if (joint_bytes && have_joints) {
+                std::memcpy(gpu::dynbuf_map(&im.joints, &im.gpu), im.joint_matrices.data(), joint_bytes);
+                gpu::dynbuf_upload(&im.joints, &im.gpu, f.cmd, joint_bytes);
+            }
+            const bool have_instances = total > 0 && have_joints
                 && gpu::dynbuf_reserve(&im.instances, &im.gpu, SDL_GPU_BUFFERUSAGE_VERTEX, total);
             if (have_instances) {
                 auto* dst = static_cast<uint8_t*>(gpu::dynbuf_map(&im.instances, &im.gpu));
@@ -385,13 +429,8 @@ namespace spaghetti::renderer {
             // --- shadow pass (with shadows off the map is only cleared, so it has defined contents) ---
             SDL_GPURenderPass* sp = gpu::begin_depth_pass(f.cmd, &im.shadow_map);
             if (shadows) {
-                SDL_BindGPUGraphicsPipeline(sp, im.shadow_pipeline);
                 SDL_PushGPUVertexUniformData(f.cmd, 0, &light_vp, sizeof(light_vp));
-                for (const DrawRange& dr : im.ranges_all) {
-                    mesh::mesh_bind(sp, dr.model->mesh, im.instances.buf, dr.first * uint32_t(sizeof(pipelines::InstanceData)));
-                    mesh::mesh_draw_instanced(sp, dr.model->mesh, dr.count);
-                    r->stats.draw_calls++;
-                }
+                draw_shapes(r, sp, im.shadow_pipeline, im.ranges_all, 0);
             }
             SDL_EndGPURenderPass(sp);
 
@@ -399,23 +438,15 @@ namespace spaghetti::renderer {
             const glm::vec3 sky = r->settings.sky;
             SDL_GPURenderPass *pass = begin_main_pass(&f, smooth ? &im.msaa : nullptr, &im.depth, SDL_FColor{sky.r, sky.g, sky.b, 1.0f});
             if (have_instances) {
-                SDL_BindGPUGraphicsPipeline(pass, im.pipeline);
                 SDL_PushGPUVertexUniformData(f.cmd, 0, &vp, sizeof(vp));
-                draw_ranges(r, f.cmd, pass, im.ranges_visible, all_bytes);
+                for (bool posed : {false, true}) draw_ranges(r, f.cmd, pass, im.pipeline, im.ranges_visible, all_bytes, posed);
 
                 struct { glm::mat4 vp; glm::vec4 cam; } outline{vp, glm::vec4(eye, 1.0f)};
-                SDL_BindGPUGraphicsPipeline(pass, im.outline_pipeline);
                 SDL_PushGPUVertexUniformData(f.cmd, 0, &outline, sizeof(outline));
-                for (const DrawRange& dr : im.ranges_outline) {
-                    mesh::mesh_bind(pass, dr.model->mesh, im.instances.buf,
-                                    all_bytes + dr.first * uint32_t(sizeof(pipelines::InstanceData)));
-                    mesh::mesh_draw_instanced(pass, dr.model->mesh, dr.count);
-                    r->stats.draw_calls++;
-                }
+                draw_shapes(r, pass, im.outline_pipeline, im.ranges_outline, all_bytes);
 
-                SDL_BindGPUGraphicsPipeline(pass, im.ghost_pipeline);
                 SDL_PushGPUVertexUniformData(f.cmd, 0, &vp, sizeof(vp));
-                draw_ranges(r, f.cmd, pass, im.ranges_ghost, all_bytes + vis_bytes);
+                for (bool posed : {false, true}) draw_ranges(r, f.cmd, pass, im.ghost_pipeline, im.ranges_ghost, all_bytes + vis_bytes, posed);
             }
 
             SDL_EndGPURenderPass(pass);
