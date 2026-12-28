@@ -23,7 +23,7 @@ namespace rats {
 
     enum class Content : uint8_t { Empty, Water, Concrete };   // bucket
 
-    enum PropFlags : uint8_t { PropHeld = 1, PropSlotted = 2, PropOnCrane = 4 };
+    enum PropFlags : uint8_t { PropHeld = 1, PropSlotted = 2, PropOnCrane = 4, PropHung = 8 };
 
     struct Prop {
         uint16_t id = 0;

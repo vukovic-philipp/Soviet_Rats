@@ -384,11 +384,25 @@ def yard_sources():
     cylinder((0, 1.17, 0.1), 0.13, 0.06, "red", sides=8)
     export("tap")
 
-    box((0, 0.04, 0), (1.5, 0.08, 0.6), "wood")
-    for x in (-0.72, 0.72):
-        box((x, 0.26, 0.26), (0.08, 0.46, 0.08), "wood")
-    box((0, 0.46, 0.26), (1.5, 0.08, 0.05), "wood")
-    export("bucket_stand")
+    # tool rack: hangs on the container at z = 0, front to -Z. Hooks and shelf match hook_at and bucket_spot (rules.cpp).
+    for x in (-0.92, 0.92):
+        box((x, 0.79, -0.03), (0.07, 1.5, 0.06), "bark")
+    for y in (0.87, 1.02, 1.17, 1.32, 1.47):
+        box((0, y, -0.055), (1.86, 0.14, 0.04), "wood")
+    for x in (-0.35, 0.35):
+        for s in (-1, 1):                            # two pegs carry the handle, the neck hangs between them
+            rod((x + s * 0.034, 1.235, -0.05), (x + s * 0.034, 1.245, -0.2), 0.013, "metal_dark", 6)
+            ball((x + s * 0.034, 1.25, -0.2), (0.04, 0.045, 0.04), "metal_dark", detail=1)
+    box((0, 1.6, -0.05), (0.5, 0.14, 0.05), "mustard")
+    ball((0, 1.6, -0.08), (0.11, 0.12, 0.04), "onion_dark", detail=1)
+    for z in (-0.14, -0.3, -0.46):                   # shelf, top at 0.22
+        box((0, 0.195, z), (1.86, 0.05, 0.15), "wood")
+    box((0, 0.24, -0.555), (1.9, 0.1, 0.04), "bark")
+    for x in (-0.92, 0.92):
+        box((x, 0.14, -0.3), (0.07, 0.08, 0.54), "bark")
+        box((x, 0.03, -0.51), (0.07, 0.28, 0.07), "bark")
+        rod((x, 0.24, -0.52), (x, 0.8, -0.04), 0.018, "metal_dark", 6)
+    export("tool_rack")
 
 
 def mold_and_crane():
@@ -519,23 +533,8 @@ def scenery():
     onion((0.62, 2.55, -0.06), 0.55)
     export("banner")
 
-    box((0, 0.04, 0), (2.7, 0.12, 1.7), "wood")
-    for x in (-1.2, 1.2):
-        for z in (-0.7, 0.7):
-            box((x, 0.98, z), (0.14, 1.96, 0.14), "wood")
-        box((x, 1.86, 0), (0.12, 0.14, 1.6), "bark")
-    for z in (-0.7, 0.7):
-        box((0, 1.86, z), (2.5, 0.12, 0.12), "bark")
-    box((0, 2.0, 0), (2.9, 0.16, 1.9), "red", (0.06, 0, 0))
-    box((0, 1.15, 0.7), (2.4, 1.1, 0.08), "wood")
-    for x in (-0.7, 0.0, 0.7):
-        tilt = (0, 0, random.uniform(-0.05, 0.05))
-        box((x, 1.2, 0.655), (0.5, 0.65, 0.03), "white", tilt)
-        for k in range(4):
-            box((x, 1.38 - k * 0.12, 0.64), (0.34, 0.03, 0.012), "black", tilt)
-    onion((0, 2.42, -0.1), 0.7)
-    box((0, 2.08, -0.1), (0.4, 0.14, 0.3), "bark")
-    export("hut")
+    for _ in range(3):
+        random.uniform(0, 1)                         # keeps the dice of the models below as they were
 
     # a finished five storey block for the horizon
     box((0, 3.75, 0), (12, 8.5, 3), "concrete", bevel=False)
@@ -1111,7 +1110,7 @@ def site_base():
     box((0, 1.15, 0), (4.6, 1.9, 2.1), "blue")
     for z in (-1.07, 1.07):
         for i in range(15):
-            if z < 0 and 8 < i < 12:
+            if z < 0 and 10 < i < 14:
                 continue
             box((-2.1 + i * 0.3, 1.15, z), (0.12, 1.7, 0.06), "blue", bevel=False)
     for x in (-2.33, 2.33):
@@ -1124,14 +1123,14 @@ def site_base():
             box((x, y, 0), (0.14, 0.14, 2.26), "metal_dark")
     for x in (-1.7, 1.7):
         box((x, 0.05, 0), (0.3, 0.3, 2.2), "bark")
-    box((0.9, 0.98, -1.08), (0.7, 1.5, 0.08), "rust")
-    ball((0.65, 0.95, -1.13), (0.07, 0.07, 0.07), "mustard", detail=1)
-    box((0.9, 0.08, -1.4), (0.8, 0.2, 0.62), "wood")
-    box((-0.9, 1.3, -1.1), (1.1, 0.75, 0.1), "white")
-    box((-0.9, 1.3, -1.14), (0.96, 0.61, 0.06), "glass", bevel=False)
-    box((-0.9, 1.3, -1.16), (0.05, 0.7, 0.05), "white", bevel=False)
-    onion((0.9, 2.42, -0.9), 0.5)
-    box((0.9, 2.15, -0.9), (0.3, 0.12, 0.2), "bark")
+    box((1.6, 0.98, -1.08), (0.7, 1.5, 0.08), "rust")
+    ball((1.35, 0.95, -1.13), (0.07, 0.07, 0.07), "mustard", detail=1)
+    box((1.6, 0.08, -1.4), (0.8, 0.2, 0.62), "wood")
+    box((-1.62, 1.3, -1.1), (1.0, 0.75, 0.1), "white")
+    box((-1.62, 1.3, -1.14), (0.86, 0.61, 0.06), "glass", bevel=False)
+    box((-1.62, 1.3, -1.16), (0.05, 0.7, 0.05), "white", bevel=False)
+    onion((1.6, 2.42, -0.9), 0.5)
+    box((1.6, 2.15, -0.9), (0.3, 0.12, 0.2), "bark")
     cylinder((-1.7, 2.45, 0.5), 0.09, 0.8, "metal", sides=8)
     cylinder((-1.7, 2.88, 0.5), 0.17, 0.1, "metal_dark", sides=8, top=0.03)
     rod((1.9, 2.0, 0.7), (1.9, 3.7, 0.7), 0.03, "metal_dark", 6)

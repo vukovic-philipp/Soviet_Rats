@@ -88,6 +88,10 @@ namespace rats {
             if (!prop) return;
             p.held = id;
             prop->flags |= PropHeld;
+            if (prop->flags & PropHung) {                     // off the hook
+                prop->flags &= uint8_t(~PropHung);
+                rebuild_body(sim, *prop);
+            }
             rt.grip = grip;
             rt.slip = 0.0f;
             const float d = glm::distance(prop->pos + prop->rot * grip, eye_of(p));
@@ -95,6 +99,26 @@ namespace rats {
             rt.pose = is_tool(prop->kind) ? glm::quat(1, 0, 0, 0)
                                           : glm::inverse(yaw_quat(p.yaw)) * levelled(prop->kind, prop->rot);
             emit(sim, Sound::Grab, p.pos);
+        }
+
+        // SIT-01: puts a trowel on a free hook within `reach`. False if there is none.
+        bool hang(Sim* sim, Prop& prop, float reach) {
+            if (prop.kind != Kind::Trowel || (prop.flags & (PropHeld | PropHung))) return false;
+            const Base& base = base_of(sim->state);
+            int best = -1;
+            for (int i = 0; i < HOOKS; i++) {
+                const glm::vec3 at = hook_at(base, i);
+                const float d = glm::distance(prop.pos, at);
+                bool taken = false;
+                for (const Prop& other : sim->state.props) taken = taken || ((other.flags & PropHung) && glm::distance(other.pos, at) < 0.1f);
+                if (!taken && d <= reach) { best = i; reach = d; }
+            }
+            if (best < 0) return false;
+            prop.pos = hook_at(base, best);
+            prop.rot = hook_pose();
+            prop.flags |= PropHung;
+            rebuild_body(sim, prop);
+            return true;
         }
 
         // Angular velocity that turns `current` towards `wanted`.
@@ -436,7 +460,7 @@ namespace rats {
                 const float ground = ground_at(sim, prop.pos.x, prop.pos.z);
                 const bool sunk = prop.pos.y < WATER_LEVEL - 0.4f && ground < WATER_LEVEL;
                 if (std::fabs(prop.pos.x) > WORLD_HALF || std::fabs(prop.pos.z) > WORLD_HALF || prop.pos.y < ground - 1.0f || (sunk && !held)) {
-                    if (comes_home(prop.kind)) sim_move_prop(sim, prop.id, b.home);
+                    if (comes_home(prop.kind)) { if (!hang(sim, prop, 1e9f)) sim_move_prop(sim, prop.id, b.home); }
                     else gone.push_back(prop.id);
                     continue;
                 }
@@ -444,7 +468,7 @@ namespace rats {
                     emit(sim, Sound::Clunk, scrap);
                     if (is_tool(prop.kind)) {
                         if (prop.content != Content::Empty) set_content(sim, prop, Content::Empty, 0.0f);
-                        sim_move_prop(sim, prop.id, b.home);
+                        if (!hang(sim, prop, 1e9f)) sim_move_prop(sim, prop.id, b.home);
                     } else {
                         gone.push_back(prop.id);
                     }
@@ -654,9 +678,9 @@ namespace rats {
             }
             vehicles_create(sim);
             for (int i = 0; i < 4; i++)
-                sim_spawn_prop(sim, Kind::Bucket, base.buckets + glm::vec3(float(i) * 0.45f - 0.7f, 0.3f, 0.0f));
+                sim_spawn_prop(sim, Kind::Bucket, bucket_spot(base, i));
             for (int i = 0; i < 2; i++)
-                sim_spawn_prop(sim, Kind::Trowel, base.trowels + glm::vec3(float(i) * 0.6f, 0.2f, 0.0f));
+                hang(sim, *find_prop(sim->state, sim_spawn_prop(sim, Kind::Trowel, hook_at(base, i))), 0.1f);
             return true;
         }
 
@@ -773,7 +797,7 @@ namespace rats {
                             const uint16_t id = p.held;
                             release(sim, i, false);
                             Prop* prop = find_prop(s, id);
-                            if (prop && !(prop->flags & PropHeld)) try_snap(sim, *prop);
+                            if (prop && !(prop->flags & PropHeld) && !try_snap(sim, *prop) && hang(sim, *prop, HOOK_REACH)) emit(sim, Sound::Clunk, prop->pos);
                         } else {
                             glm::vec3 grip;
                             if (const uint16_t id = find_grab_target(s, i, &grip)) grab(sim, i, id, grip);
@@ -854,6 +878,10 @@ namespace rats {
         if (!prop) return;
         prop->pos = pos;
         prop->rot = rot;
+        if (prop->flags & PropHung) {
+            prop->flags &= uint8_t(~PropHung);
+            rebuild_body(sim, *prop);
+        }
         const uint32_t h = sim->bodies[id].handle;
         physics::body_set_transform(&sim->world, h, pos, rot);
         physics::body_set_velocity(&sim->world, h, glm::vec3(0.0f));

@@ -18,7 +18,7 @@ Read `docs/GDD.md` first: requirement IDs, constants and invariants live there.
 
 Automated checks without a visible window:
 
-    build\bin\SovietRats.exe --screenshot shot.bmp --view site         # menu | yard | site | crane | eyes | cab | seat | haul | truck | cargo | mold | river | hill | dacha | grave | invite | beacon | road | bureau | computer | paper | tundra | steppe | giant | climb | crash | container | sound
+    build\bin\SovietRats.exe --screenshot shot.bmp --view site         # menu | yard | site | crane | eyes | cab | seat | haul | truck | cargo | mold | river | hill | dacha | grave | invite | beacon | road | bureau | computer | paper | tundra | steppe | giant | climb | crash | container | sound | rack
     build\bin\SovietRats.exe --host 2 --seconds 10                      # on the site of contract 2; --host alone starts in the bureau
     build\bin\SovietRats.exe --join 127.0.0.1 --seconds 5 --screenshot join.bmp
 

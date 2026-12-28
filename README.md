@@ -69,7 +69,7 @@ inspection you are taken back to the bureau; stars and bulbles are kept on the h
 5. Jump on the wet concrete. Hold **E** at the steam valve to cure faster.
    Molds have casters: grab one to push it, or put it on a truck and cast where you build.
 6. Pull the mold lever to demold. Drag the panel together, or lift it with the mobile crane, into a blue ghost.
-7. Pick up a trowel and press **E** on the panel.
+7. Take a trowel from the rack on the blue container (the buckets are there too) and press **E** on the panel.
 
 ## Weight
 

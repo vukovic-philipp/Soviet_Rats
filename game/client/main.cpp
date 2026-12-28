@@ -15,7 +15,7 @@ namespace {
         "  --settings <file>       keep name, address and volumes there\n"
         "  --assets <folder>\n"
         "  --screenshot <file.bmp> [--view menu|yard|site|crane|eyes|cab|seat|haul|truck|cargo|mold|river|hill|dacha|grave|invite|beacon|road|\n"
-        "                          bureau|computer|paper|tundra|steppe|giant|climb|crash|container|sound]   render a staged scene and quit\n"
+        "                          bureau|computer|paper|tundra|steppe|giant|climb|crash|container|sound|rack]   render a staged scene and quit\n"
         "  --seconds <n>           hidden window, quit after n seconds (automated checks)\n";
 
     bool exists(const std::string& path) { return SDL_GetPathInfo(path.c_str(), nullptr); }

@@ -305,6 +305,54 @@ namespace {
         CHECK(find_prop(y.s(), id) == nullptr);
     }
 
+    void test_tool_rack() {   // SIT-01, in every land
+        for (const int contract : {0, 6, 7}) {
+            Yard y(contract);
+            const Base& b = base_of(y.s());
+            std::vector<uint16_t> trowels, buckets;
+            for (const Prop& p : y.s().props) {
+                if (p.kind == Kind::Trowel) trowels.push_back(p.id);
+                if (p.kind == Kind::Bucket) buckets.push_back(p.id);
+            }
+            CHECK(trowels.size() == size_t(HOOKS) && buckets.size() == size_t(BUCKETS));
+            y.run(3.0f);
+            for (int i = 0; i < HOOKS; i++) {
+                const Prop* p = find_prop(y.s(), trowels[size_t(i)]);
+                CHECK((p->flags & PropHung) && glm::distance(p->pos, hook_at(b, i)) < 0.01f);
+            }
+            for (int i = 0; i < BUCKETS; i++) {      // on the shelf, upright
+                const Prop* p = find_prop(y.s(), buckets[size_t(i)]);
+                CHECK(glm::distance(p->pos, bucket_spot(b, i)) < 0.06f && (p->rot * glm::vec3(0, 1, 0)).y > 0.99f);
+            }
+            for (const uint16_t id : {trowels[0], buckets[1]}) {       // within reach of a rat in front of it
+                y.stand(rack_at(b) + glm::vec3(-0.2f, 0, -1.3f), glm::pi<float>());
+                y.grab(id);
+                CHECK(!(find_prop(y.s(), id)->flags & PropHung));
+                y.in[0].move_y = -1.0f;                                  // walks off with it
+                y.run(0.6f);
+                y.in[0].move_y = 0.0f;
+                CHECK(y.s().players[0].held == id);
+                CHECK(find_prop(y.s(), id)->pos.z < rack_at(b).z - 1.5f);
+                y.press(PressGrab);
+                y.run(1.5f);
+                CHECK(!(find_prop(y.s(), id)->flags & PropHung) && find_prop(y.s(), id)->pos.y < 0.5f);
+            }
+            // back on the hook by paw
+            y.stand(rack_at(b) + glm::vec3(-0.35f, 0, -1.25f), glm::pi<float>());
+            y.drop(trowels[0], y.s().players[0].pos + glm::vec3(0, 0.2f, 0.7f));
+            y.grab(trowels[0]);
+            y.look_at(hook_at(b, 0) + glm::vec3(0, 0.15f, 0));
+            y.run(1.0f);
+            y.press(PressGrab);
+            CHECK(find_prop(y.s(), trowels[0])->flags & PropHung);
+            // and out of the debris container
+            y.drop(trowels[1], b.scrap + glm::vec3(0, 0.6f, 0));
+            y.run(0.2f);
+            const Prop* p = find_prop(y.s(), trowels[1]);
+            CHECK((p->flags & PropHung) && glm::distance(p->pos, hook_at(b, 1)) < 0.01f);
+        }
+    }
+
     void test_debris_container() {   // PRD-12: what is in it goes, what lies beside it stays
         Yard y;
         const auto put = [&](Kind kind, glm::vec3 at) {
@@ -559,10 +607,10 @@ namespace {
     void test_hitboxes_match_the_models() {   // PHY-01
         Yard y;
         physics::RayHit hit{};
-        // under the roof of the hut there is air, the roof itself is solid
-        const glm::vec3 hut = yard::HUT;
-        CHECK(!physics::world_raycast(&y.sim.world, hut + glm::vec3(-3, 1.2f, 0), {1, 0, 0}, 6.0f, &hit));
-        CHECK(physics::world_raycast(&y.sim.world, hut + glm::vec3(0.8f, 4, 0), {0, -1, 0}, 3.0f, &hit));
+        // over the low gate of the debris container there is air as far as its sloping end; it is open from above
+        const glm::vec3 bin = yard::SCRAP;
+        CHECK(physics::world_raycast(&y.sim.world, bin + glm::vec3(-3, 1.0f, 0), {1, 0, 0}, 6.0f, &hit) && hit.distance > 4.0f && hit.distance < 5.0f);
+        CHECK(physics::world_raycast(&y.sim.world, bin + glm::vec3(0, 4, 0.5f), {0, -1, 0}, 5.0f, &hit) && hit.distance > 3.2f);
         // the sand heap is a cone: far out it is low
         CHECK(physics::world_raycast(&y.sim.world, yard::SAND + glm::vec3(0, 3, 0), {0, -1, 0}, 5.0f, &hit));
         CHECK(3.0f - hit.distance > 0.7f);
@@ -1173,7 +1221,7 @@ namespace {
             const Contract& c = contract_of(y.s());
             const Base& b = base_of(y.s());
             const auto flat = [&](glm::vec3 at) { return std::fabs(ground_height(c.land, at.x, at.z)) < 0.01f; };
-            for (const glm::vec3& at : {b.cement, b.sand, b.gravel, b.rebar, b.tap, b.buckets, b.scrap, b.hut, b.office, b.trowels, b.spawn, c.site}) CHECK(flat(at));
+            for (const glm::vec3& at : {b.cement, b.sand, b.gravel, b.rebar, b.tap, rack_at(b), b.scrap, b.office, b.spawn, c.site}) CHECK(flat(at));
             std::vector<glm::vec3> before;
             for (const Prop& p : y.s().props) before.push_back(p.pos);
             y.run(3.0f);
@@ -1388,7 +1436,7 @@ int main(int argc, char** argv) {
         T(test_full_contract_with_the_crane), T(test_molding), T(test_deaths), T(test_driving), T(test_crane),
         T(test_mixing), T(test_digger_and_truck), T(test_mobile_crane), T(test_contracts_and_scoring),
         T(test_crane_drags_what_it_hooks_at_one_side), T(test_walk_and_jump), T(test_respawn), T(test_grab_carry_throw),
-        T(test_things_hang_from_where_they_are_held), T(test_panel_needs_two), T(test_dispenser_and_scrap), T(test_debris_container), T(test_site_fence),
+        T(test_things_hang_from_where_they_are_held), T(test_panel_needs_two), T(test_dispenser_and_scrap), T(test_debris_container), T(test_tool_rack), T(test_site_fence),
         T(test_snap_and_order), T(test_mortar_and_loose_panels), T(test_knockdown), T(test_players_come_and_go),
         T(test_terrain), T(test_run_over), T(test_bridge), T(test_site_road), T(test_beacons), T(test_mold_on_the_truck), T(test_mobile_molds),
         T(test_loading_the_truck_by_paw), T(test_hitboxes_match_the_models),

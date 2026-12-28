@@ -418,7 +418,8 @@ namespace rats::client {
                 {"beacon", {-1.0f, 4.5f, -21.0f}, {1.5f, 1.5f, -12.0f}}, {"road", {52, 13, 25}, {68, 0, -2}},
                 {"bureau", {2.2f, 1.75f, 0.9f}, {-1.6f, 0.8f, -0.35f}}, {"tundra", {15, 11, 21}, {-3, 1, -1}}, {"steppe", {18, 9, 26}, {-1, 3, 3}},
                 {"giant", {17, 10, 27}, {-3, 5.5f, 0}}, {"climb", {17.5f, 7.5f, 8.5f}, {10, 4.5f, 1}}, {"crash", {17, 9, 19}, {5, 5, 0}},
-                {"container", {-1.5f, 2.3f, 7.0f}, {4.0f, 0.4f, 13.5f}}};
+                {"container", {-1.5f, 2.3f, 7.0f}, {4.0f, 0.4f, 13.5f}},
+                {"rack", {-4.3f, 1.5f, 11.6f}, {-5.6f, 0.95f, 14.4f}}};
             for (const auto& shot : shots) {
                 if (app->options.view != shot.name) continue;
                 const glm::vec3 d = glm::normalize(shot.at - shot.eye);

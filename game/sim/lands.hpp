@@ -14,9 +14,9 @@ namespace rats {
 
     // Where everything stands when a contract starts. All of it on levelled ground.
     struct Base {
-        glm::vec3 cement, sand, gravel, rebar, tap, buckets;
+        glm::vec3 cement, sand, gravel, rebar, tap;
         glm::vec3 mold_home[tune::MOLDS];
-        glm::vec3 scrap, hut, office, trowels, spawn;
+        glm::vec3 scrap, office, spawn;
         glm::vec3 parking[tune::VEHICLES];
         float parking_yaw[tune::VEHICLES];
         std::vector<glm::vec3> plots;       // building plots with a foundation of their own, used or not

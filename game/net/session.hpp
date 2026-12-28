@@ -12,7 +12,7 @@ namespace rats {
     namespace net = spaghetti::net;
 
     constexpr uint32_t PROTOCOL_MAGIC = 0x53544152;   // "RATS"
-    constexpr uint16_t PROTOCOL_VERSION = 7;
+    constexpr uint16_t PROTOCOL_VERSION = 9;
 
     enum class Msg : uint8_t { Hello = 1, Welcome, Reject, Input, Snapshot, Bye, Part, Query, Yard };
 

@@ -73,14 +73,19 @@ namespace rats {
         const Contract& c = contracts()[size_t(level)];
         const LandInfo& land = land_info(c.land);
         const Base& b = land.base;
-        out = {{"pile_cement", b.cement}, {"rebar_rack", b.rebar}, {"tap", b.tap}, {"bucket_stand", b.buckets},
-               {"scrap_bin", b.scrap}, {"hut", b.hut}, {"site_office", b.office}, {foundation_model(c), c.site}};
+        out = {{"pile_cement", b.cement}, {"rebar_rack", b.rebar}, {"tap", b.tap}, {"tool_rack", rack_at(b)},
+               {"scrap_bin", b.scrap}, {"site_office", b.office}, {foundation_model(c), c.site}};
         if (land.river) out.push_back({"bridge", bridge_centre()});
         for (const Heap& h : b.heaps) out.push_back({h.kind == Kind::Sand ? "pile_sand" : "pile_gravel", h.pos, h.scale});
         for (const glm::vec3& plot : b.plots) if (plot != c.site) out.push_back({"foundation", plot});
         for (const glm::vec3& at : scaffold_modules(c)) out.push_back({"scaffold", at});
         return out;
     }
+
+    glm::vec3 rack_at(const Base& b) { return b.office + glm::vec3(0.0f, 0.0f, -1.1f); }
+    glm::vec3 hook_at(const Base& b, int i) { return rack_at(b) + glm::vec3(-0.35f + 0.7f * float(i), 1.15f, -0.14f); }
+    glm::quat hook_pose() { return glm::angleAxis(-glm::half_pi<float>(), glm::vec3(1, 0, 0)); }
+    glm::vec3 bucket_spot(const Base& b, int i) { return rack_at(b) + glm::vec3(-0.675f + 0.45f * float(i), 0.41f, -0.3f); }
 
     void build_level(physics::World* w, int level) {
         for (const StaticThing& t : level_things(level)) place(w, t.model, t.pos, yaw_quat(t.yaw), t.scale);
@@ -173,6 +178,7 @@ namespace rats {
             d.user = STATIC_USER;
             if (d.mesh) return physics::body_create_mesh(w, d);
         }
+        if (prop.flags & PropHung) type = physics::Kinematic;     // stays on its hook until somebody takes it
         const std::vector<BoxPart> parts = prop_shape(prop.kind);
         physics::BoxBodyDesc d;
         d.parts = parts.data();

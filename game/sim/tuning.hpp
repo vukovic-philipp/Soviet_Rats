@@ -20,6 +20,7 @@ namespace rats::tune {
     constexpr float HOLD_NEAR = 0.7f, HOLD_FAR = 1.4f, HOLD_LIGHT = 1.15f;   // light things are always carried this far out
     constexpr float GRIP_BREAK = 1.8f;                // a grip this far behind the paws slips
     constexpr float MORTAR_REACH = 2.8f;
+    constexpr float HOOK_REACH = 0.6f;                // a trowel let go this close to a free hook hangs on it
     constexpr float THROW_SPEED = 8.0f;
     constexpr float KNOCK_SPEED = 5.5f;
     constexpr float KNOCK_TIME = 1.5f;

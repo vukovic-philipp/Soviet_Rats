@@ -1,6 +1,6 @@
 # Soviet Rats - Game Design Document
 
-Version 0.8 · 2026-12-28
+Version 0.9 · 2026-12-28
 
 This document is the single source of truth for what the game is. It is written to be worked from by AI agents
 as well as people. `AGENTS.md` says how to build and test. This file says what to build.
@@ -90,11 +90,11 @@ between two banners, a samovar, a radiator, a locked door, and a desk with an ol
 | Cement sack | Cement pallet | box, medium |
 | Sand scoop | Sand heap | small cube of sand |
 | Gravel scoop | Gravel heap | small cube of gravel |
-| Water bucket | Water tap (fill an empty bucket from the bucket stand) | box, small |
+| Water bucket | Water tap (fill an empty bucket from the tool rack) | box, small |
 | Rebar bundle | Rebar rack | long thin box |
 
 The pallet, the heaps and the rack are dispensers: interacting with empty paws spawns one item, at most `ITEMS_PER_KIND` of
-a kind at a time. Buckets (4) and trowels (2) are tools: there is a fixed number of them and they are never used up.
+a kind at a time. Buckets (4) and trowels (2) are tools: there is a fixed number of them and they are never used up. They wait at the tool rack (SIT-01).
 
 ### 5.2 Stations
 
@@ -175,7 +175,7 @@ The number is the contract's place in `contracts()` (`game/sim/contracts.cpp`) p
 ## 7. The lands (levels)
 
 Every contract is played in one of three lands. Each has a levelled, fenced operating base (`Base` in `game/sim/lands.cpp`):
-materials, tap, molds, vehicles, tools, scrap bin, hut and the bureau's container from outside.
+materials, tap, molds, vehicles, tools, debris container and the bureau's container from outside.
 
 | Land | Looks | Base |
 |---|---|---|
@@ -186,11 +186,11 @@ materials, tap, molds, vehicles, tools, scrap bin, hut and the bureau's containe
 The meadow: a levelled, fenced construction yard, `YARD_HALF` metres each way, origin at the centre, +Y up, in the middle of a
 hilly landscape of `WORLD_HALF` metres each way.
 
-- West: raw materials (cement pallet, sand, gravel, water tap, rebar rack) and the bucket stand
+- West: raw materials (cement pallet, sand, gravel, water tap, rebar rack)
 - Centre-west: the cement truck starts here, hopper towards the raw materials
 - Centre: the molds start here
-- East: foundation with ghost slots, trowels beside it
-- South: rat spawn, contract board hut, debris container
+- East: foundation with ghost slots
+- South: rat spawn, office container with the tool rack, debris container
 - North: parking for the crane, the excavator and the cargo truck
 - Gates: east (road), west, south
 
@@ -201,6 +201,7 @@ hilly landscape of `WORLD_HALF` metres each way.
 | WLD-03 | A river deep enough to drown in, with a current, crossed by a bridge that carries the vehicles. The road leads over it to a quarry with sand and gravel heaps, and to a second building plot. | MUST | H |
 | WLD-04 | A dirt road (`site_road`) from the bridge to the second building plot, levelled and free of trees, so that every vehicle gets there without driving over grass. | SHOULD | H |
 | WLD-05 | Lands differ in height function, scenery, light, sky and base layout, and share the rules. Everything a contract needs stands on level ground inside the fence. Only the meadow has water. | MUST | H (layout), P (looks) |
+| SIT-01 | **Tool rack** on the yard side of the office container in every land: trowels hang on hooks, the buckets stand on a shelf below. Grab takes a trowel off; letting go of it within `HOOK_REACH` of a free hook hangs it up again. Trowels that are lost or scrapped return to a hook. | SHOULD | H |
 | WLD-06 | A construction site fence around the yard: wire panels in tube frames on rubber feet, an onion sign on each. You can see through it, but nothing gets through. | SHOULD | H |
 
 ## 7a. Vehicles
@@ -339,6 +340,7 @@ Invariants (do not break):
 | RAT_JUMP | 5.0 | m/s |
 | GRAB_REACH / GRIP_BREAK | 1.9 / 1.8 | m |
 | HOLD_NEAR / HOLD_FAR / HOLD_LIGHT | 0.7 / 1.4 / 1.15 | m |
+| HOOK_REACH | 0.6 | m |
 | MORTAR_REACH | 2.8 | m |
 | REACH | 2.2 | m |
 | THROW_SPEED | 8 | m/s |

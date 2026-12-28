@@ -21,13 +21,10 @@ namespace rats {
         inline const glm::vec3 GRAVEL{-13.0f, 0.0f, 5.0f};
         inline const glm::vec3 REBAR{-7.0f, 0.0f, -7.0f};
         inline const glm::vec3 TAP{-9.0f, 0.0f, 7.0f};
-        inline const glm::vec3 BUCKETS{-6.0f, 0.0f, 5.5f};
         inline const glm::vec3 MOLD_HOME[tune::MOLDS] = {{-1.5f, 0.0f, -4.6f}, {-1.5f, 0.0f, 4.6f}, {-1.5f, 0.0f, -9.0f}, {7.0f, 0.0f, 8.0f}};
         inline const glm::vec3 FOUNDATION{6.5f, 0.0f, 0.0f};
         constexpr float FOUNDATION_TOP = 0.2f;
         inline const glm::vec3 SCRAP{2.0f, 0.0f, 11.0f};
-        inline const glm::vec3 HUT{-12.0f, 0.0f, 13.0f};
-        inline const glm::vec3 TROWELS{3.5f, 0.0f, 5.0f};
         inline const glm::vec3 SPAWN{-4.0f, 0.5f, 9.5f};
         inline const glm::vec3 DACHA{64.0f, 2.0f, -14.0f};     // building plot across the river
         inline const glm::vec3 PARKING[tune::VEHICLES] = {{8.0f, 0.0f, -9.5f}, {-8.0f, 0.0f, 0.0f}, {-8.0f, 0.0f, -14.0f}, {2.0f, 0.0f, -14.5f}};
@@ -79,6 +76,14 @@ namespace rats {
     glm::quat yaw_quat(float yaw);      // turns local -Z to forward_of(yaw)
     glm::vec3 look_dir(float yaw, float pitch);
     glm::vec3 eye_of(const Player& p);
+
+    // --- tool rack --------------------------------------------------------------------------------
+    // SIT-01: hangs on the yard side of the office container; trowels on hooks, buckets on the shelf below.
+    constexpr int HOOKS = 2, BUCKETS = 4;
+    glm::vec3 rack_at(const Base& b);
+    glm::vec3 hook_at(const Base& b, int i);          // where a hanging trowel is
+    glm::quat hook_pose();                            // handle up, mortar side to the front
+    glm::vec3 bucket_spot(const Base& b, int i);
 
     // --- vehicles ---------------------------------------------------------------------------------
     // Body origin: on the ground between the wheels. Forward is local -Z.
