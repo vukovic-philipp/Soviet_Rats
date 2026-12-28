@@ -231,6 +231,7 @@ Invariants (do not break):
 | MORTAR_REACH | 2.8 | m |
 | REACH | 2.2 | m |
 | THROW_SPEED | 8 | m/s |
+| KNOCK_SPEED / KNOCK_TIME | 5.5 / 1.5 | m/s / s |
 | MIX_SECONDS | 8 | s |
 | MIX_MIN_QUALITY | 0.5 | - |
 | RECIPE_ITEMS | 6 | - |

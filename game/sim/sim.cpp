@@ -11,8 +11,6 @@ namespace rats {
 
     namespace {
         constexpr float DT = physics::DPTS;
-        constexpr float KNOCK_SPEED = 5.5f;
-        constexpr float KNOCK_TIME = 1.5f;
         constexpr float UNSEAT_SPEED = 3.5f;
         const glm::vec3 Y_AXIS{0.0f, 1.0f, 0.0f};
 

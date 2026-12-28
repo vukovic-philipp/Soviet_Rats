@@ -14,6 +14,8 @@ namespace rats::tune {
     constexpr float GRAB_REACH = 1.5f;                // from the rat's chest to the nearest point of a thing
     constexpr float MORTAR_REACH = 2.8f;
     constexpr float THROW_SPEED = 8.0f;
+    constexpr float KNOCK_SPEED = 5.5f;
+    constexpr float KNOCK_TIME = 1.5f;
 
     constexpr float MIX_SECONDS = 8.0f;
     constexpr float MIX_MIN_QUALITY = 0.5f;
