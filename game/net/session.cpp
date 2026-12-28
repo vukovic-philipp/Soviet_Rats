@@ -1,0 +1,424 @@
+#include "session.hpp"
+
+#include <algorithm>
+#include <cstdio>
+
+#include "wire.hpp"
+
+namespace rats {
+    using wire::Reader;
+    using wire::Writer;
+
+    namespace {
+        constexpr size_t MAX_PACKET = 16 * 1024;
+        constexpr int EVENTS_SENT = 10;
+
+        Writer message(Msg type) {
+            Writer w;
+            w.u32(PROTOCOL_MAGIC);
+            w.u8(uint8_t(type));
+            return w;
+        }
+
+        void send(net::Socket* s, const net::Address& to, const Writer& w) {
+            net::udp_send(s, to, w.data.data(), w.data.size());
+        }
+
+        void reject(Host* h, const net::Address& to, const char* why) {
+            Writer w = message(Msg::Reject);
+            w.str(why);
+            send(&h->socket, to, w);
+        }
+
+        void welcome(Host* h, const Peer& p) {
+            Writer w = message(Msg::Welcome);
+            w.u8(uint8_t(p.player));
+            send(&h->socket, p.address, w);
+        }
+    }
+
+    // --- state ------------------------------------------------------------------------------------
+    void write_state(std::vector<uint8_t>* out, const GameState& s, uint32_t tick, uint32_t ack) {
+        Writer w = message(Msg::Snapshot);
+        w.u32(tick);
+        w.u32(ack);
+        for (const Player& p : s.players) {
+            w.u8(p.active);
+            if (!p.active) continue;
+            w.str(p.name);
+            w.vec(p.pos);
+            w.qvec(p.vel);
+            w.f32(p.yaw);
+            w.f32(p.pitch);
+            w.u16(p.held);
+            w.unit(p.knocked / 2.0f);
+            w.u8(p.flags);
+        }
+        w.u16(uint16_t(s.props.size()));
+        for (const Prop& p : s.props) {
+            w.u16(p.id);
+            w.u8(uint8_t(p.kind));
+            w.qvec(p.pos);
+            w.quat(p.rot);
+            w.u8(uint8_t(p.content));
+            w.unit(p.quality);
+            w.u8(p.flags);
+        }
+        for (const Mold& m : s.molds) {
+            w.u8(uint8_t(m.type));
+            w.u8(m.rebar);
+            w.u8(m.buckets);
+            w.unit(m.mix);
+            w.unit(m.tamp);
+            w.f32(m.cure);
+        }
+        w.u8(uint8_t((s.steam[0] ? 1 : 0) | (s.steam[1] ? 2 : 0)));
+        w.u8(uint8_t(s.mixer.state));
+        for (uint8_t c : s.mixer.count) w.u8(c);
+        w.unit(s.mixer.progress);
+        w.unit(s.mixer.quality);
+        w.u8(s.mixer.buckets_left);
+        w.qvec(s.crane.hook);
+        w.u8(s.crane.operator_player);
+        w.u16(s.crane.attached);
+        w.u8(s.crane.turn);
+        w.u8(uint8_t(s.slots.size()));
+        for (const SlotState& slot : s.slots) {
+            w.u16(slot.prop);
+            w.u8(slot.mortared);
+        }
+        w.u8(s.contract.id);
+        w.f32(s.contract.time);
+        w.u8(s.contract.done);
+        w.u8(s.contract.stars);
+        w.i32(s.contract.pay);
+        w.unit(s.contract.quality);
+
+        const uint32_t count = std::min<uint32_t>(s.event_seq, EVENTS_SENT);
+        w.u32(s.event_seq);
+        w.u8(uint8_t(count));
+        for (uint32_t seq = s.event_seq - count + 1; count && seq <= s.event_seq; seq++) {
+            const Event& e = s.events[seq % EVENT_HISTORY];
+            w.u32(e.seq);
+            w.u8(uint8_t(e.sound));
+            w.qvec(e.pos);
+        }
+        *out = std::move(w.data);
+    }
+
+    bool read_state(const uint8_t* data, size_t size, GameState* out, uint32_t* tick, uint32_t* ack) {
+        Reader r(data, size);
+        if (r.u32() != PROTOCOL_MAGIC || r.u8() != uint8_t(Msg::Snapshot)) return false;
+        *tick = r.u32();
+        *ack = r.u32();
+        GameState s;
+        for (Player& p : s.players) {
+            p.active = r.u8() != 0;
+            if (!p.active) continue;
+            std::snprintf(p.name, sizeof(p.name), "%s", r.str().c_str());
+            p.pos = r.vec();
+            p.vel = r.qvec();
+            p.yaw = r.f32();
+            p.pitch = r.f32();
+            p.held = r.u16();
+            p.knocked = r.unit() * 2.0f;
+            p.flags = r.u8();
+        }
+        const int props = r.u16();
+        for (int i = 0; i < props && r.ok(); i++) {
+            Prop p;
+            p.id = r.u16();
+            const uint8_t kind = r.u8();
+            if (kind >= uint8_t(Kind::Count)) return false;
+            p.kind = Kind(kind);
+            p.pos = r.qvec();
+            p.rot = r.quat();
+            p.content = Content(std::min<uint8_t>(r.u8(), 2));
+            p.quality = r.unit();
+            p.flags = r.u8();
+            s.props.push_back(p);
+        }
+        for (Mold& m : s.molds) {
+            const uint8_t type = r.u8();
+            if (type < uint8_t(Kind::PanelWall) || type >= uint8_t(Kind::Count)) return false;
+            m.type = Kind(type);
+            m.rebar = r.u8() != 0;
+            m.buckets = r.u8();
+            m.mix = r.unit();
+            m.tamp = r.unit();
+            m.cure = r.f32();
+        }
+        const uint8_t steam = r.u8();
+        s.steam[0] = steam & 1;
+        s.steam[1] = steam & 2;
+        s.mixer.state = MixerState(std::min<uint8_t>(r.u8(), 2));
+        for (uint8_t& c : s.mixer.count) c = r.u8();
+        s.mixer.progress = r.unit();
+        s.mixer.quality = r.unit();
+        s.mixer.buckets_left = r.u8();
+        s.crane.hook = r.qvec();
+        s.crane.operator_player = r.u8();
+        s.crane.attached = r.u16();
+        s.crane.turn = r.u8();
+        const int slots = r.u8();
+        for (int i = 0; i < slots && r.ok(); i++) {
+            SlotState slot;
+            slot.prop = r.u16();
+            slot.mortared = r.u8() != 0;
+            s.slots.push_back(slot);
+        }
+        s.contract.id = r.u8();
+        s.contract.time = r.f32();
+        s.contract.done = r.u8() != 0;
+        s.contract.stars = r.u8();
+        s.contract.pay = r.i32();
+        s.contract.quality = r.unit();
+        if (s.contract.id >= contracts().size() || s.slots.size() != contracts()[s.contract.id].slots.size()) return false;
+
+        s.event_seq = r.u32();
+        const int events = r.u8();
+        for (int i = 0; i < events && r.ok(); i++) {
+            Event e;
+            e.seq = r.u32();
+            e.sound = Sound(std::min<uint8_t>(r.u8(), uint8_t(Sound::Fanfare)));
+            e.pos = r.qvec();
+            s.events[e.seq % EVENT_HISTORY] = e;
+        }
+        if (!r.ok()) return false;
+        *out = std::move(s);
+        return true;
+    }
+
+    // --- host -------------------------------------------------------------------------------------
+    bool host_start(Host* h, Sim* sim, uint16_t port) {
+        *h = Host{};
+        h->sim = sim;
+        return net::udp_open(&h->socket, port);
+    }
+
+    void host_receive(Host* h, double now) {
+        uint8_t buffer[512];
+        net::Address from;
+        int n;
+        while ((n = net::udp_receive(&h->socket, &from, buffer, sizeof(buffer))) >= 0) {
+            Reader r(buffer, size_t(n));
+            if (r.u32() != PROTOCOL_MAGIC) continue;
+            const Msg type = Msg(r.u8());
+            auto peer = std::find_if(h->peers.begin(), h->peers.end(), [&](const Peer& p) { return p.address == from; });
+
+            if (type == Msg::Hello) {
+                const uint16_t version = r.u16();
+                const std::string name = r.str();
+                if (!r.ok()) continue;
+                if (version != PROTOCOL_VERSION) { reject(h, from, "different game version"); continue; }
+                if (peer == h->peers.end()) {
+                    const int player = sim_add_player(h->sim, name.c_str());
+                    if (player < 0) { reject(h, from, "the yard is full (4 rats)"); continue; }
+                    h->peers.push_back({from, player, now, 0});
+                    peer = h->peers.end() - 1;
+                }
+                peer->last_heard = now;
+                welcome(h, *peer);
+                continue;
+            }
+            if (peer == h->peers.end()) continue;
+            peer->last_heard = now;
+
+            if (type == Msg::Input) {
+                const uint32_t seq = r.u32();
+                PlayerInput in;
+                in.move_x = std::clamp(r.i16(32767), -1.0f, 1.0f);
+                in.move_y = std::clamp(r.i16(32767), -1.0f, 1.0f);
+                in.yaw = r.f32();
+                in.pitch = r.f32();
+                in.buttons = r.u8();
+                for (uint8_t& c : in.presses) c = r.u8();
+                if (!r.ok() || seq <= peer->last_input) continue;
+                peer->last_input = seq;
+                sim_set_input(h->sim, peer->player, in);
+            } else if (type == Msg::Bye) {
+                sim_remove_player(h->sim, peer->player);
+                h->peers.erase(peer);
+            }
+        }
+        for (size_t i = h->peers.size(); i-- > 0;) {
+            if (now - h->peers[i].last_heard < tune::NET_TIMEOUT) continue;
+            sim_remove_player(h->sim, h->peers[i].player);
+            h->peers.erase(h->peers.begin() + long(i));
+        }
+    }
+
+    void host_broadcast(Host* h) {
+        h->tick++;
+        std::vector<uint8_t> packet;
+        for (const Peer& p : h->peers) {
+            write_state(&packet, h->sim->state, h->tick, p.last_input);
+            net::udp_send(&h->socket, p.address, packet.data(), packet.size());
+        }
+    }
+
+    void host_stop(Host* h) {
+        for (const Peer& p : h->peers) send(&h->socket, p.address, message(Msg::Bye));
+        h->peers.clear();
+        net::udp_close(&h->socket);
+    }
+
+    // --- client -----------------------------------------------------------------------------------
+    namespace {
+        void hello(Client* c, double now) {
+            Writer w = message(Msg::Hello);
+            w.u16(PROTOCOL_VERSION);
+            w.str(c->name.c_str());
+            send(&c->socket, c->server, w);
+            c->last_hello = now;
+        }
+    }
+
+    bool client_connect(Client* c, const char* host, uint16_t port, const char* name, double now) {
+        client_close(c);
+        *c = Client{};
+        c->name = name;
+        if (!net::resolve(host, port, &c->server)) { c->link = Link::Refused; c->problem = "unknown address"; return false; }
+        if (!net::udp_open(&c->socket, 0)) { c->link = Link::Refused; c->problem = "could not open a socket"; return false; }
+        c->link = Link::Connecting;
+        c->last_heard = now;
+        hello(c, now);
+        return true;
+    }
+
+    bool client_receive(Client* c, double now) {
+        if (c->link != Link::Connecting && c->link != Link::Connected) return false;
+        static uint8_t buffer[MAX_PACKET];
+        net::Address from;
+        bool fresh = false;
+        int n;
+        while ((n = net::udp_receive(&c->socket, &from, buffer, sizeof(buffer))) >= 0) {
+            if (!(from == c->server)) continue;
+            Reader r(buffer, size_t(n));
+            if (r.u32() != PROTOCOL_MAGIC) continue;
+            const Msg type = Msg(r.u8());
+            c->last_heard = now;
+            if (type == Msg::Welcome) {
+                const int player = r.u8();
+                if (r.ok() && player < tune::MAX_PLAYERS) { c->player = player; c->link = Link::Connected; }
+            } else if (type == Msg::Reject) {
+                c->problem = r.str();
+                c->link = Link::Refused;
+                return false;
+            } else if (type == Msg::Bye) {
+                c->problem = "the host closed the yard";
+                c->link = Link::Lost;
+                return false;
+            } else if (type == Msg::Snapshot && c->link == Link::Connected) {
+                GameState s;
+                uint32_t tick = 0, ack = 0;
+                if (read_state(buffer, size_t(n), &s, &tick, &ack) && tick > c->tick) {
+                    c->state = std::move(s);
+                    c->tick = tick;
+                    c->ack = ack;
+                    fresh = true;
+                }
+            }
+        }
+        if (now - c->last_heard > tune::NET_TIMEOUT) {
+            c->problem = c->link == Link::Connecting ? "nobody answered" : "connection lost";
+            c->link = Link::Lost;
+        } else if (c->link == Link::Connecting && now - c->last_hello > 0.5) {
+            hello(c, now);
+        }
+        return fresh;
+    }
+
+    void client_send_input(Client* c, uint32_t seq, const PlayerInput& in) {
+        if (c->link != Link::Connected) return;
+        Writer w = message(Msg::Input);
+        w.u32(seq);
+        w.i16(in.move_x, 32767);
+        w.i16(in.move_y, 32767);
+        w.f32(in.yaw);
+        w.f32(in.pitch);
+        w.u8(in.buttons);
+        for (uint8_t p : in.presses) w.u8(p);
+        send(&c->socket, c->server, w);
+    }
+
+    void client_close(Client* c) {
+        if (c->link == Link::Connected) send(&c->socket, c->server, message(Msg::Bye));
+        net::udp_close(&c->socket);
+        c->link = Link::Idle;
+    }
+
+    // --- prediction -------------------------------------------------------------------------------
+    bool predictor_create(Predictor* p, glm::vec3 start) {
+        if (!physics::world_create(&p->world, physics::WorldConfig{{0.0f, -9.81f, 0.0f}, 4096})) return false;
+        build_level(&p->world);
+        physics::character_create(&p->world, &p->character, start, tune::RAT_RADIUS, tune::RAT_HEIGHT);
+        p->position = start;
+        return true;
+    }
+
+    void predictor_destroy(Predictor* p) {
+        if (!p->world.impl) return;
+        physics::character_destroy(&p->world, &p->character);
+        physics::world_destroy(&p->world);
+        p->proxies.clear();
+    }
+
+    void predictor_sync(Predictor* p, const GameState& s) {
+        std::unordered_map<uint16_t, Predictor::Proxy> keep;
+        for (const Prop& prop : s.props) {
+            const bool slotted = prop.flags & PropSlotted;
+            auto it = p->proxies.find(prop.id);
+            if (it != p->proxies.end() && it->second.slotted == slotted) {
+                physics::body_set_transform(&p->world, it->second.body, prop.pos, prop.rot);
+                keep.insert(*it);
+                p->proxies.erase(it);
+                continue;
+            }
+            const std::vector<physics::BoxPart> parts = prop_shape(prop.kind);
+            physics::BoxBodyDesc d;
+            d.parts = parts.data();
+            d.part_count = uint32_t(parts.size());
+            d.pos = prop.pos;
+            d.rot = prop.rot;
+            d.type = physics::Kinematic;
+            keep[prop.id] = {physics::body_create(&p->world, d), slotted};
+        }
+        for (const auto& [id, proxy] : p->proxies) physics::body_destroy(&p->world, proxy.body);
+        p->proxies = std::move(keep);
+    }
+
+    void predictor_step(Predictor* p, const GameState& s, int player, const PlayerInput& in, uint32_t seq) {
+        const Player& me = s.players[player];
+        const Prop* held = find_prop(s, me.held);
+        const float speed = held && is_panel(held->kind) ? 0.55f : 1.0f;
+        const bool frozen = me.knocked > 0.0f || (me.flags & PlayerCrane);
+        uint32_t ignore = physics::INVALID_BODY;
+        if (held) {
+            const auto it = p->proxies.find(held->id);
+            if (it != p->proxies.end()) ignore = it->second.body;
+        }
+        rat_move(&p->world, &p->character, &p->motion, in, frozen, speed, physics::DPTS, ignore, nullptr);
+        physics::world_step(&p->world, physics::DPTS);
+        p->position = physics::character_position(&p->world, &p->character);
+        p->history[seq % 128] = {seq, p->position};
+    }
+
+    void predictor_correct(Predictor* p, const GameState& s, int player, uint32_t ack) {
+        const Player& me = s.players[player];
+        const Predictor::Past past = p->history[ack % 128];
+        const glm::vec3 then = past.seq == ack && ack ? past.pos : p->position;
+        const glm::vec3 error = me.pos - then;
+        const float size = glm::length(error);
+        if (size < 0.02f) return;
+        // large errors (respawn, knocked, teleport) snap; small ones are blended in
+        const glm::vec3 fix = size > 1.5f ? error : error * 0.2f;
+        p->position += fix;
+        if (size > 1.5f) {
+            p->position = me.pos;
+            p->motion = RatMotion{};
+        }
+        for (Predictor::Past& h : p->history) h.pos += fix;
+        physics::character_set_position(&p->world, &p->character, p->position);
+    }
+}

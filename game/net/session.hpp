@@ -1,0 +1,78 @@
+#pragma once
+// Listen-server networking (GDD section 11). The host owns the Sim; clients send input and mirror state.
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#include <spaghetti/net.hpp>
+
+#include "sim.hpp"
+
+namespace rats {
+    namespace net = spaghetti::net;
+
+    constexpr uint32_t PROTOCOL_MAGIC = 0x53544152;   // "RATS"
+    constexpr uint16_t PROTOCOL_VERSION = 1;
+
+    enum class Msg : uint8_t { Hello = 1, Welcome, Reject, Input, Snapshot, Bye };
+
+    void write_state(std::vector<uint8_t>* out, const GameState& s, uint32_t tick, uint32_t ack);
+    bool read_state(const uint8_t* data, size_t size, GameState* s, uint32_t* tick, uint32_t* ack);
+
+    struct Peer {
+        net::Address address;
+        int player = -1;
+        double last_heard = 0.0;
+        uint32_t last_input = 0;
+    };
+
+    struct Host {
+        net::Socket socket;
+        Sim* sim = nullptr;
+        std::vector<Peer> peers;
+        uint32_t tick = 0;
+    };
+
+    bool host_start(Host* h, Sim* sim, uint16_t port);
+    void host_receive(Host* h, double now);      // joins, inputs, leaves, timeouts
+    void host_broadcast(Host* h);                // one snapshot to every peer
+    void host_stop(Host* h);
+
+    enum class Link { Idle, Connecting, Connected, Refused, Lost };
+
+    struct Client {
+        net::Socket socket;
+        net::Address server;
+        Link link = Link::Idle;
+        std::string name, problem;
+        int player = -1;
+        GameState state;                 // latest snapshot
+        uint32_t tick = 0;
+        uint32_t ack = 0;                // newest input the host has applied
+        double last_heard = 0.0, last_hello = 0.0;
+    };
+
+    bool client_connect(Client* c, const char* host, uint16_t port, const char* name, double now);
+    bool client_receive(Client* c, double now);  // true when a newer snapshot arrived
+    void client_send_input(Client* c, uint32_t seq, const PlayerInput& in);
+    void client_close(Client* c);
+
+    // Client-side prediction of the local rat (NET-05): a private physics world with the yard and
+    // kinematic stand-ins for the things the host reports.
+    struct Predictor {
+        physics::World world{};
+        physics::Character character{};
+        RatMotion motion;
+        glm::vec3 position{0.0f};
+        struct Proxy { uint32_t body; bool slotted; };
+        std::unordered_map<uint16_t, Proxy> proxies;
+        struct Past { uint32_t seq = 0; glm::vec3 pos{0.0f}; };
+        Past history[128];
+    };
+
+    bool predictor_create(Predictor* p, glm::vec3 start);
+    void predictor_destroy(Predictor* p);
+    void predictor_sync(Predictor* p, const GameState& s);                              // proxies
+    void predictor_step(Predictor* p, const GameState& s, int player, const PlayerInput& in, uint32_t seq);
+    void predictor_correct(Predictor* p, const GameState& s, int player, uint32_t ack); // after a snapshot
+}
