@@ -128,7 +128,7 @@ namespace {
         const int lorry = int(VehicleKind::Truck);
         g.input[0].move_y = 0.0f;
         const glm::vec3 seat = vehicle_eye(g.sim.state, lorry);
-        sim_teleport_player(&g.sim, 1, {seat.x, 0.5f, seat.z - 1.3f}, 0.0f);
+        sim_teleport_player(&g.sim, 1, {seat.x, 0.5f, seat.z - 1.5f}, 0.0f);
         g.input[0].yaw = glm::pi<float>();
         g.run(20);
         g.input[0].presses[PressUse]++;
@@ -147,6 +147,7 @@ namespace {
 }
 
 int main() {
+    rats::set_assets(RATS_ASSETS);
     test_join_play_leave();
     test_wire_rejects_damage();
     test_prediction_follows_the_host();

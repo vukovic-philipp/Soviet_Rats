@@ -28,7 +28,6 @@ namespace rats {
         glm::vec3 grip{0.0f};       // hooking point in the load's local space
         glm::vec3 hook_vel{0.0f};   // of the empty hook
         glm::vec3 last_tip{0.0f};
-        glm::vec3 trolley{0.0f};    // gantry: current speed
     };
 
     struct VehicleRuntime {
@@ -38,6 +37,7 @@ namespace rats {
         float pour = 0.0f;          // time until the next bucket's worth leaves the chute
         uint32_t scoop = physics::INVALID_BODY;   // the digger's bucket: a kinematic body that shoves things
         glm::vec3 scoop_vel{0.0f};
+        float slew = 0.0f;          // crane: current turning speed of the boom
     };
 
     struct Sim {
@@ -45,7 +45,7 @@ namespace rats {
         GameState state;
         std::unordered_map<uint16_t, Body> bodies;
         PlayerRuntime players[tune::MAX_PLAYERS];
-        HoistRuntime hoists[2];
+        HoistRuntime hoist;
         VehicleRuntime vehicles[tune::VEHICLES];
         uint16_t next_id = 1;
     };

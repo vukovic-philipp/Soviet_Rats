@@ -1,6 +1,6 @@
 # Soviet Rats - Game Design Document
 
-Version 0.2 · 2026-12-28
+Version 0.3 · 2026-12-28
 
 This document is the single source of truth for what the game is. It is written to be worked from by AI agents
 as well as people. `AGENTS.md` says how to build and test. This file says what to build.
@@ -27,7 +27,7 @@ yard and set it into place. Everything is physical, so everything can go wrong.
 - Genre: physics co-op construction comedy
 - Players: 2-4 online (host + join by IP). Solo is allowed for practice and testing.
 - Platform: Windows 10/11 first. Linux keeps building.
-- View: first person, from the rat's eyes, on foot and at the wheel.
+- View: first person, from the rat's eyes, on foot; third person at the wheel.
 - Session: one contract, 10-25 minutes.
 
 **The Soviet Onion is not the USSR.** It is an invented cartoon state. Its emblem is an onion with a
@@ -58,7 +58,7 @@ what gives four rats four jobs.
 
 | ID | Requirement | Pri | Check |
 |---|---|---|---|
-| MOV-01 | First-person camera in the rat's eyes; mouse or right stick. Own paws are visible while holding something. A dead rat sees its remains from outside. | MUST | P |
+| MOV-01 | On foot, a first-person camera in the rat's eyes; mouse or right stick. Own paws are visible while holding something. A dead rat sees its remains from outside. Vehicles: VEH-01. | MUST | P |
 | MOV-02 | Walk, sprint, jump. Character capsule collides with the world and pushes light bodies. | MUST | H |
 | MOV-03 | Grab the body under the crosshair at the exact point aimed at (near misses count); that point is pulled towards the paws. | MUST | H |
 | MOV-04 | Each rat pulls with a limited force at its grip, plus a small wrist torque against tipping. The rest of the thing obeys gravity: a bar held at one end drags the other, a panel needs two rats. The load slows its holders. | MUST | H |
@@ -86,18 +86,19 @@ Sources are dispensers: interacting with empty paws spawns one item. A cap per i
 
 | ID | Requirement | Pri | Check |
 |---|---|---|---|
-| PRD-01 | **Mixer.** Throwing or dropping an ingredient into the drum adds it to the batch and removes the body. | MUST | H |
-| PRD-02 | The mixer sign shows the current batch against the recipe `1 cement : 2 sand : 2 gravel : 1 water`. | MUST | P |
-| PRD-03 | Pulling the mixer lever runs the drum for `MIX_SECONDS`. A rat cranking (holding Use) halves the time. | MUST | H |
+| PRD-01 | **Mixing** happens in the drum of the cement truck (VEH-03); there is no fixed mixer. Throwing or dropping an ingredient into the hopper adds it to the batch and removes the body. | MUST | H |
+| PRD-02 | The sign over the truck shows the current batch against the recipe `1 cement : 2 sand : 2 gravel : 1 water`. | MUST | P |
+| PRD-03 | Starting the drum (Use at the hopper, or Rotate at the wheel) mixes for `MIX_SECONDS`, faster while the truck drives. | MUST | H |
 | PRD-04 | Mix quality = 1 minus the ratio error against the recipe, clamped to [0, 1]. Below `MIX_MIN_QUALITY` the batch is slop: still usable, caps panel quality. | MUST | H |
-| PRD-05 | A finished batch fills concrete buckets: put an empty bucket at the spout and it fills. A batch gives one bucket per `RECIPE_ITEMS / BUCKETS_PER_BATCH` ingredients, at least 1 and at most `BUCKETS_PER_BATCH`. | MUST | H |
-| PRD-06 | **Mold.** Choose the mold type by using the mold's selector while it is empty. | MUST | H |
+| PRD-05 | A finished batch gives `BUCKETS_PER_BATCH` buckets per `RECIPE_ITEMS` ingredients, at least 1. It leaves through the chute, into a mold (VEH-04) or into an empty bucket (Use at the chute). | MUST | H |
+| PRD-06 | **Mold.** A thing on casters, not a station: rats push and turn it, its casters brake when let go, cranes lift it, the cargo truck hauls it. Its lever chooses the panel type while it is empty. | MUST | H |
 | PRD-07 | Drop a rebar bundle into an empty mold to reinforce it. Missing rebar costs `REBAR_PENALTY` quality. | MUST | H |
 | PRD-08 | Pouring: drop a full concrete bucket into the mold (or use it on the mold). The fill level rises visibly. The empty bucket comes back. | MUST | H |
 | PRD-09 | **Tamping.** While the concrete is wet, rats jumping on it remove air bubbles: `TAMP_PER_JUMP` quality each, up to `TAMP_MAX`. Slop (below `MIX_MIN_QUALITY`) cannot be tamped. Panel quality = 0.8 x mix + tamping - rebar penalty. | MUST | H |
-| PRD-10 | **Curing** takes `CURE_SECONDS` after the mold is full. The steam valve next to the mold speeds it up while held. | MUST | H |
-| PRD-11 | **Demold.** Using a cured mold ejects the panel as a heavy dynamic body and empties the mold. | MUST | H |
-| PRD-12 | Use the scrap bin to destroy a panel or item that is stuck or wrong. Guarantees P3. | MUST | H |
+| PRD-10 | **Curing** takes `CURE_SECONDS` after the mold is full, wherever the mold is. The steam valve on the mold speeds it up while held. | MUST | H |
+| PRD-11 | **Demold.** Using the lever of a cured mold ejects the panel as a heavy dynamic body and empties the mold. Walls stand up beside it; without room there (on a truck, or something in the way) they come out lying flat. | MUST | H |
+| PRD-12 | Use the scrap bin to destroy a panel or item that is stuck or wrong. Tools and molds lost in the river return to their place. Guarantees P3. | MUST | H |
+| PRD-13 | A mold tipped past `MOLD_SPILL` loses its wet concrete. | SHOULD | H |
 
 ### 5.3 Panel types
 
@@ -117,7 +118,7 @@ Module size: width `PANEL_W`, height `PANEL_H`, thickness `PANEL_T`.
 | ASM-01 | The building plan is a list of slots (type, position, yaw, storey). Unfilled slots show a translucent ghost. | MUST | H |
 | ASM-02 | A panel of the right type, released within `SNAP_DIST` and `SNAP_ANGLE` of its slot, snaps in and becomes static. | MUST | H |
 | ASM-03 | A slot is only open when the slots supporting it are filled (slab needs the walls below; upper walls need the slab). | MUST | H |
-| ASM-04 | **Crane.** A gantry over the molds and foundation with a control box: Use starts and stops operating, WASD and Space/Ctrl move the hook, Grab hooks or releases, R steers the load by quarter turns. Loads swing on a cable. Every thing has lifting points: the middle one carries it level, the ones at the edges lift only that side. Rats can guide a hanging load by paw. | MUST | H |
+| ASM-04 | **Cable and hook** of the mobile crane (VEH-02), the only crane. Grab hooks or releases, Rotate steers the load by quarter turns. Loads swing. Every thing has lifting points: the middle one carries it level, the ones at the edges lift only that side. Rats can guide a hanging load by paw. | MUST | H |
 | ASM-05 | A placed panel is **loose** until mortared: use a mortar trowel (or filled mortar bucket) on it. A loose panel hit hard enough falls out of its slot. | SHOULD | H |
 | ASM-06 | Mortared panels are permanent. The contract completes when every slot is filled and mortared. | MUST | H |
 
@@ -149,30 +150,31 @@ A levelled, fenced construction yard, `YARD_HALF` metres each way, origin at the
 hilly landscape of `WORLD_HALF` metres each way.
 
 - West: raw materials (cement pallet, sand, gravel, water tap, rebar rack)
-- Centre-west: mixer
-- Centre: two molds with steam valves
-- East: foundation with ghost slots, gantry crane spanning it and the molds
+- Centre-west: the cement truck starts here, hopper towards the raw materials
+- Centre: the two molds start here
+- East: foundation with ghost slots
 - South: rat spawn, contract board hut, scrap bin
-- North: vehicle parking
+- North: parking for the crane, the excavator and the cargo truck
 - Gates: east (road), west, south
 
 | ID | Requirement | Pri | Check |
 |---|---|---|---|
 | WLD-01 | Hills, a crag and rising ground at the edge of the world, from one deterministic height function. Collision and drawing use the same mesh. | MUST | H |
-| WLD-02 | Trees, rocks, bushes and grass; trunks and rocks are solid. | SHOULD | P |
+| WLD-02 | Trees, rocks, bushes and grass; everything but bushes and grass is solid. | SHOULD | P |
 | WLD-03 | A river deep enough to drown in, with a current, crossed by a bridge that carries the vehicles. The road leads over it to a quarry with sand and gravel heaps, and to a second building plot. | MUST | H |
 
 ## 7a. Vehicles
 
 | ID | Requirement | Pri | Check |
 |---|---|---|---|
-| VEH-01 | Wheeled or tracked physics vehicles, one driver each, first person in an open cab. Throw switches between driving and the tool. | MUST | H |
+| VEH-01 | Wheeled or tracked physics vehicles, one driver each. **Third-person** camera circling the vehicle with the mouse; it turns along with the vehicle and its boom or arm, and moves in when something static is behind it. Throw switches between driving and the tool. | MUST | H (driving), P (camera) |
 | VEH-02 | **Mobile crane.** Boom swings, luffs and extends; same cable and hooking as ASM-04; the chassis feels the load. | MUST | H |
-| VEH-03 | **Cement truck.** A second mixer with `TRUCK_CAPACITY`; loaded through the hopper at the back by paw or excavator. | MUST | H |
+| VEH-03 | **Cement truck.** The only mixer, `TRUCK_CAPACITY` ingredients; loaded through the hopper at the back by paw or excavator. | MUST | H |
 | VEH-04 | Its chute swings and pours straight into a mold or bucket below. | MUST | H |
 | VEH-05 | **Excavator.** Digs `DIG_SCOOPS` scoops from a sand or gravel heap and dumps them into a drum or on the ground. Its bucket shoves things. | MUST | H |
 | VEH-06 | A sunk or overturned vehicle returns to its parking spot; the driver can have it towed any time (Respawn). | MUST | H |
 | VEH-07 | Digging into the terrain itself, felling trees. | LATER | - |
+| VEH-08 | **Cargo truck.** Six wheels, long bonnet, stake bed wide enough for a mold or a slab. Whatever lies on the bed rides along by friction alone. Grab sounds the horn. | MUST | H |
 
 ## 7b. Death
 
@@ -182,7 +184,7 @@ hilly landscape of `WORLD_HALF` metres each way.
 | DTH-02 | A vehicle or the excavator bucket hitting a rat at `KILL_SPEED` kills it. Riding along does not. | MUST | H |
 | DTH-03 | Landing faster than `FALL_KNOCK` flattens, faster than `FALL_KILL` kills. | MUST | H |
 | DTH-04 | Under water breath lasts `DROWN_SECONDS`. | MUST | H |
-| DTH-05 | Standing in the running mixer kills. | SHOULD | H |
+| DTH-05 | Falling into the hopper while the drum turns kills. | SHOULD | H |
 | DTH-06 | A dead rat drops everything and is replaced at the spawn after `RESPAWN_SECONDS`, with an obituary. | MUST | H |
 | DTH-07 | Every death costs `FUNERAL_COST` of the pay, at most `FUNERAL_MAX`. | MUST | H |
 
@@ -192,10 +194,12 @@ hilly landscape of `WORLD_HALF` metres each way.
 |---|---|
 | ART-01 | Cartoon, low poly, flat vertex colours. No photo textures. |
 | ART-02 | Two-band toon lighting plus a dark outline on objects. |
-| ART-03 | Chunky proportions, bevel-free hard shapes, exaggerated rat head, ears, teeth and hat. |
+| ART-03 | Chunky proportions, hard shapes with a small chamfer that catches the light, exaggerated rat head, ears, teeth and hat. |
 | ART-04 | Palette: concrete greys, warm khaki ground, red/mustard accents, pale blue sky. |
 | ART-05 | Every model is generated by `tools/make_assets.py` (Blender). Edit the script, not the `.glb`. |
 | ART-06 | Metres. Blender Z-up, exported Y-up. Origin at the base centre for props, at the volume centre for carried bodies. |
+| ART-07 | Nothing floats: every part touches the rest of its model. `make_assets.py` checks this and refuses to finish otherwise. Things on slopes reach into the ground. Shadows start where things stand. |
+| ART-08 | Vehicles may be inspired by real ones but carry the onion, never real badges or insignia. |
 
 ## 9. Audio
 
@@ -254,20 +258,30 @@ Invariants (do not break):
 - **INV-4** Everything on the wire is written and read through `net/wire.hpp`, with bounds checks on read.
 - **INV-5** Jolt stays private to the engine.
 
+### Hitboxes
+
+| ID | Requirement | Pri | Check |
+|---|---|---|---|
+| PHY-01 | Static and kinematic things collide with the exact mesh of their model (`model_mesh`): stations, buildings, fence, trees, rocks, bridge, seated panels, the excavator's bucket. | MUST | H |
+| PHY-02 | Things that move freely (carried things, loose panels, molds, vehicles) use boxes, because Jolt meshes have no volume. `prop_shape` and `vehicle_shape` must match the models. | MUST | H |
+| PHY-03 | The client's prediction uses the same shape for a thing as the host does. | MUST | H |
+
 ## 13. Tuning constants
 
 | Name | Value | Unit |
 |---|---|---|
 | PANEL_W / PANEL_H / PANEL_T | 2.4 / 2.0 / 0.24 | m |
 | SLAB_T | 0.2 | m |
-| PANEL_MASS | 120 | kg |
+| PANEL_MASS / MOLD_MASS | 120 / 160 | kg |
+| MOLD_ROLLING / MOLD_BRAKED | 0.05 / 1.0 | friction |
+| MOLD_SPILL | 0.7 | y of its up axis |
 | RAT_CARRY_FORCE | 700 | N |
 | RAT_WRIST / RAT_WRIST_PANEL | 30 / 150 | Nm |
 | RAT_EYE | 0.35 | m above the character position |
 | RAT_WALK / RAT_SPRINT | 3.8 / 6.0 | m/s |
 | RAT_JUMP | 5.0 | m/s |
 | GRAB_REACH / GRIP_BREAK | 1.9 / 1.8 | m |
-| HOLD_NEAR / HOLD_FAR | 0.7 / 1.4 | m |
+| HOLD_NEAR / HOLD_FAR / HOLD_LIGHT | 0.7 / 1.4 / 1.15 | m |
 | MORTAR_REACH | 2.8 | m |
 | REACH | 2.2 | m |
 | THROW_SPEED | 8 | m/s |
@@ -280,7 +294,6 @@ Invariants (do not break):
 | MIX_SECONDS | 8 | s |
 | MIX_MIN_QUALITY | 0.5 | - |
 | RECIPE_ITEMS | 6 | - |
-| MIXER_CAPACITY | 12 | items |
 | BUCKETS_PER_BATCH | 4 | - |
 | BUCKETS_PER_PANEL | 2 | - |
 | ITEMS_PER_KIND / MAX_PANELS | 12 / 20 | - |
@@ -289,16 +302,16 @@ Invariants (do not break):
 | CURE_SECONDS / STEAM_MULTIPLIER | 25 / 2.5 | s / x |
 | SNAP_DIST / SNAP_ANGLE | 0.6 / 20 | m / deg |
 | LATE_PENALTY_PER_MIN | 0.1 | of base pay |
-| CRANE_SPEED / CRANE_LIFT_SPEED | 2.8 / 1.8 | m/s |
-| CRANE_HEIGHT / CRANE_TIP | 7.2 / 7.0 | m |
+| CRANE_LIFT_SPEED | 1.8 | m/s |
 | CRANE_GRAB_RADIUS | 1.4 | m |
 | ROPE_MIN / ROPE_MAX / CABLE_FORCE | 0.6 / 11 / 6000 | m / m / N |
 | DRIVE_SPEED / DIGGER_SPEED | 9 / 3.5 | m/s |
 | BOOM_MIN / BOOM_MAX / BOOM_LOW / BOOM_HIGH | 4.5 / 9 / 0.12 / 1.25 | m / rad |
 | BOOM_SLEW / BOOM_LUFF / BOOM_TELESCOPE | 0.55 / 0.35 / 1.2 | rad/s / rad/s / m/s |
+| BOOM_SLEW_ACCEL | 0.6 | rad/s2 |
 | DIG_REACH_MIN / MAX / DIG_LOW / HIGH | 2.1 / 4.0 / -0.3 / 3.2 | m |
 | DIG_SPEED / DIG_SWING / DIG_SCOOPS | 1.6 / 0.9 / 4 | m/s / rad/s / - |
-| TRUCK_CAPACITY / POUR_SECONDS | 24 / 1.2 | items / s |
+| TRUCK_CAPACITY / POUR_SECONDS / HOPPER_RADIUS | 24 / 1.2 / 1.1 | items / s / m |
 | VEHICLE_LOST_SECONDS | 5 | s |
 | NET_PORT | 27015 | UDP |
 | SNAPSHOT_HZ | 30 | Hz |
@@ -334,6 +347,8 @@ Implemented: every MUST and SHOULD requirement above. CON-05, NET-07 and VEH-07 
 - Is curing long enough to force parallel work, short enough not to bore?
 - Do KILL_SPEED and the funeral cost make death funny or annoying?
 - Can two rats steer a panel into its slot by paw, or does it need more help lining up?
+- Is building with only the mobile crane fun, and is the crane camera good enough to aim the hook?
+- Do loads stay on the cargo truck without straps, or should there be some?
 - Is the excavator worth driving compared to carrying sand by paw?
 - Is the crane fun for the operator, or should it move faster?
 - Is tamping by jumping readable without a tutorial?

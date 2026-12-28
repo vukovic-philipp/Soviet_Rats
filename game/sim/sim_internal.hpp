@@ -14,7 +14,6 @@ namespace rats::detail {
     void knock(Sim* sim, int player);
     glm::vec3 clamp_length(glm::vec3 v, float limit);
 
-    // mixers: the station and the truck's drum work alike
     bool mixer_add(Sim* sim, Mixer& m, int capacity, Kind kind, glm::vec3 at);       // one ingredient; false if refused
     bool mixer_take(Sim* sim, Mixer& m, int capacity, Prop& prop, glm::vec3 at, bool* consumed);
     void mixer_turn(Sim* sim, Mixer& m, float speed, glm::vec3 at);
@@ -22,11 +21,10 @@ namespace rats::detail {
     bool mold_pour(Sim* sim, int mold, float quality);
 
     // --- vehicles.cpp -----------------------------------------------------------------------------
-    Hoist& hoist_of(Sim* sim, int hoist);                // 0 = gantry, 1 = mobile crane
-    void hoist_toggle(Sim* sim, int hoist);              // hook up whatever is near, or let go
-    void hoist_detach(Sim* sim, int hoist);
-    void hoists_before_step(Sim* sim);
-    void hoists_after_step(Sim* sim);
+    void hoist_toggle(Sim* sim);                         // hook up whatever is near, or let go
+    void hoist_detach(Sim* sim);
+    void hoist_before_step(Sim* sim);
+    void hoist_after_step(Sim* sim);
     void vehicles_create(Sim* sim);
     void vehicles_destroy(Sim* sim);
     void vehicle_enter(Sim* sim, int player, int vehicle);

@@ -20,24 +20,15 @@ namespace rats {
         inline const glm::vec3 REBAR{-7.0f, 0.0f, -7.0f};
         inline const glm::vec3 TAP{-9.0f, 0.0f, 7.0f};
         inline const glm::vec3 BUCKETS{-6.0f, 0.0f, 5.5f};
-        inline const glm::vec3 MIXER{-8.0f, 0.0f, 0.0f};
-        inline const glm::vec3 SPOUT{-8.0f, 0.0f, -1.3f};
-        inline const glm::vec3 LEVER{-7.0f, 0.0f, -0.9f};
-        inline const glm::vec3 CRANK{-6.9f, 0.0f, 0.5f};
-        inline const glm::vec3 MOLD[2] = {{-1.8f, 0.0f, -4.0f}, {-1.8f, 0.0f, 4.0f}};
-        inline const glm::vec3 MOLD_PANEL[2] = {{-3.7f, 0.0f, -4.0f}, {-3.7f, 0.0f, 4.0f}};   // selector / demold
-        inline const glm::vec3 VALVE[2] = {{-2.7f, 0.0f, -6.1f}, {-2.7f, 0.0f, 6.1f}};
+        inline const glm::vec3 MOLD_HOME[2] = {{-1.5f, 0.0f, -4.6f}, {-1.5f, 0.0f, 4.6f}};
         inline const glm::vec3 FOUNDATION{6.5f, 0.0f, 0.0f};
         constexpr float FOUNDATION_TOP = 0.2f;
-        inline const glm::vec3 CRANE{5.0f, 0.0f, 0.0f};      // centre of the gantry runway
-        constexpr float CRANE_MIN_X = -2.1f, CRANE_MAX_X = 10.7f, CRANE_HALF_Z = 5.6f;
-        inline const glm::vec3 CONSOLE{3.0f, 0.0f, 7.4f};
         inline const glm::vec3 SCRAP{2.0f, 0.0f, 11.0f};
         inline const glm::vec3 HUT{-12.0f, 0.0f, 13.0f};
         inline const glm::vec3 TROWELS{3.5f, 0.0f, 5.0f};
         inline const glm::vec3 SPAWN{-4.0f, 0.5f, 9.5f};
         inline const glm::vec3 DACHA{64.0f, 2.0f, -14.0f};     // building plot across the river
-        inline const glm::vec3 PARKING[tune::VEHICLES] = {{8.0f, 0.0f, -9.5f}, {1.0f, 0.0f, -13.0f}, {-7.0f, 0.0f, -16.0f}};
+        inline const glm::vec3 PARKING[tune::VEHICLES] = {{8.0f, 0.0f, -9.5f}, {-8.0f, 0.0f, 0.0f}, {-8.0f, 0.0f, -14.0f}, {2.0f, 0.0f, -14.5f}};
         constexpr float PARKING_YAW = 1.5708f;                 // facing east
     }
 
@@ -48,12 +39,20 @@ namespace rats {
     inline const Heap HEAPS[] = {{yard::SAND, Kind::Sand}, {yard::GRAVEL, Kind::Gravel},
                                  {{78.0f, 0.0f, 6.0f}, Kind::Sand}, {{78.0f, 0.0f, 18.0f}, Kind::Gravel}};
 
+    // Hitboxes of things that do not move by themselves come from their models (PHY-01). Set once before the
+    // first world is built; host and clients use the same files.
+    void set_assets(const std::string& dir);
+    const physics::CollisionMesh* model_mesh(const char* model);   // nullptr (and a log line) if missing
+
     // Static collision of the yard. The same call builds the host world and a client's prediction world.
     void build_level(physics::World* w);
 
     // --- things -----------------------------------------------------------------------------------
     std::vector<physics::BoxPart> prop_shape(Kind k);
     float prop_mass(Kind k, Content c);
+    const char* prop_model(Kind k);
+    // Body of a thing: its mesh while it sits in a slot, boxes while it can move.
+    uint32_t make_prop_body(physics::World* w, const Prop& prop, physics::BodyType type);
     glm::vec3 prop_half_extents(Kind k);
     const char* kind_name(Kind k);
     // Point of the thing closest to p (world space). Openings in panels are open.
@@ -78,7 +77,14 @@ namespace rats {
     inline const glm::vec3 BOOM_PIVOT{0.0f, 1.9f, 1.3f}, CHUTE_PIVOT{0.0f, 1.25f, 2.6f}, ARM_PIVOT{0.0f, 1.1f, -0.55f};
     inline Vehicle& mobile_crane(GameState& s) { return s.vehicles[int(VehicleKind::Crane)]; }
     inline Vehicle& truck(GameState& s) { return s.vehicles[int(VehicleKind::Truck)]; }
+    inline Vehicle& cargo(GameState& s) { return s.vehicles[int(VehicleKind::Cargo)]; }
     inline Vehicle& digger(GameState& s) { return s.vehicles[int(VehicleKind::Digger)]; }
+
+    int mold_of(const GameState& s, uint16_t prop);              // index of the mold, or -1
+    inline const glm::vec3 MOLD_LEVER{-1.6f, 0.3f, -0.45f}, MOLD_VALVE{-1.6f, 0.3f, 0.45f};   // local to a mold
+    constexpr float MOLD_FLOOR = 0.22f;
+    // Whether p is above the tray of a mold (closer than half to its middle, up to 1.8 m over it).
+    bool over_mold(const Prop& mold, glm::vec3 p, float half);
 
     // Hooking points in local space. Middle ones carry the thing level; ends let the rest of it hang.
     std::vector<glm::vec3> lift_points(Kind k);
@@ -110,13 +116,13 @@ namespace rats {
 
     // --- interaction ------------------------------------------------------------------------------
     enum class Act : uint8_t {
-        None, TakeCement, TakeSand, TakeGravel, TakeRebar, FillWater, StartMixer, Crank, FillConcrete,
-        MoldType, Demold, Steam, UseCrane, Mortar, Drive
+        None, TakeCement, TakeSand, TakeGravel, TakeRebar, FillWater, StartMixer, FillConcrete,
+        MoldType, Demold, Steam, Mortar, Drive
     };
 
     struct Interaction {
         Act act = Act::None;
-        int index = 0;              // mold, slot or vehicle; mixers: 0 = station, 1 = truck
+        int index = 0;              // mold, slot or vehicle
     };
 
     Interaction find_interaction(const GameState& s, int player);

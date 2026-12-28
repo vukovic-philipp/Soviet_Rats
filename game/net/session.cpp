@@ -101,6 +101,7 @@ namespace rats {
             w.u8(p.flags);
         }
         for (const Mold& m : s.molds) {
+            w.u16(m.prop);
             w.u8(uint8_t(m.type));
             w.u8(m.rebar);
             w.u8(m.buckets);
@@ -109,9 +110,6 @@ namespace rats {
             w.f32(m.cure);
         }
         w.u8(uint8_t((s.steam[0] ? 1 : 0) | (s.steam[1] ? 2 : 0)));
-        write_mixer(w, s.mixer);
-        write_hoist(w, s.crane.hoist);
-        w.u8(s.crane.operator_player);
         for (int i = 0; i < tune::VEHICLES; i++) {
             const Vehicle& v = s.vehicles[i];
             w.vec(v.pos);
@@ -192,8 +190,9 @@ namespace rats {
             s.props.push_back(p);
         }
         for (Mold& m : s.molds) {
+            m.prop = r.u16();
             const uint8_t type = r.u8();
-            if (type < uint8_t(Kind::PanelWall) || type >= uint8_t(Kind::Count)) return false;
+            if (type < uint8_t(Kind::PanelWall) || type > uint8_t(Kind::PanelSlab)) return false;
             m.type = Kind(type);
             m.rebar = r.u8() != 0;
             m.buckets = r.u8();
@@ -204,9 +203,6 @@ namespace rats {
         const uint8_t steam = r.u8();
         s.steam[0] = steam & 1;
         s.steam[1] = steam & 2;
-        read_mixer(r, &s.mixer);
-        read_hoist(r, &s.crane.hoist);
-        s.crane.operator_player = r.u8();
         for (int i = 0; i < tune::VEHICLES; i++) {
             Vehicle& v = s.vehicles[i];
             v.pos = r.vec();
@@ -453,15 +449,8 @@ namespace rats {
                 p->proxies.erase(it);
                 continue;
             }
-            const std::vector<physics::BoxPart> parts = prop_shape(prop.kind);
-            physics::BoxBodyDesc d;
-            d.parts = parts.data();
-            d.part_count = uint32_t(parts.size());
-            d.pos = prop.pos;
-            d.rot = prop.rot;
-            d.type = physics::Kinematic;
-            d.user = slotted ? STATIC_USER : 0;
-            keep[prop.id] = {physics::body_create(&p->world, d), slotted};
+            // the same shapes as on the host, or the prediction would disagree at every edge
+            keep[prop.id] = {make_prop_body(&p->world, prop, physics::Kinematic), slotted};
         }
         for (const auto& [id, proxy] : p->proxies) physics::body_destroy(&p->world, proxy.body);
         p->proxies = std::move(keep);
@@ -482,7 +471,7 @@ namespace rats {
         }
         const Prop* held = find_prop(s, me.held);
         const float speed = carry_speed(me);
-        const bool frozen = me.dead > 0.0f || me.knocked > 0.0f || (me.flags & PlayerCrane);
+        const bool frozen = me.dead > 0.0f || me.knocked > 0.0f;
         uint32_t ignore = physics::INVALID_BODY;
         if (held) {
             const auto it = p->proxies.find(held->id);

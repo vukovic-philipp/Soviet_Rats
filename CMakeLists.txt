@@ -214,11 +214,13 @@ if (BUILD_TESTING)
     if (TARGET rats_sim)
         add_executable(sim_test tests/sim_test.cpp)
         target_link_libraries(sim_test PRIVATE rats_sim)
+        target_compile_definitions(sim_test PRIVATE RATS_ASSETS="${CMAKE_SOURCE_DIR}/assets")
         foreach (part RANGE 3)   # side by side with ctest -j
             add_test(NAME sim_test_${part} COMMAND sim_test ${part} 4)
         endforeach ()
         add_executable(net_test tests/net_test.cpp)
         target_link_libraries(net_test PRIVATE rats_net)
+        target_compile_definitions(net_test PRIVATE RATS_ASSETS="${CMAKE_SOURCE_DIR}/assets")
         add_test(NAME net_test COMMAND net_test)
     endif ()
     # physics_test builds a mesh by hand, which needs the engine's private mesh type.

@@ -94,7 +94,28 @@ namespace spaghetti::physics {
                                    glm::vec3 pos, glm::quat rot, BodyType type, float scale = 1.0f,
                                    float friction = 0.2f, uint32_t user = 0);
 
+    // The geometry of a glTF file as a collision shape. No GPU involved, so headless code can use it.
+    struct CollisionMesh {
+        std::vector<glm::vec3> verts;
+        std::vector<uint32_t> indices;
+    };
+    bool collision_mesh_load(CollisionMesh* out, const char* gltf_path);
+
+    // A Static or Kinematic body with the exact shape of a mesh. The world keeps one shape per
+    // CollisionMesh, however many bodies use it, so `mesh` must stay where it is while the world lives.
+    struct MeshBodyDesc {
+        const CollisionMesh* mesh = nullptr;
+        glm::vec3 pos{0.0f};
+        glm::quat rot{1.0f, 0.0f, 0.0f, 0.0f};
+        BodyType type = Static;
+        float scale = 1.0f;
+        float friction = 0.8f;
+        uint32_t user = 0;
+    };
+    uint32_t body_create_mesh(World* w, const MeshBodyDesc& d);
+
     void body_destroy(World* w, uint32_t handle);
+    void body_set_friction(World* w, uint32_t handle, float friction);
     void body_set_transform(World* w, uint32_t handle, glm::vec3 pos, glm::quat rot);
     void body_get_transform(World* w, uint32_t handle, glm::vec3* pos, glm::quat* rot);
     void body_set_velocity(World* w, uint32_t, glm::vec3 v);

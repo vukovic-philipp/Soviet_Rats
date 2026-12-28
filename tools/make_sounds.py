@@ -68,6 +68,7 @@ def main():
     write("splat", mix(noise(0.3, 0.9, 5, 0.55), tone(0.25, 150, 0.7, 6, end_freq=40)))
     write("dig", mix(noise(0.45, 0.8, 3, 0.7), tone(0.3, 70, 0.4, 4, end_freq=50)))
     write("engine", mix(tone(0.5, 60, 0.6, 2, "square", 95), noise(0.4, 0.3, 3, 0.9)))
+    write("horn", mix(tone(0.7, 311, 0.3, 0.8, "square"), tone(0.7, 392, 0.3, 0.8, "square")))
     write("buzzer", tone(0.5, 130, 0.5, 1, "square", 115))
     fanfare = []
     for f, d in ((392, 0.16), (392, 0.16), (523, 0.18), (659, 0.18), (784, 0.7)):

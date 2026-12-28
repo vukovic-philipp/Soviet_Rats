@@ -4,6 +4,7 @@
 #include <vector>
 
 #include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
 
 namespace rats {
     constexpr float TERRAIN_CELL = 2.0f;
@@ -23,8 +24,13 @@ namespace rats {
         glm::vec3 pos;
         float yaw = 0.0f;
         float scale = 1.0f;
+        float tilt = 0.0f;                          // about the local Z axis: fences follow the slope
     };
     const std::vector<Placed>& scenery();
+    const char* decor_model(Decor d);
+    bool decor_solid(Decor d);
+    glm::quat decor_rotation(const Placed& p);
+    constexpr float QUARRY_HEAP = 2.0f;             // scale of the heaps in the quarry
 
     // The road from the east gate over the river to the quarry runs along this z.
     constexpr float ROAD_Z = 12.0f;

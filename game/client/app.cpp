@@ -77,19 +77,19 @@ namespace rats::client {
                 sim_place_panel(&sim, id, int(i));
                 if (i < 3) sim.state.slots[i].mortared = true;
             }
-            sim.state.mixer.count[IngCement] = 1;
-            sim.state.mixer.count[IngSand] = 2;
+            truck(sim.state).mixer.count[IngCement] = 1;
+            truck(sim.state).mixer.count[IngSand] = 2;
             sim.state.molds[0].rebar = true;
             sim.state.molds[0].buckets = 2;
             sim.state.molds[0].mix = 0.9f;
             sim.state.molds[0].cure = 0.4f;
             sim.state.molds[1].rebar = true;
-            sim_spawn_prop(&sim, Kind::PanelWindow, {0.6f, 1.05f, -4.0f}, yaw_quat(glm::half_pi<float>()));
+            sim_spawn_prop(&sim, Kind::PanelWindow, {0.9f, 1.05f, -4.6f}, yaw_quat(glm::half_pi<float>()));
             sim_spawn_prop(&sim, Kind::Cement, {-9.0f, 0.2f, 2.2f});
             sim_spawn_prop(&sim, Kind::Sand, {-9.8f, 0.2f, 2.0f});
             sim_spawn_prop(&sim, Kind::Gravel, {-9.4f, 0.2f, 2.8f});
             sim_spawn_prop(&sim, Kind::Rebar, {-2.0f, 0.3f, 1.0f});
-            const glm::vec3 spots[4] = {{0.5f, 0.45f, 3.4f}, {-6.2f, 0.45f, 1.0f}, {2.6f, 0.45f, 2.6f}, {-1.8f, 0.6f, 4.0f}};
+            const glm::vec3 spots[4] = {{0.5f, 0.45f, 3.4f}, {-6.2f, 0.45f, 1.0f}, {2.6f, 0.45f, 2.6f}, {-1.5f, 0.75f, 4.6f}};
             const float yaws[4] = {0.5f, -1.6f, 0.2f, 1.2f};
             for (int i = 0; i < 4; i++) sim_teleport_player(&sim, i, spots[i], yaws[i]);
             if (app->options.view == "crane") {
@@ -127,13 +127,22 @@ namespace rats::client {
                 app->yaw = in.yaw;
                 app->pitch = in.pitch;
             }
-            if (app->options.view == "cab" || app->options.view == "crane" || app->options.view == "seat") {
+            const std::string& view = app->options.view;
+            if (view == "cab" || view == "crane" || view == "seat" || view == "haul") {
                 PlayerInput in;
                 Player& me = sim.state.players[0];
-                me.vehicle = uint8_t(app->options.view == "cab" ? VehicleKind::Digger : VehicleKind::Crane);
+                me.vehicle = uint8_t(view == "cab" ? VehicleKind::Digger : view == "haul" ? VehicleKind::Cargo : VehicleKind::Crane);
                 sim.state.vehicles[me.vehicle].driver = 0;
+                if (view == "haul") {
+                    const Vehicle& v = cargo(sim.state);
+                    sim_move_prop(&sim, sim.state.molds[1].prop, v.pos + v.rot * glm::vec3(0, 1.25f, 1.6f), v.rot * yaw_quat(1.5708f));
+                }
                 in.presses[PressThrow]++;
-                for (int i = 0; i < 60; i++) { in.move_y = me.vehicle ? 0.5f : -1.0f; sim_set_input(&sim, 0, in); sim_step(&sim); }
+                for (int i = 0; i < 60; i++) {
+                    in.move_y = view == "cab" ? 0.5f : view == "haul" ? 0.6f : -1.0f;
+                    sim_set_input(&sim, 0, in);
+                    sim_step(&sim);
+                }
             }
             if (app->options.view == "grave") {
                 sim_teleport_player(&sim, 0, {14, 0.45f, 8}, 0.0f);
@@ -240,7 +249,6 @@ namespace rats::client {
                 h->hook = glm::mix(from.hook, h->hook, t);
                 h->tip = glm::mix(from.tip, h->tip, t);
             };
-            hoist(&out.crane.hoist, a.crane.hoist);
             for (int i = 0; i < tune::VEHICLES; i++) {
                 const Vehicle& from = a.vehicles[i];
                 Vehicle& v = out.vehicles[i];
@@ -256,8 +264,9 @@ namespace rats::client {
             return out;
         }
 
-        // MOV-01: the camera sits in the rat's eyes, also at the wheel. Only the dead look at themselves.
-        void update_camera(App* app, engine::Engine* e, const GameState& view) {
+        // MOV-01: on foot the camera sits in the rat's eyes. VEH-01: at the wheel it circles the vehicle.
+        // The dead look at themselves.
+        void update_camera(App* app, engine::Engine* e, const GameState& view, float dt) {
             const Player& me = view.players[app->local];
             if (me.dead > 0.0f) {
                 const float t = float(app->clock) * 0.35f;
@@ -267,20 +276,43 @@ namespace rats::client {
                 renderer::renderer_set_camera(&e->renderer, app->camera, std::atan2(d.x, -d.z), std::asin(d.y));
                 return;
             }
-            app->camera = me.vehicle != NOBODY ? vehicle_eye(view, me.vehicle) : eye_of(me);
+            if (me.vehicle != NOBODY) {
+                const Vehicle& v = view.vehicles[me.vehicle];
+                const glm::vec3 back = -look_dir(app->yaw, app->pitch);
+                const glm::vec3 target = v.pos + glm::vec3(0, VehicleKind(me.vehicle) == VehicleKind::Crane ? 3.0f : 2.0f, 0);
+                float wanted = VehicleKind(me.vehicle) == VehicleKind::Crane ? (v.working ? 13.0f : 10.0f) : VehicleKind(me.vehicle) == VehicleKind::Cargo ? 10.0f : 8.0f;
+                physics::World* world = app->mode == Mode::Hosting ? &app->sim->world : &app->predictor.world;
+                const uint32_t own = app->mode == Mode::Hosting ? app->sim->vehicles[me.vehicle].body.body : app->predictor.vehicles[me.vehicle];
+                physics::RayHit hit{};
+                if (world->impl && physics::world_raycast(world, target, back, wanted, &hit, own) && hit.user == STATIC_USER)
+                    wanted = std::max(2.5f, hit.distance - 0.4f);
+                // in at once, so nothing blocks the view; out gently
+                app->orbit = wanted < app->orbit ? wanted : app->orbit + (wanted - app->orbit) * (1.0f - std::exp(-3.0f * dt));
+                app->camera = target + back * app->orbit;
+                app->camera.y = std::max(app->camera.y, ground_height(app->camera.x, app->camera.z) + 0.35f);
+                renderer::renderer_set_camera(&e->renderer, app->camera, app->yaw, app->pitch);
+                return;
+            }
+            app->camera = eye_of(me);
             if (me.knocked > 0.0f) app->camera.y -= 0.45f;
             renderer::renderer_set_camera(&e->renderer, app->camera, app->yaw, app->pitch);
         }
 
-        // The driver's view turns with the cab.
+        // The driver's view turns with the vehicle (and with its boom or arm); the mouse turns it further.
         void follow_seat(App* app, const GameState& view) {
             const Player& me = view.players[app->local];
             const int seat = me.vehicle == NOBODY ? -1 : int(me.vehicle);
             if (seat >= 0) {
                 const float yaw = vehicle_yaw(view, seat);
-                if (seat != app->seat) { app->yaw = yaw; app->pitch = 0.0f; }
-                else app->yaw = std::remainder(app->yaw + std::remainder(yaw - app->seat_yaw, glm::two_pi<float>()), glm::two_pi<float>());
+                if (seat != app->seat) {
+                    // from beside the boom, or it would hide its own hook
+                    app->yaw = VehicleKind(seat) == VehicleKind::Crane ? yaw - 0.55f : yaw;
+                    app->pitch = -0.28f;
+                    app->orbit = 5.0f;
+                } else app->yaw = std::remainder(app->yaw + std::remainder(yaw - app->seat_yaw, glm::two_pi<float>()), glm::two_pi<float>());
                 app->seat_yaw = yaw;
+            } else if (app->seat >= 0) {
+                app->pitch = 0.0f;               // back on our own feet
             }
             app->seat = seat;
         }
@@ -289,7 +321,8 @@ namespace rats::client {
             const struct { const char* name; glm::vec3 eye, at; } shots[] = {
                 {"yard", {-9, 9, 19}, {-3, 0.3f, -2}}, {"site", {1.5f, 4.2f, 8.5f}, {3, 0.8f, 0}},
                 {"crane", {16, 5, 4}, {4, 1.5f, -5}},
-                {"truck", {-2.5f, 1.6f, -8.5f}, {1, 1.2f, -13}}, {"river", {24, 6, 24}, {48, -1, 8}}, {"hill", {-40, 14, 20}, {-62, 6, -22}}, {"dacha", {58, 6, 2}, {66, 2.5f, -14}}};
+                {"truck", {-12.8f, 1.7f, 4.4f}, {-8, 1.3f, 0}}, {"cargo", {8.6f, 1.9f, -18.6f}, {2.6f, 1.2f, -14.5f}}, {"mold", {-5.2f, 1.7f, 2.0f}, {-1.4f, 0.3f, 4.6f}},
+                {"river", {24, 6, 24}, {48, -1, 8}}, {"hill", {-40, 14, 20}, {-62, 6, -22}}, {"dacha", {58, 6, 2}, {66, 2.5f, -14}}};
             for (const auto& shot : shots) {
                 if (app->options.view != shot.name) continue;
                 const glm::vec3 d = glm::normalize(shot.at - shot.eye);
@@ -314,12 +347,14 @@ namespace rats::client {
 
         void loops(App* app, const GameState& s, float dt) {
             const auto near = [&](glm::vec3 p) { return glm::clamp(1.2f - glm::distance(p, app->camera) / 22.0f, 0.0f, 1.0f); };
-            audio::audio_set_loop(&app->audio, app->loop_mixer, s.mixer.state == MixerState::Mixing, 0.7f * near(yard::MIXER));
+            const Vehicle& lorry = s.vehicles[int(VehicleKind::Truck)];
+            audio::audio_set_loop(&app->audio, app->loop_mixer, lorry.mixer.state == MixerState::Mixing, 0.7f * near(lorry.pos));
             const bool steam = s.steam[0] || s.steam[1];
-            audio::audio_set_loop(&app->audio, app->loop_steam, steam, 0.6f * near(yard::VALVE[s.steam[0] ? 0 : 1]));
-            const bool moving = glm::distance(s.crane.hoist.tip, app->last_hook) > dt * 0.3f;
-            audio::audio_set_loop(&app->audio, app->loop_crane, moving, 0.5f * near(s.crane.hoist.hook));
-            app->last_hook = s.crane.hoist.tip;
+            audio::audio_set_loop(&app->audio, app->loop_steam, steam, 0.6f * (steam && find_prop(s, s.molds[s.steam[0] ? 0 : 1].prop) ? near(find_prop(s, s.molds[s.steam[0] ? 0 : 1].prop)->pos) : 0.0f));
+            const Vehicle& lifter = s.vehicles[int(VehicleKind::Crane)];
+            const bool moving = lifter.driver != NOBODY && lifter.working && glm::distance(s.vehicles[int(VehicleKind::Crane)].hoist.tip, app->last_hook) > dt * 0.3f;
+            audio::audio_set_loop(&app->audio, app->loop_crane, moving, 0.5f * near(s.vehicles[int(VehicleKind::Crane)].hoist.hook));
+            app->last_hook = s.vehicles[int(VehicleKind::Crane)].hoist.tip;
             float motor = 0.0f;
             for (const Vehicle& v : s.vehicles)
                 if (v.driver != NOBODY) motor = std::max(motor, near(v.pos) * (0.35f + 0.05f * std::min(8.0f, glm::length(v.vel))));
@@ -354,8 +389,14 @@ namespace rats::client {
                 app->camera = eye;
                 renderer::renderer_set_camera(&e->renderer, eye, std::atan2(-eye.x, eye.z), -0.42f);
                 GameState empty;
-                empty.crane.hoist.tip = {5.0f, tune::CRANE_TIP, 0.0f};
-                empty.crane.hoist.hook = {5.0f, 4.0f, 0.0f};
+                for (int i = 0; i < 2; i++) {
+                    Prop mold;
+                    mold.id = uint16_t(i + 1);
+                    mold.kind = Kind::Mold;
+                    mold.pos = yard::MOLD_HOME[i];
+                    empty.props.push_back(mold);
+                    empty.molds[i].prop = mold.id;
+                }
                 for (int i = 0; i < tune::VEHICLES; i++) {
                     Vehicle& v = empty.vehicles[i];
                     v.pos = yard::PARKING[i];
@@ -383,7 +424,7 @@ namespace rats::client {
                 const bool ready = app->mode == Mode::Hosting || app->net.link == Link::Connected;
                 if (ready && !app->current.slots.empty()) {
                     follow_seat(app, view);
-                    update_camera(app, e, view);
+                    update_camera(app, e, view, dt);
                     if (app->options.staged()) stage_camera(app, e);
                     draw_world(app, e, view, dt);
                     draw_hud(app, e, view);

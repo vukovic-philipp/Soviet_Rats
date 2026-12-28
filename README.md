@@ -3,7 +3,7 @@
 A physics co-op game for 2 to 4 rats in hard hats who build prefabricated apartment blocks for the
 **Soviet Onion**, an invented state with a great many onions and very little patience.
 
-You see the yard through a rat's eyes. Mix concrete, reinforce the mold, pour, stamp out the bubbles, steam it, crane the panel into place, mortar it.
+You see the yard through a rat's eyes, and your vehicle from outside. Mix concrete, reinforce the mold, pour, stamp out the bubbles, steam it, crane the panel into place, mortar it.
 
 ![The build site](docs/screenshot.png)
 
@@ -28,13 +28,15 @@ forward that port, or everyone joins the same virtual LAN.
 
 ## How to build a wall
 
-1. Take cement, sand and gravel from the piles and drop them into the mixer: **1 : 2 : 2**, plus **1** bucket of water from the tap.
-2. Pull the mixer lever. Holding **E** at the crank doubles the speed.
-3. Carry empty buckets to the chute to fill them.
-   (Or do it wholesale: the excavator shovels sand and gravel, the cement truck mixes and pours.)
+1. Take cement, sand and gravel from the piles and drop them into the hopper at the back of the **cement truck**:
+   **1 : 2 : 2**, plus **1** bucket of water from the tap. Lift things before you walk up to it. The excavator can
+   shovel sand and gravel in, four at a time.
+2. Press **E** at the hopper to start the drum.
+3. Pour straight from the truck's chute into a mold, or press **E** at the chute to fill empty buckets.
 4. At a mold, pick the panel type with its lever. Drop in rebar, then two buckets of concrete.
 5. Jump on the wet concrete. Hold **E** at the steam valve to cure faster.
-6. Pull the mold lever to demold. Drag the panel together, or lift it with a crane, into a blue ghost.
+   Molds have casters: grab one to push it, or put it on a truck and cast where you build.
+6. Pull the mold lever to demold. Drag the panel together, or lift it with the mobile crane, into a blue ghost.
 7. Pick up a trowel and press **E** on the panel.
 
 ## Weight
@@ -46,17 +48,18 @@ swing on a real cable, and a slab hooked at one edge lifts only there.
 ## Ways to die
 
 Falling or tipping panels, vehicles, falls from more than about five and a half metres, the river (rats cannot
-swim) and the running mixer. The state sends a replacement after a few seconds and deducts the funeral.
+swim) and the hopper of the running cement truck. The state sends a replacement after a few seconds and deducts the funeral.
 
 ## Vehicles
 
-They are parked in the north of the yard. **E** gets in and out, **right mouse** switches between driving and
+You see them from outside; the mouse turns the camera. **E** gets in and out, **right mouse** switches between driving and
 the machine's tool, **F5** has it towed home.
 
 | | Tool |
 |---|---|
 | Mobile crane | A/D swing, W/S lower and raise the boom, Shift+W/S extend, Space/Ctrl hook, left mouse hooks and releases |
 | Cement truck | throw ingredients (or an excavator load) in at the back, **R** starts the drum, A/D swing the chute, hold Space to pour |
+| Cargo truck | hauls molds, panels and rats on its bed; left mouse is the horn |
 | Excavator | A/D swing, W/S reach, Space/Ctrl up and down, left mouse digs in a heap and dumps |
 
 ## Controls

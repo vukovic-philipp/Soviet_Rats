@@ -29,7 +29,7 @@ namespace rats::client {
         int contract = 0;
         bool host = false, join = false;
         std::string screenshot;        // render a staged scene to this BMP and quit
-        std::string view = "yard";     // menu | yard | site | crane | eyes | cab | seat | truck | river | hill | dacha | grave
+        std::string view = "yard";     // menu | yard | site | crane | eyes | cab | seat | haul | truck | cargo | mold | river | hill | dacha | grave
         float seconds = 0.0f;          // > 0: hidden window, quit after this long (automated runs)
         bool hidden() const { return seconds > 0.0f || !screenshot.empty(); }
         bool staged() const { return !screenshot.empty() && seconds <= 0.0f; }
@@ -70,6 +70,7 @@ namespace rats::client {
         float yaw = 0.0f, pitch = 0.0f;
         int seat = -1;                     // vehicle we sat in last frame
         float seat_yaw = 0.0f;
+        float orbit = 8.0f;                // distance of the camera behind a vehicle
         bool paused = false, show_help = true;
         glm::vec3 camera{0.0f, 6.0f, 16.0f};
 

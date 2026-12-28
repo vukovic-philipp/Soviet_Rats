@@ -12,7 +12,7 @@ Read `docs/GDD.md` first: requirement IDs, constants and invariants live there.
 
 Automated checks without a visible window:
 
-    build\bin\SovietRats.exe --screenshot shot.bmp --view site         # menu | yard | site | crane | eyes | cab | seat | truck | river | hill | dacha | grave
+    build\bin\SovietRats.exe --screenshot shot.bmp --view site         # menu | yard | site | crane | eyes | cab | seat | haul | truck | cargo | mold | river | hill | dacha | grave
     build\bin\SovietRats.exe --host 2 --seconds 10
     build\bin\SovietRats.exe --join 127.0.0.1 --seconds 5 --screenshot join.bmp
 
@@ -27,7 +27,7 @@ Look at a screenshot after any change to rendering, HUD or assets.
 | `game/sim/rules.cpp` | yard layout, shapes, contracts, snapping, interaction, movement (shared by host and client) |
 | `game/sim/terrain.cpp` | height of the land, river, trees, fence: shared, deterministic |
 | `game/sim/sim.cpp` | authoritative simulation: rats, pulls (paws and cables), stations, deaths |
-| `game/sim/vehicles.cpp` | hoists, mobile crane, cement truck, excavator |
+| `game/sim/vehicles.cpp` | cable, mobile crane, cement truck, excavator, cargo truck |
 | `game/sim/tuning.hpp` | every tunable number |
 | `game/net/` | wire format, host, client, prediction |
 | `game/client/` | menu, camera, drawing, HUD, sound |
@@ -36,8 +36,11 @@ Look at a screenshot after any change to rendering, HUD or assets.
 ## Rules
 
 - A new field in `GameState` must also be added to `write_state` / `read_state` and bump `PROTOCOL_VERSION`.
-- A new station needs: collision in `build_level`, a model in `make_assets.py`, its name in `MODELS`
-  (`client/scene.cpp`), drawing in `draw_stations`, and a test.
+- A new static thing needs: a model in `make_assets.py`, `place(...)` in `build_level` (its hitbox is the model),
+  its name in `MODELS` (`client/scene.cpp`), drawing in `draw_stations`, and a test.
+- Static and kinematic bodies use the model's mesh; dynamic ones use boxes that must match the model
+  (`prop_shape`, `vehicle_shape`). Call `set_assets` before building a world.
+- Model parts must touch each other: `make_assets.py` lists floating parts and fails.
 - Ground is not flat: use `ground_height(x, z)`, never y = 0, outside the levelled yard.
 - Move held or hanging things only through `apply_pulls`; do not set their velocity.
 - Panel openings are defined twice and must match: `prop_shape` (rules.cpp) and `panels()` (make_assets.py).

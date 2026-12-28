@@ -21,27 +21,12 @@ namespace rats {
             s.events[seq % EVENT_HISTORY] = {seq, sound, pos};
         }
 
-        uint32_t make_body(Sim* sim, const Prop& prop, physics::BodyType type) {
-            const std::vector<physics::BoxPart> parts = prop_shape(prop.kind);
-            physics::BoxBodyDesc d;
-            d.parts = parts.data();
-            d.part_count = uint32_t(parts.size());
-            d.pos = prop.pos;
-            d.rot = prop.rot;
-            d.type = type;
-            d.mass = prop_mass(prop.kind, prop.content);
-            d.friction = is_panel(prop.kind) ? 0.6f : 0.8f;
-            d.user = type == physics::Static ? STATIC_USER : 0;
-            d.continuous = type != physics::Static;   // the ground is a thin mesh
-            return physics::body_create(&sim->world, d);
-        }
-
         // Replaces the body: used when a panel is seated or shaken loose, and when a bucket changes weight.
         void rebuild_body(Sim* sim, Prop& prop) {
             Body& b = sim->bodies[prop.id];
             physics::body_destroy(&sim->world, b.handle);
             b.mass = prop_mass(prop.kind, prop.content);
-            b.handle = make_body(sim, prop, (prop.flags & PropSlotted) ? physics::Static : physics::Dynamic);
+            b.handle = make_prop_body(&sim->world, prop, physics::Dynamic);
         }
 
         void set_content(Sim* sim, Prop& prop, Content c, float quality) {
@@ -65,7 +50,10 @@ namespace rats {
             p.held = 0;
             if (!prop) return;
             Body& b = sim->bodies[prop->id];
-            if (holders(sim, prop->id) == 0) prop->flags &= uint8_t(~PropHeld);
+            if (holders(sim, prop->id) == 0) {
+                prop->flags &= uint8_t(~PropHeld);
+                if (prop->kind == Kind::Mold) physics::body_set_friction(&sim->world, b.handle, MOLD_BRAKED);
+            }
             if (thrown) {
                 const glm::vec3 dir = look_dir(p.yaw, std::min(1.4f, p.pitch + 0.2f));
                 // heavy things barely budge
@@ -104,7 +92,7 @@ namespace rats {
             rt.grip = grip;
             rt.slip = 0.0f;
             const float d = glm::distance(prop->pos + prop->rot * grip, eye_of(p));
-            rt.hold = glm::clamp(d, is_panel(prop->kind) ? 0.85f : HOLD_NEAR, HOLD_FAR);
+            rt.hold = is_heavy(prop->kind) || prop->kind == Kind::Rebar ? glm::clamp(d, is_heavy(prop->kind) ? 0.85f : HOLD_NEAR, HOLD_FAR) : HOLD_LIGHT;
             rt.pose = is_tool(prop->kind) ? glm::quat(1, 0, 0, 0)
                                           : glm::inverse(yaw_quat(p.yaw)) * levelled(prop->kind, prop->rot);
             emit(sim, Sound::Grab, p.pos);
@@ -134,7 +122,6 @@ namespace rats {
             float rope = -1.0f;          // cable length, < 0 for paws
             float limit = 0.0f;          // impulse per step
             glm::vec3 total{0.0f};
-            int hoist = -1;
         };
 
         // MOV-03/04, ASM-04: pulls act where the thing was grabbed and have limited force, so a bar held
@@ -149,8 +136,10 @@ namespace rats {
                 const Body& b = sim->bodies[prop.id];
                 const int n = holders(sim, prop.id);
                 if (n == 0) prop.flags &= uint8_t(~PropHeld);
+                if (prop.kind == Kind::Mold)                      // casters roll while somebody pushes, then brake
+                    physics::body_set_friction(&sim->world, b.handle, n ? MOLD_ROLLING : MOLD_BRAKED);
 
-                Pull pulls[MAX_PLAYERS + 2];
+                Pull pulls[MAX_PLAYERS + 1];
                 int count = 0;
                 float wrist = 0.0f;
                 glm::quat pose = prop.rot;
@@ -161,7 +150,7 @@ namespace rats {
                     Pull& pull = pulls[count];
                     pull.at = prop.pos + prop.rot * rt.grip;
                     glm::vec3 target = eye_of(p) + look_dir(p.yaw, p.pitch) * rt.hold;
-                    if (!is_panel(prop.kind)) target.y -= 0.18f;      // below the line of sight
+                    if (!is_heavy(prop.kind)) target.y -= 0.18f;      // below the line of sight
                     target.y = std::max(target.y, ground_height(target.x, target.z) + 0.1f);
                     const glm::vec3 d = target - pull.at;
                     const float gap = glm::length(d);
@@ -169,7 +158,7 @@ namespace rats {
                     rt.slip = gap > GRIP_BREAK ? rt.slip + DT : 0.0f;
                     if (rt.slip > 0.5f || gap > GRIP_BREAK * 2.0f) { release(sim, i, false); continue; }
 
-                    const float share = b.mass / float(n) * ((prop.flags & PropOnCrane) ? 0.3f : 1.0f);
+                    const float share = b.mass / float(n) * ((prop.flags & PropOnCrane) ? 0.3f : prop.kind == Kind::Mold ? 0.4f : 1.0f);
                     const float drag = glm::clamp(share / 150.0f + std::max(0.0f, gap - 0.45f) * 0.6f, 0.0f, 1.0f);
                     p.drag += (drag - p.drag) * 0.15f;
                     // the heavier, the lazier it follows
@@ -177,19 +166,17 @@ namespace rats {
                     pull.target = clamp_length(d * gain, 5.0f) + p.vel * (share < 40.0f ? 0.9f : 0.5f);
                     pull.limit = RAT_CARRY_FORCE * DT;
                     if (wrist == 0.0f) pose = yaw_quat(p.yaw) * rt.pose;
-                    wrist += is_panel(prop.kind) ? RAT_WRIST_PANEL : RAT_WRIST;
+                    wrist += is_heavy(prop.kind) ? RAT_WRIST_PANEL : RAT_WRIST;
                     count++;
                 }
-                for (int h = 0; h < 2; h++) {
-                    const Hoist& hoist = hoist_of(sim, h);
-                    if (hoist.attached != prop.id) continue;
+                const Hoist& hoist = mobile_crane(s).hoist;
+                if (hoist.attached == prop.id) {
                     Pull& pull = pulls[count++];
-                    pull.at = prop.pos + prop.rot * sim->hoists[h].grip;
+                    pull.at = prop.pos + prop.rot * sim->hoist.grip;
                     pull.target = hoist.tip;
-                    pull.vel = (hoist.tip - sim->hoists[h].last_tip) / DT;
+                    pull.vel = (hoist.tip - sim->hoist.last_tip) / DT;
                     pull.rope = hoist.rope;
                     pull.limit = CABLE_FORCE * DT;
-                    pull.hoist = h;
                 }
 
                 for (int round = 0; round < 6; round++) {
@@ -216,7 +203,7 @@ namespace rats {
                         // paws also resist tipping and spinning, up to a point
                         glm::vec3 spin;
                         physics::body_get_velocity(&sim->world, b.handle, nullptr, &spin);
-                        const float limit = is_panel(prop.kind) ? 1.8f : 8.0f;
+                        const float limit = is_heavy(prop.kind) ? 1.8f : 8.0f;
                         const glm::vec3 change = turn_towards(prop.rot, pose, 7.0f, limit) - spin;
                         const glm::mat3 inertia = glm::inverse(physics::body_inverse_inertia(&sim->world, b.handle));
                         physics::body_add_angular_impulse(&sim->world, b.handle, clamp_length(inertia * change, wrist * DT / 6.0f));
@@ -224,7 +211,7 @@ namespace rats {
                 }
                 // the mobile crane feels its load
                 for (int k = 0; k < count; k++)
-                    if (pulls[k].hoist == 1)
+                    if (pulls[k].rope >= 0.0f)
                         physics::body_add_impulse_at(&sim->world, sim->vehicles[int(VehicleKind::Crane)].body.body,
                                                      -pulls[k].total, pulls[k].target);
             }
@@ -249,30 +236,9 @@ namespace rats {
             return false;
         }
 
-        void operate_gantry(Sim* sim, const PlayerInput& in) {
-            Hoist& h = sim->state.crane.hoist;
-            glm::vec3& speed = sim->hoists[0].trolley;
-            const glm::vec3 fwd = forward_of(in.yaw);
-            const glm::vec3 right(std::cos(in.yaw), 0.0f, std::sin(in.yaw));
-            const glm::vec3 wanted = (fwd * glm::clamp(in.move_y, -1.0f, 1.0f) + right * glm::clamp(in.move_x, -1.0f, 1.0f)) * CRANE_SPEED;
-            speed += (wanted - speed) * std::min(1.0f, DT * 4.0f);
-            h.tip += speed * DT;
-            if (in.buttons & BtnJump) h.rope -= CRANE_LIFT_SPEED * DT;
-            if (in.buttons & BtnDown) h.rope += CRANE_LIFT_SPEED * DT;
-            h.tip.x = glm::clamp(h.tip.x, yard::CRANE_MIN_X, yard::CRANE_MAX_X);
-            h.tip.z = glm::clamp(h.tip.z, yard::CRANE.z - yard::CRANE_HALF_Z, yard::CRANE.z + yard::CRANE_HALF_Z);
-            h.rope = glm::clamp(h.rope, ROPE_MIN, CRANE_TIP - 0.2f);
-        }
-
-        void leave_crane(Sim* sim, int player) {
-            sim->state.crane.operator_player = NOBODY;
-            sim->state.players[player].flags &= uint8_t(~PlayerCrane);
-        }
-
         // Lets go of everything: paws, levers, steering wheels.
         void drop_all(Sim* sim, int player) {
             release(sim, player, false);
-            if (sim->state.crane.operator_player == player) leave_crane(sim, player);
             if (sim->state.players[player].vehicle != NOBODY) vehicle_leave(sim, player);
         }
 
@@ -368,12 +334,17 @@ namespace rats {
             mixer_pour(sim, m, at);
         }
 
+        glm::vec3 mold_at(const Sim* sim, int index) {
+            const Prop* p = find_prop(sim->state, sim->state.molds[index].prop);
+            return p ? p->pos : glm::vec3(0.0f);
+        }
+
         bool mold_pour(Sim* sim, int index, float quality) {
             Mold& mold = sim->state.molds[index];
             if (mold.buckets >= BUCKETS_PER_PANEL || mold.cure >= 1.0f) return false;
             mold.mix = (mold.mix * float(mold.buckets) + quality) / float(mold.buckets + 1);
             mold.buckets++;
-            emit(sim, Sound::Pour, yard::MOLD[index]);
+            emit(sim, Sound::Pour, mold_at(sim, index));
             return true;
         }
 
@@ -381,24 +352,38 @@ namespace rats {
             Mold& m = sim->state.molds[index];
             int panels = 0;
             for (const Prop& p : sim->state.props) panels += is_panel(p.kind);
-            if (panels >= MAX_PANELS) { emit(sim, Sound::Buzzer, yard::MOLD[index]); return; }
+            if (panels >= MAX_PANELS) { emit(sim, Sound::Buzzer, mold_at(sim, index)); return; }
 
             const Kind kind = m.type;
             const float quality = glm::clamp(m.mix * 0.8f + m.tamp - (m.rebar ? 0.0f : REBAR_PENALTY), 0.0f, 1.0f);
-            // the tipping table stands walls up beside the mold; slabs stay flat above it
-            const bool slab = kind == Kind::PanelSlab;
-            const glm::vec3 pos = yard::MOLD[index] + (slab ? glm::vec3(0, 0.45f, 0) : glm::vec3(2.3f, PANEL_H / 2 + 0.05f, 0));
-            const uint16_t id = sim_spawn_prop(sim, kind, pos, slab ? glm::quat(1, 0, 0, 0) : yaw_quat(glm::half_pi<float>()));
+            // The tipping table stands walls up beside the mold. Slabs, and walls that have no room there
+            // (the mold is on a truck, or something is in the way), come out lying flat above it.
+            const Prop base = *find_prop(sim->state, m.prop);
+            const glm::vec3 beside = base.pos + base.rot * glm::vec3(1.75f, 0.0f, 0.0f);
+            const float ground = ground_height(beside.x, beside.z);
+            bool room = kind != Kind::PanelSlab && std::fabs(base.pos.y - ground) < 0.4f && (base.rot * Y_AXIS).y > 0.95f;
+            for (int k = 0; k < VEHICLES; k++) {
+                const glm::vec3 near = vehicle_closest(sim->state.vehicles[k], k, beside + glm::vec3(0, 1, 0));
+                room = room && glm::length(glm::vec2(near.x - beside.x, near.z - beside.z)) > 1.3f;
+            }
+            for (const Prop& p : sim->state.props)
+                if (is_heavy(p.kind) && p.id != base.id) room = room && glm::distance(p.pos, beside) > 1.8f;
+            const float yaw = std::atan2((base.rot * glm::vec3(0, 0, 1)).z, (base.rot * glm::vec3(0, 0, 1)).x);
+            const glm::quat flat = kind == Kind::PanelSlab ? glm::quat(1, 0, 0, 0)
+                                                           : glm::angleAxis(-glm::half_pi<float>(), glm::vec3(1, 0, 0));
+            const glm::vec3 pos = room ? glm::vec3(beside.x, ground + PANEL_H / 2 + 0.03f, beside.z)
+                                       : base.pos + base.rot * glm::vec3(0, 0.62f, 0);
+            const uint16_t id = sim_spawn_prop(sim, kind, pos, room ? yaw_quat(yaw) : base.rot * flat);
             find_prop(sim->state, id)->quality = quality;
             const Kind type = m.type;
             m = Mold{};
             m.type = type;
+            m.prop = base.id;
             emit(sim, Sound::Clunk, pos);
         }
 
         void use(Sim* sim, int player) {
             Player& p = sim->state.players[player];
-            if (sim->state.crane.operator_player == player) { leave_crane(sim, player); return; }
             const Interaction it = find_interaction(sim->state, player);
             switch (it.act) {
                 case Act::TakeCement: dispense(sim, player, Kind::Cement); break;
@@ -410,34 +395,27 @@ namespace rats {
                     emit(sim, Sound::Splash, yard::TAP);
                     break;
                 case Act::StartMixer: {
-                    Mixer& m = it.index ? truck(sim->state).mixer : sim->state.mixer;
+                    Mixer& m = truck(sim->state).mixer;
                     m.state = MixerState::Mixing;
                     m.progress = 0.0f;
-                    emit(sim, Sound::Clunk, it.index ? truck(sim->state).pos : yard::LEVER);
+                    emit(sim, Sound::Clunk, truck(sim->state).pos);
                     break;
                 }
                 case Act::FillConcrete:
-                    if (it.index) fill_concrete(sim, *find_prop(sim->state, p.held), truck(sim->state).mixer, chute_tip(truck(sim->state)));
-                    else fill_concrete(sim, *find_prop(sim->state, p.held), sim->state.mixer, yard::SPOUT);
+                    fill_concrete(sim, *find_prop(sim->state, p.held), truck(sim->state).mixer, chute_tip(truck(sim->state)));
                     break;
                 case Act::Drive: vehicle_enter(sim, player, it.index); break;
                 case Act::MoldType: {
                     Mold& m = sim->state.molds[it.index];
                     m.type = m.type == Kind::PanelSlab ? Kind::PanelWall : Kind(int(m.type) + 1);
-                    emit(sim, Sound::Click, yard::MOLD[it.index]);
+                    emit(sim, Sound::Click, mold_at(sim, it.index));
                     break;
                 }
                 case Act::Demold: demold(sim, it.index); break;
-                case Act::UseCrane:
-                    sim->state.crane.operator_player = uint8_t(player);
-                    p.flags |= PlayerCrane;
-                    emit(sim, Sound::Click, yard::CONSOLE);
-                    break;
                 case Act::Mortar:
                     sim->state.slots[size_t(it.index)].mortared = true;
                     emit(sim, Sound::Tamp, p.pos);
                     break;
-                case Act::Crank:
                 case Act::Steam:
                 case Act::None: break;
             }
@@ -448,7 +426,9 @@ namespace rats {
                 && p.pos.y >= lo && p.pos.y <= hi;
         }
 
-        // Things that end up in the mixer, a mold or the scrap bin, or that leave the yard.
+        bool comes_home(Kind k) { return is_tool(k) || k == Kind::Mold; }
+
+        // Things that end up in a drum, a mold or the scrap bin, or that leave the yard.
         void zones(Sim* sim) {
             std::vector<uint16_t> gone;
             for (size_t i = 0; i < sim->state.props.size(); i++) {
@@ -461,11 +441,11 @@ namespace rats {
                 const float ground = ground_height(prop.pos.x, prop.pos.z);
                 const bool sunk = prop.pos.y < WATER_LEVEL - 0.4f && ground < WATER_LEVEL;
                 if (std::fabs(prop.pos.x) > WORLD_HALF || std::fabs(prop.pos.z) > WORLD_HALF || prop.pos.y < ground - 1.0f || (sunk && !held)) {
-                    if (is_tool(prop.kind)) sim_move_prop(sim, prop.id, b.home);
+                    if (comes_home(prop.kind)) sim_move_prop(sim, prop.id, b.home);
                     else gone.push_back(prop.id);
                     continue;
                 }
-                if (!held && in_zone(prop, yard::SCRAP, is_panel(prop.kind) ? 1.5f : 0.75f, -0.5f, is_panel(prop.kind) ? 2.3f : 1.0f)) {
+                if (!held && prop.kind != Kind::Mold && in_zone(prop, yard::SCRAP, is_panel(prop.kind) ? 1.5f : 0.75f, -0.5f, is_panel(prop.kind) ? 2.3f : 1.0f)) {
                     emit(sim, Sound::Clunk, yard::SCRAP);
                     if (is_tool(prop.kind)) {
                         if (prop.content != Content::Empty) set_content(sim, prop, Content::Empty, 0.0f);
@@ -476,29 +456,21 @@ namespace rats {
                     continue;
                 }
 
-                // PRD-01 mixer intake, VEH-03 truck hopper
+                // VEH-03: the hopper of the cement truck
                 bool consumed = false;
-                Mixer& mix = sim->state.mixer;
                 Vehicle& lorry = truck(sim->state);
-                if ((in_zone(prop, yard::MIXER, 0.95f, 0.6f, 2.8f) && mixer_take(sim, mix, MIXER_CAPACITY, prop, yard::MIXER, &consumed))
-                    || (glm::distance(prop.pos, hopper(lorry)) < 0.95f && mixer_take(sim, lorry.mixer, TRUCK_CAPACITY, prop, hopper(lorry), &consumed))) {
+                if (glm::distance(prop.pos, hopper(lorry)) < HOPPER_RADIUS && mixer_take(sim, lorry.mixer, TRUCK_CAPACITY, prop, hopper(lorry), &consumed)) {
                     if (consumed) gone.push_back(prop.id);
                     continue;
                 }
-                if (prop.kind == Kind::Bucket && prop.content == Content::Empty) {
-                    if (mix.state == MixerState::Ready && in_zone(prop, yard::SPOUT, 0.55f, 0.0f, 1.8f)) {
-                        fill_concrete(sim, prop, mix, yard::SPOUT);
-                        continue;
-                    }
-                }
-
                 // PRD-07 / PRD-08 molds
                 for (int m = 0; m < 2; m++) {
                     Mold& mold = sim->state.molds[m];
-                    if (!in_zone(prop, yard::MOLD[m], 1.3f, 0.0f, 1.8f) || mold.cure >= 1.0f) continue;
+                    const Prop* tray = find_prop(sim->state, mold.prop);
+                    if (!tray || mold.cure >= 1.0f || !over_mold(*tray, prop.pos, 1.3f)) continue;
                     if (prop.kind == Kind::Rebar && !mold.rebar && mold.buckets == 0) {
                         mold.rebar = true;
-                        emit(sim, Sound::Clunk, yard::MOLD[m]);
+                        emit(sim, Sound::Clunk, mold_at(sim, m));
                         gone.push_back(prop.id);
                         break;
                     }
@@ -589,26 +561,31 @@ namespace rats {
 
         void stations(Sim* sim) {
             GameState& s = sim->state;
-            bool cranking = false;
             s.steam[0] = s.steam[1] = false;
             for (int i = 0; i < MAX_PLAYERS; i++) {
                 Player& p = s.players[i];
                 p.flags &= uint8_t(~PlayerUsing);
                 if (!p.active || !(sim->players[i].input.buttons & BtnUse)) continue;
                 const Interaction it = find_interaction(s, i);
-                if (it.act == Act::Crank) { cranking = true; p.flags |= PlayerUsing; }
                 if (it.act == Act::Steam) { s.steam[it.index] = true; p.flags |= PlayerUsing; }
             }
 
-            mixer_turn(sim, s.mixer, cranking ? 2.0f : 1.0f, yard::MIXER);
-
             for (int m = 0; m < 2; m++) {
                 Mold& mold = s.molds[m];
+                const Prop* tray = find_prop(s, mold.prop);
+                if (tray && mold.buckets > 0 && mold.cure < 1.0f && (tray->rot * Y_AXIS).y < MOLD_SPILL) {
+                    // PRD-13: tipped over while wet
+                    const Kind type = mold.type;
+                    mold = Mold{};
+                    mold.type = type;
+                    mold.prop = tray->id;
+                    emit(sim, Sound::Splash, tray->pos);
+                }
                 if (mold.buckets < BUCKETS_PER_PANEL || mold.cure >= 1.0f) continue;
                 mold.cure += DT / CURE_SECONDS * (s.steam[m] ? STEAM_MULTIPLIER : 1.0f);
                 if (mold.cure >= 1.0f) {
                     mold.cure = 1.0f;
-                    emit(sim, Sound::Ding, yard::MOLD[m]);
+                    emit(sim, Sound::Ding, mold_at(sim, m));
                 }
             }
         }
@@ -616,14 +593,15 @@ namespace rats {
         void tamp(Sim* sim, glm::vec3 at) {
             for (int m = 0; m < 2; m++) {
                 Mold& mold = sim->state.molds[m];
-                if (std::fabs(at.x - yard::MOLD[m].x) > 1.35f || std::fabs(at.z - yard::MOLD[m].z) > 1.35f) continue;
+                const Prop* tray = find_prop(sim->state, mold.prop);
+                if (!tray || !over_mold(*tray, at, 1.35f)) continue;
                 if (mold.buckets == 0 || mold.cure >= 1.0f || mold.mix < MIX_MIN_QUALITY) continue;
                 mold.tamp = std::min(TAMP_MAX, mold.tamp + TAMP_PER_JUMP);
                 emit(sim, Sound::Tamp, at);
             }
         }
 
-        // Water and the running mixer (DTH-04, DTH-05).
+        // Water and the running drum (DTH-04, DTH-05).
         void hazards(Sim* sim) {
             for (int i = 0; i < MAX_PLAYERS; i++) {
                 Player& p = sim->state.players[i];
@@ -631,8 +609,9 @@ namespace rats {
                 const bool under = eye_of(p).y < WATER_LEVEL && ground_height(p.pos.x, p.pos.z) < WATER_LEVEL;
                 p.breath = glm::clamp(p.breath + (under ? -DT / DROWN_SECONDS : DT), 0.0f, 1.0f);
                 if (p.breath <= 0.0f) kill(sim, i, Death::Drowned);
-                const glm::vec3 d = p.pos - yard::MIXER;
-                if (sim->state.mixer.state == MixerState::Mixing && std::fabs(d.x) < 0.6f && std::fabs(d.z) < 0.6f && d.y > 1.2f)
+                const Vehicle& lorry = truck(sim->state);
+                const glm::vec3 d = p.pos - hopper(lorry);
+                if (lorry.mixer.state == MixerState::Mixing && std::fabs(d.x) < 0.45f && std::fabs(d.z) < 0.45f && std::fabs(d.y) < 0.9f)
                     kill(sim, i, Death::Mixed);
             }
         }
@@ -669,12 +648,12 @@ namespace rats {
     bool sim_create(Sim* sim, int contract) {
         if (!physics::world_create(&sim->world, physics::WorldConfig{{0.0f, -9.81f, 0.0f}, 4096})) return false;
         build_level(&sim->world);
-        for (HoistRuntime& h : sim->hoists) h = HoistRuntime{};
+        sim->hoist = HoistRuntime{};
         sim->state = GameState{};
         sim->state.contract.id = uint8_t(glm::clamp(contract, 0, int(contracts().size()) - 1));
         sim->state.slots.assign(contracts()[sim->state.contract.id].slots.size(), SlotState{});
         sim->state.molds[1].type = Kind::PanelSlab;
-        sim->hoists[0].last_tip = sim->state.crane.hoist.tip;
+        for (int i = 0; i < 2; i++) sim->state.molds[i].prop = sim_spawn_prop(sim, Kind::Mold, yard::MOLD_HOME[i] + glm::vec3(0, 0.02f, 0));
         vehicles_create(sim);
 
         for (int i = 0; i < 4; i++)
@@ -749,15 +728,9 @@ namespace rats {
                 respawn(sim, i);
             }
 
-            const bool operating = s.crane.operator_player == i;
             if (p.knocked <= 0.0f && p.dead <= 0.0f) {
                 if (p.vehicle != NOBODY) {
                     vehicle_operate(sim, i, in, pressed);
-                } else if (operating) {
-                    if (pressed[PressGrab]) hoist_toggle(sim, 0);
-                    if (pressed[PressRotate]) s.crane.hoist.turn = uint8_t((s.crane.hoist.turn + 1) & 3);
-                    if (pressed[PressUse]) use(sim, i);
-                    operate_gantry(sim, in);
                 } else {
                     if (pressed[PressGrab]) {
                         if (p.held) {
@@ -779,7 +752,7 @@ namespace rats {
             if (p.vehicle != NOBODY) continue;                     // sits in a cab
             const Prop* held = find_prop(s, p.held);
             const float speed = carry_speed(p);
-            const bool frozen = p.dead > 0.0f || p.knocked > 0.0f || s.crane.operator_player == i;
+            const bool frozen = p.dead > 0.0f || p.knocked > 0.0f;
             const uint32_t ignore = held ? sim->bodies[held->id].handle : physics::INVALID_BODY;
             const bool landed = rat_move(&sim->world, &rt.character, &rt.motion, in, frozen, speed, DT, ignore, &p.vel);
             p.pos = physics::character_position(&sim->world, &rt.character);
@@ -793,12 +766,12 @@ namespace rats {
         }
 
         vehicles_before_step(sim);
-        hoists_before_step(sim);
+        hoist_before_step(sim);
         apply_pulls(sim);
         physics::world_step(&sim->world, DT);
         sync_props(sim);
         vehicles_after_step(sim);
-        hoists_after_step(sim);
+        hoist_after_step(sim);
 
         stations(sim);
         zones(sim);
@@ -823,7 +796,7 @@ namespace rats {
         Body b;
         b.mass = prop_mass(kind, prop.content);
         b.home = pos;
-        b.handle = make_body(sim, prop, physics::Dynamic);
+        b.handle = make_prop_body(&sim->world, prop, physics::Dynamic);
         sim->bodies[prop.id] = b;
         sim->state.props.push_back(prop);
         return prop.id;
@@ -843,7 +816,7 @@ namespace rats {
     void sim_remove_prop(Sim* sim, uint16_t id) {
         for (int i = 0; i < MAX_PLAYERS; i++)
             if (sim->state.players[i].held == id) sim->state.players[i].held = 0;
-        for (int h = 0; h < 2; h++) if (hoist_of(sim, h).attached == id) hoist_of(sim, h).attached = 0;
+        if (mobile_crane(sim->state).hoist.attached == id) mobile_crane(sim->state).hoist.attached = 0;
         for (SlotState& slot : sim->state.slots)
             if (slot.prop == id) slot = SlotState{};
         const auto it = sim->bodies.find(id);
@@ -871,7 +844,7 @@ namespace rats {
         if (c.slots[size_t(slot)].kind != prop->kind) return false;
         for (int i = 0; i < MAX_PLAYERS; i++)
             if (sim->state.players[i].held == id) sim->state.players[i].held = 0;
-        for (int h = 0; h < 2; h++) if (hoist_of(sim, h).attached == id) hoist_of(sim, h).attached = 0;
+        if (mobile_crane(sim->state).hoist.attached == id) mobile_crane(sim->state).hoist.attached = 0;
         prop->flags = PropSlotted;
         prop->pos = c.slots[size_t(slot)].pos;
         prop->rot = yaw_quat(c.slots[size_t(slot)].yaw);

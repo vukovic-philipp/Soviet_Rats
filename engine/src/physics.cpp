@@ -3,7 +3,10 @@
 #include <algorithm>
 #include <cmath>
 #include <mutex>
+#include <unordered_map>
 #include <thread>
+
+#include "renderer/model.hpp"
 
 #include <Jolt/Jolt.h>
 #include "Jolt/Physics/Character/CharacterVirtual.h"
@@ -28,6 +31,7 @@
 #include "Jolt/Physics/Collision/NarrowPhaseQuery.h"
 #include "Jolt/Physics/Body/BodyLock.h"
 #include "Jolt/Physics/Collision/Shape/OffsetCenterOfMassShape.h"
+#include "Jolt/Physics/Collision/Shape/ScaledShape.h"
 #include "Jolt/Physics/Vehicle/VehicleConstraint.h"
 #include "Jolt/Physics/Vehicle/WheeledVehicleController.h"
 #include "Jolt/Physics/Vehicle/TrackedVehicleController.h"
@@ -89,6 +93,7 @@ namespace spaghetti::physics {
         ObjVsBP ovb;
         ObjPair opf;
         Contacts contacts;
+        std::unordered_map<const CollisionMesh*, JPH::ShapeRefC> mesh_shapes;
         JPH::PhysicsSystem sys;
     };
 
@@ -207,6 +212,53 @@ namespace spaghetti::physics {
             return INVALID_BODY;
         }
         return id.GetIndexAndSequenceNumber();
+    }
+
+    bool collision_mesh_load(CollisionMesh* out, const char* path) {
+        model::MeshData md{};
+        if (!model::model_load(&md, path)) return false;
+        out->verts.resize(md.vcount);
+        for (uint32_t i = 0; i < md.vcount; i++) out->verts[i] = md.verts[i].pos;
+        out->indices.assign(md.idx, md.idx + md.icount);
+        model::model_free(&md);
+        return true;
+    }
+
+    uint32_t body_create_mesh(World* w, const MeshBodyDesc& d) {
+        if (d.type == Dynamic || !d.mesh || d.mesh->indices.empty()) {
+            SDL_Log("body_create_mesh: needs a mesh and a Static or Kinematic body");
+            return INVALID_BODY;
+        }
+        JPH::ShapeRefC& shape = w->impl->mesh_shapes[d.mesh];
+        if (!shape) {
+            JPH::VertexList verts;
+            verts.reserve(d.mesh->verts.size());
+            for (const glm::vec3& v : d.mesh->verts) verts.push_back(JPH::Float3(v.x, v.y, v.z));
+            JPH::IndexedTriangleList tris;
+            tris.reserve(d.mesh->indices.size() / 3);
+            for (size_t i = 0; i + 2 < d.mesh->indices.size(); i += 3)
+                tris.push_back(JPH::IndexedTriangle(d.mesh->indices[i], d.mesh->indices[i + 1], d.mesh->indices[i + 2]));
+            JPH::MeshShapeSettings settings(std::move(verts), std::move(tris));
+            settings.SetEmbedded();
+            const JPH::ShapeSettings::ShapeResult result = settings.Create();
+            if (result.HasError()) { SDL_Log("body_create_mesh: %s", result.GetError().c_str()); return INVALID_BODY; }
+            shape = result.Get();
+        }
+        JPH::ShapeRefC used = shape;
+        if (std::fabs(d.scale - 1.0f) > 1e-4f) used = new JPH::ScaledShape(shape, JPH::Vec3::sReplicate(d.scale));
+        JPH::BodyCreationSettings bcs(used, JPH::RVec3(d.pos.x, d.pos.y, d.pos.z),
+            JPH::Quat(d.rot.x, d.rot.y, d.rot.z, d.rot.w).Normalized(),
+            d.type == Static ? JPH::EMotionType::Static : JPH::EMotionType::Kinematic,
+            d.type == Static ? L::STATIC : L::MOVING);
+        bcs.mFriction = d.friction;
+        bcs.mUserData = d.user;
+        const JPH::BodyID id = w->impl->sys.GetBodyInterface().CreateAndAddBody(bcs, JPH::EActivation::Activate);
+        if (id.IsInvalid()) { SDL_Log("body_create_mesh: out of bodies"); return INVALID_BODY; }
+        return id.GetIndexAndSequenceNumber();
+    }
+
+    void body_set_friction(World* w, uint32_t handle, float friction) {
+        w->impl->sys.GetBodyInterface().SetFriction(JPH::BodyID(handle), friction);
     }
 
     void body_destroy(World* w, uint32_t handle) {

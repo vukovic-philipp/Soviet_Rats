@@ -37,6 +37,8 @@ namespace spaghetti::renderer {
         }
 
         // Orthographic view-projection of the sun, centred on the camera and snapped to shadow texels.
+        float shadow_depth(const Renderer* r) { return 2.0f * r->settings.shadow_extent + 150.0f; }
+
         glm::mat4 shadow_matrix(const Renderer* r, glm::vec3 to_light, glm::vec3 focus) {
             const float R = r->settings.shadow_extent;
             const float D = R + 50.0f;
@@ -51,7 +53,7 @@ namespace spaghetti::renderer {
             focus = glm::transpose(basis) * p;
 
             const glm::mat4 view = glm::lookAt(focus + L * D, focus, up);
-            const glm::mat4 proj = glm::orthoRH_ZO(-R, R, -R, R, 0.1f, D + R + 100.0f);
+            const glm::mat4 proj = glm::orthoRH_ZO(-R, R, -R, R, 0.1f, shadow_depth(r));
             return proj * view;
         }
     }
@@ -326,7 +328,8 @@ namespace spaghetti::renderer {
             frame.ambient = glm::vec4(r->settings.ambient, 0.0f);
             frame.cam_pos = glm::vec4(eye, 1.0f);
             frame.params = glm::vec4(float(im.light_count), shadows ? 1.0f : 0.0f,
-                                     1.0f / float(SHADOW_MAP_SIZE), 0.0012f);
+                                     1.0f / float(SHADOW_MAP_SIZE),
+                                     0.02f / shadow_depth(r));   // 2 cm: more, and things seem to hover over their shadows
             frame.fog = glm::vec4(r->settings.sky, r->settings.fog_distance);
             for (int i = 0; i < im.light_count; i++) {
                 const Light& l = im.lights[i];

@@ -113,47 +113,34 @@ namespace rats::client {
 
         std::string drum_text(const Mixer& m) {
             if (m.state == MixerState::Loading)
-                return format("drum: cement %d  sand %d  gravel %d  water %d", m.count[IngCement], m.count[IngSand], m.count[IngGravel], m.count[IngWater]);
+                return format("recipe 1 : 2 : 2 : 1\ncement %d  sand %d  gravel %d  water %d", m.count[IngCement], m.count[IngSand], m.count[IngGravel], m.count[IngWater]);
             if (m.state == MixerState::Mixing) return format("mixing %d%%", int(m.progress * 100));
             return format("concrete: %d buckets, quality %d%%", m.buckets_left, int(m.quality * 100));
         }
 
         void station_signs(Ui& ui, const App& app, const GameState& s) {
             const auto near = [&](glm::vec3 p) { return glm::distance(p, app.camera) < 17.0f; };
-            // PRD-02: the mixer sign
-            if (near(yard::MIXER)) {
-                const Mixer& m = s.mixer;
-                std::string sign;
-                if (m.state == MixerState::Loading)
-                    sign = format("MIXER  (recipe 1 : 2 : 2 : 1)\ncement %d  sand %d  gravel %d  water %d",
-                                  m.count[IngCement], m.count[IngSand], m.count[IngGravel], m.count[IngWater]);
-                else if (m.state == MixerState::Mixing)
-                    sign = format("MIXING  %d%%", int(m.progress * 100));
-                else
-                    sign = format("CONCRETE READY  quality %d%%\n%d bucket(s): bring empty buckets to the chute",
-                                  int(m.quality * 100), m.buckets_left);
-                ui.world_label(yard::MIXER + glm::vec3(0, 2.4f, 0), 0.5f, m.state == MixerState::Ready ? GREEN : WHITE, sign);
-            }
             for (int i = 0; i < 2; i++) {
-                if (!near(yard::MOLD[i])) continue;
                 const Mold& m = s.molds[i];
+                const Prop* body = find_prop(s, m.prop);
+                if (!body || !near(body->pos)) continue;
                 std::string sign = format("%s mold", kind_name(m.type));
                 if (m.cure >= 1.0f) sign += "\nCURED: pull the lever";
                 else if (m.buckets >= tune::BUCKETS_PER_PANEL) sign += format("\ncuring %d%%  (jump on it!)", int(m.cure * 100));
                 else sign += format("\nrebar %s   concrete %d/%d", m.rebar ? "yes" : "NO", m.buckets, tune::BUCKETS_PER_PANEL);
-                ui.world_label(yard::MOLD[i] + glm::vec3(0, 1.4f, 0), 0.45f, m.cure >= 1.0f ? GREEN : WHITE, sign);
+                ui.world_label(body->pos + glm::vec3(0, 1.4f, 0), 0.45f, m.cure >= 1.0f ? GREEN : WHITE, sign);
             }
             for (int i = 0; i < tune::VEHICLES; i++) {
                 const Vehicle& v = s.vehicles[i];
                 if (v.driver != NOBODY || !near(v.pos) || s.players[app.local].vehicle == i) continue;
                 std::string sign = vehicle_name(i);
-                if (VehicleKind(i) == VehicleKind::Truck && (v.mixer.state != MixerState::Loading || v.mixer.count[IngCement] || v.mixer.count[IngSand]))
+                if (VehicleKind(i) == VehicleKind::Truck)      // PRD-02
                     sign += "\n" + drum_text(v.mixer);
                 ui.world_label(v.pos + glm::vec3(0, 2.9f, 0), 0.42f, MUSTARD, sign);
             }
             const struct { glm::vec3 at; const char* name; } signs[] = {
                 {yard::CEMENT, "CEMENT"}, {yard::SAND, "SAND"}, {yard::GRAVEL, "GRAVEL"}, {yard::REBAR, "REBAR"},
-                {yard::TAP, "WATER"}, {yard::SCRAP, "SCRAP"}, {yard::CONSOLE, "CRANE"},
+                {yard::TAP, "WATER"}, {yard::SCRAP, "SCRAP"},
                 {HEAPS[2].pos, "SAND"}, {HEAPS[3].pos, "GRAVEL"}};
             for (const auto& sg : signs)
                 if (near(sg.at)) ui.world_label(sg.at + glm::vec3(0, 1.55f, 0), 0.42f, MUSTARD, sg.name);
@@ -171,13 +158,15 @@ namespace rats::client {
                     if (v.working) p += "CHUTE   A/D swing   hold Space to pour   ";
                     else if (v.mixer.state == MixerState::Loading && v.mixer.count[IngCement]) p += "[R] start the drum   ";
                     break;
+                case VehicleKind::Cargo: p = "[LMB] horn   "; break;
                 case VehicleKind::Digger:
                     if (v.working) p = "ARM   A/D swing   W/S reach   Space/Ctrl up, down\n" + (v.loads ? format("[LMB] dump the %s   ", kind_name(v.load)) : std::string("[LMB] dig in a sand or gravel heap   "));
                     break;
             }
             if (!v.working) p += "WASD drive   Space brake   ";
             const char* tools[] = {"boom", "chute", "arm"};
-            return p + (v.working ? "[RMB] drive" : std::string("[RMB] use the ") + tools[k]) + "   [E] get out   [F5] tow home";
+            if (VehicleKind(k) != VehicleKind::Cargo) p += (v.working ? "[RMB] drive" : std::string("[RMB] use the ") + tools[k]) + "   ";
+            return p + "[E] get out   [F5] tow home";
         }
 
         void obituary(Ui& ui, const Player& me) {
@@ -253,11 +242,7 @@ namespace rats::client {
 
         // prompts
         std::string prompt;
-        if (me.flags & PlayerCrane) {
-            prompt = "WASD move   Space / Ctrl hook up and down   R turn the load\n";
-            prompt += s.crane.hoist.attached ? "[LMB] release" : "[LMB] hook what is below";
-            prompt += "   [E] leave the crane";
-        } else if (me.vehicle < tune::VEHICLES) {
+        if (me.vehicle < tune::VEHICLES) {
             prompt = driver_prompt(s.vehicles[me.vehicle], me.vehicle);
         } else if (me.dead > 0.0f) {
         } else {
@@ -266,10 +251,10 @@ namespace rats::client {
             const Prop* held = find_prop(s, me.held);
             const Prop* near = held ? nullptr : find_prop(s, find_grab_target(s, app->local));
             if (held) {
-                prompt += (prompt.empty() ? "" : "\n") + format("[LMB] put down   [RMB] throw   [R] turn the %s", kind_name(held->kind));
+                prompt += (prompt.empty() ? "" : "\n") + format(held->kind == Kind::Mold ? "[LMB] let go: the casters brake   [R] turn the %s" : "[LMB] put down   [RMB] throw   [R] turn the %s", kind_name(held->kind));
                 if (is_panel(held->kind)) prompt += "\nheavy: alone you can only drag it by one side";
             } else if (near) {
-                prompt += (prompt.empty() ? "" : "\n") + format("[LMB] grab the %s", kind_name(near->kind));
+                prompt += (prompt.empty() ? "" : "\n") + format(near->kind == Kind::Mold ? "[LMB] push the %s" : "[LMB] grab the %s", kind_name(near->kind));
                 if (near->kind == Kind::Bucket)
                     prompt += near->content == Content::Water ? " (water)" : near->content == Content::Concrete ? " (concrete)" : " (empty)";
                 if (is_panel(near->kind)) prompt += format(" (quality %d%%)", int(near->quality * 100));
@@ -277,11 +262,11 @@ namespace rats::client {
         }
         if (!prompt.empty()) ui.label(ui.w / 2, ui.h - 110 * ui.k, 0.55f, WHITE, prompt);
         const bool watching = me.dead > 0.0f;
-        if (!watching) {
+        if (!watching && me.vehicle == NOBODY) {
             const float r = 3 * ui.k;
             ui.rect(ui.w / 2 - r, ui.h / 2 - r, 2 * r, 2 * r, {0, 0, 0, 0.45f});
             ui.rect(ui.w / 2 - r / 2, ui.h / 2 - r / 2, r, r, {1, 1, 1, 0.9f});
-        } else {
+        } else if (watching) {
             obituary(ui, me);
         }
         if (app->camera.y < tune::WATER_LEVEL && ground_height(app->camera.x, app->camera.z) < tune::WATER_LEVEL)
@@ -295,15 +280,15 @@ namespace rats::client {
         if (me.knocked > 0) ui.label(ui.w / 2, ui.h * 0.4f, 0.8f, MUSTARD, "Flattened!");
 
         if (app->show_help) {
-            const char* help = "1. Fill the mixer: 1 cement, 2 sand, 2 gravel, 1 water\n"
-                               "2. Pull the lever, fill empty buckets at the chute\n"
+            const char* help = "1. Cement truck, hopper at the back: 1 cement, 2 sand, 2 gravel, 1 water\n"
+                               "2. Start the drum, then pour from the chute or fill buckets there\n"
                                "3. Mold: drop in rebar, then 2 buckets of concrete\n"
                                "4. Jump on it, open the steam, demold\n"
-                               "5. Haul or crane it into a blue ghost\n"
+                               "5. Haul or crane it into a blue ghost. Molds roll, hang and ride along\n"
                                "6. Mortar it with a trowel\n"
-                               "Vehicles are parked in the north, the quarry is over the bridge.\n"
+                               "The quarry and the dacha plot are over the bridge in the east.\n"
                                "Heavy things kill. F1 hides this   F5 respawn   Esc menu";
-            const float w = ui.width(0.45f, "Vehicles are parked in the north, the quarry is over the bridge.") + 20 * ui.k;
+            const float w = ui.width(0.45f, "1. Cement truck, hopper at the back: 1 cement, 2 sand, 2 gravel, 1 water") + 20 * ui.k;
             ui.rect(ui.w - w - 14 * ui.k, 14 * ui.k, w, 148 * ui.k, SHADE);
             ui.text(ui.w - w - 4 * ui.k, 20 * ui.k, 0.45f, WHITE, help);
         }

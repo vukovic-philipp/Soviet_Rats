@@ -14,9 +14,11 @@ namespace rats {
     enum class Kind : uint8_t {
         Cement, Sand, Gravel, Rebar, Bucket, Trowel,
         PanelWall, PanelWindow, PanelDoor, PanelSlab,
+        Mold,
         Count
     };
     inline bool is_panel(Kind k) { return k >= Kind::PanelWall && k <= Kind::PanelSlab; }
+    inline bool is_heavy(Kind k) { return is_panel(k) || k == Kind::Mold; }
     inline bool is_tool(Kind k) { return k == Kind::Bucket || k == Kind::Trowel; }
 
     enum class Content : uint8_t { Empty, Water, Concrete };   // bucket
@@ -33,7 +35,7 @@ namespace rats {
         uint8_t flags = 0;
     };
 
-    enum PlayerFlags : uint8_t { PlayerGrounded = 1, PlayerCrane = 2, PlayerUsing = 4 };
+    enum PlayerFlags : uint8_t { PlayerGrounded = 1, PlayerUsing = 4 };
 
     enum class Death : uint8_t { None, Crushed, RunOver, Fell, Drowned, Mixed, Count };
 
@@ -53,7 +55,9 @@ namespace rats {
         uint8_t flags = 0;
     };
 
+    // What is in a mold. The mold itself is a thing on casters: the prop it points to.
     struct Mold {
+        uint16_t prop = 0;
         Kind type = Kind::PanelWall;
         bool rebar = false;
         uint8_t buckets = 0;
@@ -75,21 +79,16 @@ namespace rats {
 
     // A cable with a hook. The load hangs freely from the point it was hooked at.
     struct Hoist {
-        glm::vec3 tip{4.0f, tune::CRANE_TIP, 0.0f};   // where the cable leaves the crane
+        glm::vec3 tip{4.0f, 7.0f, 0.0f};   // where the cable leaves the crane
         float rope = 3.0f;
         glm::vec3 hook{4.0f, 4.0f, 0.0f};
         uint16_t attached = 0;
         uint8_t turn = 0;          // quarter turn the tag line steers the load to
     };
 
-    struct Crane {                 // the gantry over the yard
-        Hoist hoist;
-        uint8_t operator_player = NOBODY;
-    };
+    enum class VehicleKind : uint8_t { Crane, Truck, Digger, Cargo };   // Truck mixes cement, Cargo hauls
 
-    enum class VehicleKind : uint8_t { Crane, Truck, Digger };
-
-    // One struct for all three; each kind uses its part. Index in GameState::vehicles == kind.
+    // One struct for all of them; each kind uses its part. Index in GameState::vehicles == kind.
     struct Vehicle {
         glm::vec3 pos{0.0f};
         glm::quat rot{1.0f, 0.0f, 0.0f, 0.0f};
@@ -122,7 +121,7 @@ namespace rats {
         uint8_t deaths = 0;
     };
 
-    enum class Sound : uint8_t { Grab, Throw, Thud, Splash, Pour, Ding, Clunk, Squeak, Click, Jump, Tamp, Buzzer, Fanfare, Splat, Dig, Engine, Count };
+    enum class Sound : uint8_t { Grab, Throw, Thud, Splash, Pour, Ding, Clunk, Squeak, Click, Jump, Tamp, Buzzer, Fanfare, Splat, Dig, Engine, Horn, Count };
 
     struct Event {
         uint32_t seq = 0;
@@ -136,8 +135,6 @@ namespace rats {
         std::vector<Prop> props;
         Mold molds[2];
         bool steam[2] = {};
-        Mixer mixer;
-        Crane crane;
         Vehicle vehicles[tune::VEHICLES];
         std::vector<SlotState> slots;
         ContractState contract;

@@ -103,19 +103,34 @@ namespace rats {
         return mesh;
     }
 
+    const char* decor_model(Decor d) {
+        static const char* const names[] = {"pine", "birch", "bush", "rock", "grass", "block", "fence", "banner"};
+        return names[int(d)];
+    }
+    bool decor_solid(Decor d) { return d != Decor::Bush && d != Decor::Grass; }
+    glm::quat decor_rotation(const Placed& p) {
+        return glm::angleAxis(p.yaw, glm::vec3(0, 1, 0)) * glm::angleAxis(p.tilt, glm::vec3(0, 0, 1));
+    }
+
     const std::vector<Placed>& scenery() {
         static const std::vector<Placed> list = [] {
             std::vector<Placed> out;
             constexpr float QUARTER = glm::half_pi<float>();
             const float H = YARD_HALF;
+            const auto fence = [&](float x, float z, bool along_z) {
+                // from post to post, so neighbouring sections meet on a slope
+                const glm::vec3 a = along_z ? on_ground(x, z + 1.25f) : on_ground(x - 1.25f, z);
+                const glm::vec3 b = along_z ? on_ground(x, z - 1.25f) : on_ground(x + 1.25f, z);
+                out.push_back({Decor::Fence, (a + b) * 0.5f, along_z ? QUARTER : 0.0f, 1.0f, std::atan2(b.y - a.y, 2.5f)});
+            };
             // the fence follows the ground; gates: road (east), forest (west), south
             for (float t = -H + 1.25f; t < H; t += 2.5f) {
-                out.push_back({Decor::Fence, on_ground(t, -H)});
+                fence(t, -H, false);
                 if (std::fabs(t) > 3.5f) {
-                    out.push_back({Decor::Fence, on_ground(t, H)});
-                    out.push_back({Decor::Fence, on_ground(-H, t), QUARTER});
+                    fence(t, H, false);
+                    fence(-H, t, true);
                 }
-                if (std::fabs(t - ROAD_Z) > 4.5f) out.push_back({Decor::Fence, on_ground(H, t), QUARTER});
+                if (std::fabs(t - ROAD_Z) > 4.5f) fence(H, t, true);
             }
             for (float x : {-18.0f, -6.0f, 6.0f, 18.0f}) out.push_back({Decor::Banner, on_ground(x, -H + 1.0f)});
             out.push_back({Decor::Banner, on_ground(-59.0f, -20.0f)});
