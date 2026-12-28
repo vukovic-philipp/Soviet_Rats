@@ -517,6 +517,7 @@ namespace rats::client {
             app->loop_roll = load("roll_loop");
             app->loop_tracks = load("tracks_loop");
             app->loop_reverse = load("reverse_loop");
+            app->loop_ambient = load("ambient_loop");
             app->sound_airbrake = load("airbrake");
             const char* const motors[tune::VEHICLES] = {"motor_crane", "motor_truck", "motor_digger", "motor_cargo"};   // as VehicleKind
             for (int i = 0; i < tune::VEHICLES; i++) app->loop_motor[i] = load(motors[i]);

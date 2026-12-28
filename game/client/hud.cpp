@@ -219,6 +219,7 @@ namespace rats::client {
             m.rows.push_back(format("Host:  < %s >", c.name));
             m.rows.push_back(format("Join a yard at:  %s%s", app.options.address.c_str(), caret(1)));
             m.rows.push_back(format("Your name:  %s%s", app.options.name.c_str(), caret(2)));
+            m.rows.push_back("Sound");
             m.rows.push_back("Quit");
             for (const Yard& y : app.finder.yards)       // NET-08
                 m.rows.push_back(format("Join %s's yard nearby  (%d of %d rats%s)", y.host.c_str(), y.players, tune::MAX_PLAYERS,
@@ -226,7 +227,7 @@ namespace rats::client {
             m.w = 620 * ui.k;
             m.x = ui.w / 2 - m.w / 2;
             m.y = ui.h * 0.42f;
-            m.row_h = (app.finder.yards.empty() ? 48 : 40) * ui.k;
+            m.row_h = (m.rows.size() <= 5 ? 44 : 36) * ui.k;
             return m;
         }
     }
@@ -333,10 +334,18 @@ namespace rats::client {
                     net::portmap_status(&app->portmap).state == net::PortMapState::Searching ? "Asking the router to let friends in..." : "Esc: how friends join");
     }
 
+    namespace {
+        void open_sound(App* app, input::Input* in) {
+            app->sound_open = true;
+            app->sound_row = 0;
+            in->mouse_clicked = false;       // this click is used up, it must not hit what appears under it
+        }
+    }
+
     void menu_update(App* app, engine::Engine* e) {
         Ui ui(e);
         input::Input* in = &e->input;
-        const int ROWS = 4 + int(app->finder.yards.size());
+        const int ROWS = 5 + int(app->finder.yards.size());
         app->menu_row = std::min(app->menu_row, ROWS - 1);
         if (input::action_pressed(in, ActUp)) app->menu_row = (app->menu_row + ROWS - 1) % ROWS;
         if (input::action_pressed(in, ActMenuDown)) app->menu_row = (app->menu_row + 1) % ROWS;
@@ -377,9 +386,10 @@ namespace rats::client {
         else if (input::action_pressed(in, ActAccept) || click) {
             if (app->menu_row == 0) { start_hosting(app, e); return; }
             if (app->menu_row == 1) { start_joining(app, e, app->options.address); return; }
-            if (app->menu_row == 3) { spaghetti::engine::engine_quit(e); return; }
-            if (app->menu_row >= 4) {
-                const net::Address at = app->finder.yards[size_t(app->menu_row - 4)].address;
+            if (app->menu_row == 3) { open_sound(app, in); return; }
+            if (app->menu_row == 4) { spaghetti::engine::engine_quit(e); return; }
+            if (app->menu_row >= 5) {
+                const net::Address at = app->finder.yards[size_t(app->menu_row - 5)].address;
                 start_joining(app, e, net::to_text(at, app->options.port));
                 return;
             }
@@ -393,7 +403,7 @@ namespace rats::client {
         for (int i = 0; i < ROWS; i++) {
             const float y = now.y + float(i) * now.row_h;
             if (app->menu_row == i) ui.rect(now.x, y, now.w, now.row_h - 4 * ui.k, RED);
-            ui.text(now.x + 16 * ui.k, y + 10 * ui.k, 0.65f, app->menu_row == i ? WHITE : INK, now.rows[size_t(i)]);
+            ui.text(now.x + 16 * ui.k, y + (now.row_h - 26 * ui.k) / 2, 0.65f, app->menu_row == i ? WHITE : INK, now.rows[size_t(i)]);
         }
         const Contract& c = contracts()[size_t(app->options.contract)];
         ui.label(ui.w / 2, now.y + float(ROWS) * now.row_h + 30 * ui.k, 0.48f, WHITE, wrap(c.order, 60));
@@ -409,7 +419,7 @@ namespace rats::client {
         ui.centred(ui.w / 2, ui.h * 0.32f, 1.4f, WHITE, "TEA BREAK");
         ui.centred(ui.w / 2, ui.h * 0.32f + 64 * ui.k, 0.5f, MUSTARD,
                    app->mode == Mode::Hosting ? "(the others keep working)" : "(the work goes on without you)");
-        enum Choice { Back, CopyInternet, CopyLocal, Leave };
+        enum Choice { Back, CopyInternet, CopyLocal, SoundScreen, Leave };
         std::vector<std::pair<Choice, std::string>> rows{{Back, "Back to work"}};
         Invite v;
         if (app->mode == Mode::Hosting) {
@@ -417,6 +427,7 @@ namespace rats::client {
             if (!v.internet.empty()) rows.push_back({CopyInternet, "Copy internet address:  " + v.internet});
             if (!v.local.empty()) rows.push_back({CopyLocal, "Copy same-network address:  " + v.local});
         }
+        rows.push_back({SoundScreen, "Sound"});
         rows.push_back({Leave, "Leave the yard"});
         const int count = int(rows.size());
         if (input::action_pressed(in, ActUp)) app->menu_row = (app->menu_row + count - 1) % count;
@@ -441,6 +452,8 @@ namespace rats::client {
             if (choice == CopyInternet || choice == CopyLocal) {
                 app->notice = SDL_SetClipboardText((choice == CopyInternet ? v.internet : v.local).c_str())
                             ? "Copied. Friends paste it into \"Join a yard at\" with Ctrl+V." : "Could not copy it.";
+            } else if (choice == SoundScreen) {
+                open_sound(app, in);
             } else if (choice == Back) {
                 app->paused = false;
                 SDL_SetWindowRelativeMouseMode(renderer::renderer_window(&e->renderer), true);
@@ -448,5 +461,66 @@ namespace rats::client {
                 leave_session(app, e, "");
             }
         }
+    }
+
+    void sound_update(App* app, engine::Engine* e) {   // UI-01
+        Ui ui(e);
+        input::Input* in = &e->input;
+        const struct { const char* name; const char* what; } rows[VolCount] = {
+            {"Everything", ""}, {"Engines", "motors, tyres, tracks, brakes"}, {"Machines", "drum, hydraulics, steam, digging"},
+            {"Signals", "horn, reversing beep, bell, fanfare"}, {"Rats and things", "jumps, thuds, pouring, squeaks"},
+            {"Surroundings", "wind and birds"}};
+        constexpr int BACK = VolCount, ROWS = VolCount + 1;
+        const float w = 760 * ui.k, h = 56 * ui.k, x = ui.w / 2 - w / 2, top = ui.h * 0.22f;
+        const float bar_x = x + 400 * ui.k, bar_w = 260 * ui.k;
+        int* const volume = app->options.volume;
+
+        if (input::action_pressed(in, ActUp)) app->sound_row = (app->sound_row + ROWS - 1) % ROWS;
+        if (input::action_pressed(in, ActMenuDown)) app->sound_row = (app->sound_row + 1) % ROWS;
+        const bool moved = in->mouse_x != app->last_mouse_x || in->mouse_y != app->last_mouse_y;
+        app->last_mouse_x = in->mouse_x;
+        app->last_mouse_y = in->mouse_y;
+        const int under = int(std::floor((in->mouse_y - top) / h));
+        const int hover = in->mouse_x >= x && in->mouse_x <= x + w && under >= 0 && under < ROWS ? under : -1;
+        if ((moved || in->mouse_clicked) && hover >= 0 && app->sound_drag < 0) app->sound_row = hover;
+
+        // keys and gamepad: one step at a time
+        if (app->sound_row < BACK) {
+            const int step = int(input::action_pressed(in, ActRight)) - int(input::action_pressed(in, ActLeft));
+            const int wanted = std::clamp(volume[app->sound_row] + step, 0, 10);
+            if (wanted != volume[app->sound_row]) {
+                volume[app->sound_row] = wanted;
+                preview_volume(app, Volume(app->sound_row));
+            }
+        }
+        // mouse: click into the bar, or hold and drag; the example plays when it is let go
+        if (in->mouse_clicked && hover >= 0 && hover < BACK && in->mouse_x >= bar_x - 16 * ui.k && in->mouse_x <= bar_x + bar_w + 16 * ui.k)
+            app->sound_drag = hover;
+        if (app->sound_drag >= 0) {
+            volume[app->sound_drag] = std::clamp(int(std::lround((in->mouse_x - bar_x) / bar_w * 10.0f)), 0, 10);
+            if (!(SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON_LMASK)) {
+                preview_volume(app, Volume(app->sound_drag));
+                app->sound_drag = -1;
+            }
+        }
+
+        ui.rect(0, 0, ui.w, ui.h, SHADE);
+        ui.centred(ui.w / 2, ui.h * 0.09f, 1.4f, WHITE, "SOUND");
+        ui.rect(x - 10 * ui.k, top - 10 * ui.k, w + 20 * ui.k, float(ROWS) * h + 16 * ui.k, PAPER);
+        for (int i = 0; i < ROWS; i++) {
+            const float y = top + float(i) * h;
+            const bool chosen = app->sound_row == i;
+            if (chosen) ui.rect(x, y, w, h - 4 * ui.k, RED);
+            const glm::vec4 ink = chosen ? WHITE : INK;
+            if (i == BACK) { ui.text(x + 16 * ui.k, y + 13 * ui.k, 0.65f, ink, "Back"); break; }
+            ui.text(x + 16 * ui.k, y + (rows[i].what[0] ? 5 : 13) * ui.k, 0.65f, ink, rows[i].name);
+            ui.text(x + 16 * ui.k, y + 31 * ui.k, 0.42f, ink, rows[i].what);
+            for (int k = 0; k < 10; k++)
+                ui.rect(bar_x + float(k) * bar_w / 10, y + 14 * ui.k, bar_w / 10 - 4 * ui.k, 24 * ui.k,
+                        k < volume[i] ? MUSTARD : glm::vec4(0.0f, 0.0f, 0.0f, 0.22f));
+            ui.text(bar_x + bar_w + 16 * ui.k, y + 13 * ui.k, 0.6f, ink, volume[i] ? format("%d%%", volume[i] * 10) : "off");
+        }
+        ui.label(ui.w / 2, ui.h - 60 * ui.k, 0.45f, WHITE, "Up/Down choose   Left/Right change   or drag with the mouse   Esc back");
+        if (app->sound_row == BACK && (input::action_pressed(in, ActAccept) || (in->mouse_clicked && hover == BACK))) close_sound(app);
     }
 }

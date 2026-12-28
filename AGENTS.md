@@ -18,7 +18,7 @@ Read `docs/GDD.md` first: requirement IDs, constants and invariants live there.
 
 Automated checks without a visible window:
 
-    build\bin\SovietRats.exe --screenshot shot.bmp --view site         # menu | yard | site | crane | eyes | cab | seat | haul | truck | cargo | mold | river | hill | dacha | grave | invite | beacon | road | container
+    build\bin\SovietRats.exe --screenshot shot.bmp --view site         # menu | yard | site | crane | eyes | cab | seat | haul | truck | cargo | mold | river | hill | dacha | grave | invite | beacon | road | container | sound
     build\bin\SovietRats.exe --host 2 --seconds 10
     build\bin\SovietRats.exe --join 127.0.0.1 --seconds 5 --screenshot join.bmp
 
@@ -52,4 +52,5 @@ Look at a screenshot after any change to rendering, HUD or assets.
 - Move held or hanging things only through `apply_pulls`; do not set their velocity.
 - Panel openings are defined twice and must match: `prop_shape` (rules.cpp) and `panels()` (make_assets.py).
 - Regenerate models: `blender --background --factory-startup --python tools\make_assets.py`
+- Play sounds only through `play` and `loop` in `client/app.cpp`, with the volume category they belong to.
 - A human does the playtesting. Never report a **P** check as verified.

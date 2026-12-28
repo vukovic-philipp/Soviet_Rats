@@ -12,8 +12,9 @@ namespace {
         "  --name <name>\n"
         "  --port <udp port>       default 27015\n"
         "  --no-upnp               do not ask the router to open the port when hosting\n"
+        "  --settings <file>       keep name, address and volumes there\n"
         "  --assets <folder>\n"
-        "  --screenshot <file.bmp> [--view menu|yard|site|crane|eyes|cab|seat|haul|truck|cargo|mold|river|hill|dacha|grave|invite|beacon|road|container]   render a staged scene and quit\n"
+        "  --screenshot <file.bmp> [--view menu|yard|site|crane|eyes|cab|seat|haul|truck|cargo|mold|river|hill|dacha|grave|invite|beacon|road|container|sound]   render a staged scene and quit\n"
         "  --seconds <n>           hidden window, quit after n seconds (automated checks)\n";
 
     bool exists(const std::string& path) { return SDL_GetPathInfo(path.c_str(), nullptr); }
@@ -32,6 +33,8 @@ namespace {
 int main(int argc, char** argv) {
     rats::client::App app;
     rats::client::Options& o = app.options;
+    for (int i = 1; i + 1 < argc; i++)               // first, because the other options override what it says
+        if (std::strcmp(argv[i], "--settings") == 0) o.settings = argv[i + 1];
     rats::client::load_settings(&o);
     o.assets = find_assets();
     for (int i = 1; i < argc; i++) {
@@ -47,6 +50,7 @@ int main(int argc, char** argv) {
         } else if (is("--name") && (v = value())) o.name = v;
         else if (is("--port") && (v = value())) o.port = uint16_t(std::atoi(v));
         else if (is("--no-upnp")) o.upnp = false;
+        else if (is("--settings") && (v = value())) o.settings = v;
         else if (is("--assets") && (v = value())) o.assets = v;
         else if (is("--screenshot") && (v = value())) o.screenshot = v;
         else if (is("--view") && (v = value())) o.view = v;

@@ -1,6 +1,6 @@
 # Soviet Rats - Game Design Document
 
-Version 0.6 · 2026-12-28
+Version 0.7 · 2026-12-28
 
 This document is the single source of truth for what the game is. It is written to be worked from by AI agents
 as well as people. `AGENTS.md` says how to build and test. This file says what to build.
@@ -210,7 +210,11 @@ hilly landscape of `WORLD_HALF` metres each way.
 
 Synthesised by `tools/make_sounds.py`, original only: grab, throw, drop/thud, splash, pour, ding (cured, mixed),
 clunk (snap), squeak, click, jump, tamp, buzzer, fanfare, splat, dig, engine start, air horn, air brake.
-Loops: drum, steam, hydraulics, tyres, tracks, reversing alarm, and one engine per vehicle, played faster for higher revs.
+Loops: drum, steam, hydraulics, tyres, tracks, reversing alarm, and one engine per vehicle, played faster for higher revs; wind with birds.
+
+| ID | Requirement | Pri | Check |
+|---|---|---|---|
+| UI-01 | A sound screen, reached from the menu and the pause screen, sets the volume in steps of 10 % for everything and separately for engines, machines, signals, rats and things, and surroundings. Every sound belongs to one category. Changes are heard at once and kept between runs. | SHOULD | P |
 
 ## 10. Controls
 

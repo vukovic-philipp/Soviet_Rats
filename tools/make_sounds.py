@@ -208,6 +208,29 @@ def vehicles():
     write("mixer_loop", level(drum, 0.13))
 
 
+def surroundings():
+    # wind that comes and goes over the hills, with a few birds in it
+    seconds = 12
+    n = seconds * RATE
+    low, high = ring_noise(n, 0.985), ring_noise(n, 0.9)
+    air = []
+    for i in range(n):
+        t = i / n * math.tau
+        gust = 0.55 + 0.25 * math.sin(t) + 0.2 * math.sin(3 * t + 1.3)
+        air.append(4.0 * gust * low[i] + 0.35 * gust * gust * high[i])
+    rms = math.sqrt(sum(s * s for s in air) / n)
+    air = [s * 0.05 / rms for s in air]
+    for at, pitch, notes in ((1.2, 3100, 4), (3.9, 2500, 2), (6.1, 3400, 5), (8.4, 2500, 2), (10.3, 2900, 3)):
+        for k in range(notes):
+            f, length = pitch * rng.uniform(0.94, 1.08), rng.uniform(0.07, 0.13)
+            m, phase, note = int(length * RATE), 0.0, []
+            for i in range(m):
+                phase += f * (1 + 0.16 * math.sin(math.pi * i / m)) / RATE
+                note.append(math.sin(math.tau * phase) * math.sin(math.pi * i / m) ** 2)
+            add_ring(air, at + k * 0.19, note, rng.uniform(0.025, 0.06))
+    write("ambient_loop", air)
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     write("grab", tone(0.08, 420, 0.4, 3, end_freq=640))
@@ -235,6 +258,7 @@ def main():
         last = value
     write("steam_loop", hiss)
     vehicles()
+    surroundings()
     print("sounds written:", len(os.listdir(OUT)))
 
 
