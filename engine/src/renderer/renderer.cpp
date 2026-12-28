@@ -146,6 +146,7 @@ namespace spaghetti::renderer {
     }
 
     void renderer_clear_lights(Renderer* r) { r->impl->light_count = 0; }
+    void renderer_keep_lights(Renderer* r, int count) { if (int(r->impl->light_count) > count) r->impl->light_count = count; }
 
     namespace {
         glm::mat4 camera_matrix(const Renderer* r, float aspect, glm::vec3* forward_out) {

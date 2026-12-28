@@ -36,4 +36,9 @@ namespace rats {
     constexpr float ROAD_Z = 12.0f;
     constexpr float BRIDGE_HALF = 14.0f, BRIDGE_WIDTH = 3.0f, BRIDGE_TOP = 0.12f;
     glm::vec3 bridge_centre();
+
+    // WLD-04: the dirt road that leaves it behind the bridge and leads to the dacha plot.
+    constexpr float SITE_ROAD_HALF = 3.2f;
+    const std::vector<glm::vec2>& site_road();      // corner points (x, z), from the bridge to the plot
+    float site_road_distance(float x, float z, float* along = nullptr);   // to its middle; along = metres from the bridge
 }

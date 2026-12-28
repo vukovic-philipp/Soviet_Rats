@@ -32,6 +32,7 @@ namespace rats::client {
             both(ActRotate, SDL_SCANCODE_R, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
             both(ActDown, SDL_SCANCODE_LCTRL, SDL_GAMEPAD_BUTTON_EAST);
             input_bind_action(in, ActDown, key(SDL_SCANCODE_C));
+            both(ActBeacon, SDL_SCANCODE_L, SDL_GAMEPAD_BUTTON_NORTH);
             both(ActRespawn, SDL_SCANCODE_F5, SDL_GAMEPAD_BUTTON_BACK);
             both(ActMenu, SDL_SCANCODE_ESCAPE, SDL_GAMEPAD_BUTTON_START);
             input_bind_action(in, ActHelp, key(SDL_SCANCODE_F1));
@@ -134,6 +135,8 @@ namespace rats::client {
                 app->pitch = in.pitch;
             }
             const std::string& view = app->options.view;
+            if (view == "beacon" || view == "haul")
+                for (Vehicle& v : sim.state.vehicles) v.beacon = true;
             if (view == "cab" || view == "crane" || view == "seat" || view == "haul") {
                 PlayerInput in;
                 Player& me = sim.state.players[0];
@@ -202,7 +205,7 @@ namespace rats::client {
             if (input::action_down(in, ActSprint)) out.buttons |= BtnSprint;
             if (input::action_down(in, ActUse)) out.buttons |= BtnUse;
             if (input::action_down(in, ActDown)) out.buttons |= BtnDown;
-            const int actions[PressCount] = {ActGrab, ActThrow, ActUse, ActRotate, ActRespawn};
+            const int actions[PressCount] = {ActGrab, ActThrow, ActUse, ActRotate, ActRespawn, ActBeacon};
             for (int k = 0; k < PressCount; k++)
                 if (input::action_pressed(in, actions[k])) out.presses[k]++;
         }
@@ -335,7 +338,8 @@ namespace rats::client {
                 {"yard", {-9, 9, 19}, {-3, 0.3f, -2}}, {"site", {1.5f, 4.2f, 8.5f}, {3, 0.8f, 0}},
                 {"crane", {16, 5, 4}, {4, 1.5f, -5}},
                 {"truck", {-12.8f, 1.7f, 4.4f}, {-8, 1.3f, 0}}, {"cargo", {8.6f, 1.9f, -18.6f}, {2.6f, 1.2f, -14.5f}}, {"mold", {-5.2f, 1.7f, 2.0f}, {-1.4f, 0.3f, 4.6f}},
-                {"river", {24, 6, 24}, {48, -1, 8}}, {"hill", {-40, 14, 20}, {-62, 6, -22}}, {"dacha", {58, 6, 2}, {66, 2.5f, -14}}};
+                {"river", {24, 6, 24}, {48, -1, 8}}, {"hill", {-40, 14, 20}, {-62, 6, -22}}, {"dacha", {58, 6, 2}, {66, 2.5f, -14}},
+                {"beacon", {-1.0f, 4.5f, -21.0f}, {1.5f, 1.5f, -12.0f}}, {"road", {52, 13, 25}, {68, 0, -2}}};
             for (const auto& shot : shots) {
                 if (app->options.view != shot.name) continue;
                 const glm::vec3 d = glm::normalize(shot.at - shot.eye);

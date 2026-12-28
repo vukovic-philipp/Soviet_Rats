@@ -49,6 +49,10 @@ namespace rats {
             h = glm::mix(0.0f, h, smooth(10.0f, 15.0f, glm::length(glm::vec2(x - 74.0f, z - ROAD_Z))));
             // road and yard
             if (x > 0.0f) h = glm::mix(0.0f, h, std::max(smooth(3.0f, 9.0f, std::fabs(z - ROAD_Z)), smooth(74.0f, 82.0f, x)));
+            // the dirt road climbs from the bridge to the dacha plot
+            float along = 0.0f;
+            const float off = site_road_distance(x, z, &along);
+            h += (yard::DACHA.y * smooth(6.0f, 24.0f, along) - h) * (1.0f - smooth(4.5f, 9.0f, off));
             h *= smooth(0.0f, 24.0f, rect_distance(x, z, -19.0f, 16.0f, -18.0f, 18.0f));
             return glm::mix(-2.8f, h, smooth(3.0f, 11.0f, river));
         }
@@ -69,6 +73,40 @@ namespace rats {
     float river_centre(float z) { return 40.0f + 7.0f * std::sin(z * 0.06f) + 3.0f * std::sin(z * 0.13f); }
 
     glm::vec3 bridge_centre() { return {std::round(river_centre(ROAD_Z)), 0.0f, ROAD_Z}; }
+
+    const std::vector<glm::vec2>& site_road() {
+        static const std::vector<glm::vec2> points = [] {
+            std::vector<glm::vec2> p{{61, ROAD_Z}, {65, 11}, {68.5f, 8}, {70, 3}, {69, -2}, {66, -6}, {64, -9}};
+            for (int round = 0; round < 2; round++) {        // cut the corners into a curve
+                std::vector<glm::vec2> q{p.front()};
+                for (size_t i = 0; i + 1 < p.size(); i++) {
+                    q.push_back(glm::mix(p[i], p[i + 1], 0.25f));
+                    q.push_back(glm::mix(p[i], p[i + 1], 0.75f));
+                }
+                q.push_back(p.back());
+                p = q;
+            }
+            return p;
+        }();
+        return points;
+    }
+
+    float site_road_distance(float x, float z, float* along) {
+        const std::vector<glm::vec2>& road = site_road();
+        const glm::vec2 p(x, z);
+        float best = 1e9f, walked = 0.0f;
+        for (size_t i = 0; i + 1 < road.size(); i++) {
+            const glm::vec2 d = road[i + 1] - road[i];
+            const float t = glm::clamp(glm::dot(p - road[i], d) / glm::dot(d, d), 0.0f, 1.0f);
+            const float away = glm::distance(p, road[i] + d * t);
+            if (away < best) {
+                best = away;
+                if (along) *along = walked + glm::length(d) * t;
+            }
+            walked += glm::length(d);
+        }
+        return best;
+    }
 
     float ground_height(float x, float z) {
         const float gx = glm::clamp((x + WORLD_HALF) / TERRAIN_CELL, 0.0f, float(CELLS) - 0.001f);
@@ -146,6 +184,7 @@ namespace rats {
                 if (std::fabs(x - river_centre(z)) < 9.0f || (x > 0 && std::fabs(z - ROAD_Z) < 6.0f)) continue;
                 if (glm::length(glm::vec2(x - 74.0f, z - ROAD_Z)) < 13.0f) continue;
                 if (glm::length(glm::vec2(x - yard::DACHA.x, z - yard::DACHA.z)) < 11.0f) continue;
+                if (site_road_distance(x, z) < 6.0f) continue;
                 if (rect_distance(x, z, -54.0f, 30.0f, -64.0f, -50.0f) <= 0.0f) continue;
                 const float pick = hash(n, 3);
                 const Decor kind = pick < 0.34f ? Decor::Pine : pick < 0.52f ? Decor::Birch : pick < 0.68f ? Decor::Bush

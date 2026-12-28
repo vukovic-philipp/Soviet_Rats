@@ -18,6 +18,7 @@ namespace rats::client {
             "foundation", "fence", "scrap_bin", "banner", "hut", "block",
             "truck_body", "truck_chute", "crane_body", "crane_house", "boom_outer", "boom_inner",
             "digger_tracks", "digger_house", "digger_boom", "digger_stick", "digger_bucket", "wheel",
+            "beacon_base", "beacon_dome", "beacon_beam",
             "pine", "birch", "bush", "rock", "grass", "bridge",
         };
         const char* const SOUNDS[] = {   // same order as rats::Sound
@@ -142,6 +143,7 @@ namespace rats::client {
 
         void draw_backdrop(Painter& p) {
             p.draw("terrain", glm::vec3(0.0f))->outline = false;
+            p.draw("road", glm::vec3(0.0f))->outline = false;
             renderer::Renderable* water = p.draw("water", {0, tune::WATER_LEVEL + std::sin(float(p.app->clock) * 0.8f) * 0.03f, 0});
             water->tint = {1, 1, 1, 0.78f};
             water->outline = false;
@@ -180,12 +182,50 @@ namespace rats::client {
                 }
         }
 
+        // VEH-09: where the beacons stand on the roof. The excavator's turns with its house.
+        std::vector<glm::vec3> beacon_mounts(int vehicle) {
+            switch (VehicleKind(vehicle)) {
+                case VehicleKind::Crane: return {{-0.83f, 2.43f, -1.32f}, {0.83f, 2.43f, -1.32f}};
+                case VehicleKind::Truck: return {{-0.65f, 2.48f, -1.9f}, {0.65f, 2.48f, -1.9f}};
+                case VehicleKind::Cargo: return {{-0.8f, 2.52f, -1.8f}, {0.8f, 2.52f, -1.8f}};
+                default: return {{-0.46f, 2.4f, 0.25f}};
+            }
+        }
+
+        void draw_beacons(Painter& p, const Vehicle& v, int i) {
+            const glm::quat rot = VehicleKind(i) == VehicleKind::Digger ? v.rot * yaw_quat(v.swing) : v.rot;
+            const float angle = std::fmod(float(p.app->clock) * 5.0f + float(i) * 1.3f, glm::two_pi<float>());
+            const std::vector<glm::vec3> mounts = beacon_mounts(i);
+            glm::vec3 middle(0.0f);
+            for (size_t k = 0; k < mounts.size(); k++) {
+                const glm::vec3 at = v.pos + rot * mounts[k];
+                middle += at / float(mounts.size());
+                p.draw("beacon_base", at, rot);
+                renderer::Renderable* dome = p.draw("beacon_dome", at, rot);
+                if (!v.beacon) { dome->tint = {0.75f, 0.75f, 0.75f, 1.0f}; continue; }
+                dome->tint = {1.9f, 1.7f, 1.5f, 1.0f};
+                renderer::Renderable* beam = p.draw("beacon_beam", at, rot * about(Y, k % 2 ? -angle : angle));
+                beam->tint = {1.9f, 1.6f, 0.9f, 0.6f};
+                beam->outline = false;
+            }
+            if (!v.beacon) return;
+            // the light sweeps over whatever stands around
+            renderer::Light l;
+            l.type = renderer::Light::Point;
+            l.vec = middle + rot * glm::vec3(std::cos(angle) * 1.6f, 0.4f, std::sin(angle) * 1.6f);
+            l.color = {1.0f, 0.6f, 0.15f};
+            l.intensity = 0.3f;
+            l.range = 6.0f;
+            renderer::renderer_add_light(&p.e->renderer, l);
+        }
+
         void draw_vehicles(Painter& p, const GameState& s, float dt) {
             App& app = *p.app;
             for (int i = 0; i < tune::VEHICLES; i++) {
                 const Vehicle& v = s.vehicles[i];
                 const auto at = [&](glm::vec3 local) { return v.pos + v.rot * local; };
                 const glm::quat house = v.rot * yaw_quat(v.swing);
+                draw_beacons(p, v, i);
                 app.wheel_spin[i] = std::fmod(app.wheel_spin[i] + glm::dot(v.vel, v.rot * glm::vec3(0, 0, -1)) * dt / 0.42f, glm::two_pi<float>());
                 if (VehicleKind(i) != VehicleKind::Digger) {
                     glm::vec3 left(0.0f);
@@ -369,6 +409,44 @@ namespace rats::client {
     }
 
     namespace {
+        // WLD-04: a strip of packed earth with two ruts, laid over the ground along a line of points.
+        void lay_road(std::vector<renderer::MeshVertex>* out, const std::vector<glm::vec2>& line) {
+            constexpr int COLUMNS = 12;
+            constexpr float STEP = 0.5f;
+            const glm::vec3 earth{0.6f, 0.47f, 0.31f}, rut{0.46f, 0.35f, 0.23f}, crown{0.64f, 0.54f, 0.35f};
+            std::vector<glm::vec3> rows;
+            const auto row = [&](glm::vec2 at, glm::vec2 d) {
+                const glm::vec2 right(-d.y, d.x);
+                for (int j = 0; j <= COLUMNS; j++) {
+                    float side = (float(j) / COLUMNS * 2.0f - 1.0f) * (SITE_ROAD_HALF - 0.2f);
+                    if (j == 0 || j == COLUMNS) side += 0.22f * std::sin(at.x * 2.1f + at.y * 1.7f + float(j));      // frayed edges
+                    const glm::vec2 p = at + right * side;
+                    rows.push_back({p.x, ground_height(p.x, p.y) + 0.05f, p.y});
+                }
+            };
+            for (size_t i = 0; i + 1 < line.size(); i++) {
+                const glm::vec2 d = glm::normalize(line[i + 1] - line[i]);
+                // the direction turns gradually, or the strip would tear at the corners
+                const glm::vec2 from = i ? glm::normalize(d + glm::normalize(line[i] - line[i - 1])) : d;
+                const glm::vec2 to = i + 2 < line.size() ? glm::normalize(d + glm::normalize(line[i + 2] - line[i + 1])) : d;
+                const int steps = std::max(1, int(glm::distance(line[i], line[i + 1]) / STEP));
+                for (int k = i ? 1 : 0; k <= steps; k++) {
+                    const float t = float(k) / float(steps);
+                    row(glm::mix(line[i], line[i + 1], t), glm::normalize(glm::mix(from, to, t)));
+                }
+            }
+            for (size_t i = 0; i + 1 < rows.size() / (COLUMNS + 1); i++)
+                for (int j = 0; j < COLUMNS; j++) {
+                    const size_t k = i * (COLUMNS + 1) + size_t(j);
+                    const glm::vec3 a = rows[k], b = rows[k + 1], c = rows[k + COLUMNS + 1], d = rows[k + COLUMNS + 2];
+                    const int lane = std::min(j, COLUMNS - 1 - j);       // 0 at the edge, 5 in the middle
+                    glm::vec3 colour = lane == 4 ? rut : lane == 5 ? crown : earth;
+                    colour *= 0.95f + 0.1f * std::fabs(std::sin(float(i / 3) * 12.9f + float(j / 2) * 78.2f));
+                    const glm::vec3 n = glm::normalize(glm::cross(b - a, c - a));
+                    for (const glm::vec3& p : {a, b, c, c, b, d}) out->push_back({p, n, colour});
+                }
+        }
+
         // The land gets its colours from its height, slope and what it is used for.
         bool create_land(engine::Engine* e) {
             const std::vector<glm::vec3>& v = terrain_mesh().verts;
@@ -393,6 +471,11 @@ namespace rats::client {
                 for (size_t k = 0; k < 3; k++) out[i + k] = {v[i + k], n, colour};
             }
             if (!renderer::assets_create_model(&e->assets, &e->renderer, "terrain", out.data(), uint32_t(out.size()))) return false;
+
+            out.clear();
+            lay_road(&out, {{20.0f, ROAD_Z}, {bridge_centre().x - BRIDGE_HALF, ROAD_Z}});
+            lay_road(&out, site_road());
+            if (!renderer::assets_create_model(&e->assets, &e->renderer, "road", out.data(), uint32_t(out.size()))) return false;
 
             // the river's surface; it only shows where the ground is lower
             out.clear();
@@ -438,6 +521,7 @@ namespace rats::client {
 
     void draw_world(App* app, engine::Engine* e, const GameState& s, float dt) {
         Painter p{app, e};
+        renderer::renderer_keep_lights(&e->renderer, 1);      // the sun; beacons are added again every frame
         draw_backdrop(p);
         draw_stations(p, s, dt);
         draw_vehicles(p, s, dt);

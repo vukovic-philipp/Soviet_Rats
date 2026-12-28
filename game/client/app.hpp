@@ -18,7 +18,7 @@ namespace rats::client {
 
     enum Action {
         ActJump, ActSprint, ActGrab, ActThrow, ActUse, ActRotate, ActDown, ActRespawn, ActMenu, ActHelp,
-        ActUp, ActLeft, ActRight, ActAccept, ActMenuDown, ActPaste
+        ActUp, ActLeft, ActRight, ActAccept, ActMenuDown, ActPaste, ActBeacon
     };
     enum Axis { AxMoveX, AxMoveY, AxLookX, AxLookY };
 
@@ -31,7 +31,7 @@ namespace rats::client {
         bool host = false, join = false;
         bool upnp = true;              // ask the router to let friends in
         std::string screenshot;        // render a staged scene to this BMP and quit
-        std::string view = "yard";     // menu | yard | site | crane | eyes | cab | seat | haul | truck | cargo | mold | river | hill | dacha | grave | invite
+        std::string view = "yard";     // menu | yard | site | crane | eyes | cab | seat | haul | truck | cargo | mold | river | hill | dacha | grave | invite | beacon | road
         float seconds = 0.0f;          // > 0: hidden window, quit after this long (automated runs)
         bool hidden() const { return seconds > 0.0f || !screenshot.empty(); }
         bool staged() const { return !screenshot.empty() && seconds <= 0.0f; }

@@ -123,6 +123,7 @@ namespace rats {
             w.qvec(v.vel);
             w.u8(v.driver);
             w.u8(v.working);
+            w.u8(v.beacon);
             w.i16(v.steer, 32767);
             w.unit(v.wheel_drop);
             w.f32(v.swing);
@@ -216,6 +217,7 @@ namespace rats {
             v.vel = r.qvec();
             v.driver = r.u8();
             v.working = r.u8() != 0;
+            v.beacon = r.u8() != 0;
             v.steer = r.i16(32767);
             v.wheel_drop = r.unit();
             v.swing = r.f32();

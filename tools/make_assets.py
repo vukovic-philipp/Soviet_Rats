@@ -686,13 +686,12 @@ def vehicles():
     rod((0, 1.6, -2.07), (0, 2.44, -1.94), 0.025, "olive", 6)
     box((0, 2.46, -1.5), (1.98, 0.13, 1.24), "olive")
     box((0, 2.42, -2.14), (1.9, 0.06, 0.22), "olive_dark", (0.25, 0, 0))
-    for x in (-0.6, 0.6):                                                # roof rack and beacon
+    for x in (-0.6, 0.6):                                                # roof rack
         for z in (-1.85, -1.15):
             rod((x, 2.5, z), (x, 2.72, z), 0.025, "olive_dark", 5)
         rod((x, 2.72, -1.9), (x, 2.72, -1.1), 0.028, "olive_dark", 5)
     for k in range(5):
         rod((-0.62, 2.72, -1.86 + k * 0.18), (0.62, 2.72, -1.86 + k * 0.18), 0.022, "olive_dark", 5)
-    cylinder((-0.8, 2.6, -1.8), 0.08, 0.18, "orange", sides=10)
     for x in (-0.45, 0.45):
         seat(x, 1.16, -1.25)
     wheel_and_column(-0.45, 1.6, -1.78, 1.04)
@@ -805,6 +804,18 @@ def vehicles():
     export("axle")
 
 
+def beacon():
+    # warning light, origin where it is bolted on; dome and beam are tinted by the game
+    cylinder((0, 0.03, 0), 0.11, 0.08, "black", sides=12)
+    export("beacon_base")
+    cylinder((0, 0.15, 0), 0.09, 0.17, "orange", top=0.065, sides=12)
+    export("beacon_dome")
+    for s in (-1, 1):                                # two cones of light, turning about Y
+        cylinder((s * 0.5, 0.16, 0), 0.22, 0.9, "lamp", (0, 0, s * math.pi / 2), sides=10, top=0.04)
+    box((0, 0.16, 0), (0.12, 0.06, 0.06), "lamp")
+    export("beacon_beam")
+
+
 # --- the land ----------------------------------------------------------------------------------
 def nature():
     cylinder((0, 0.35, 0), 0.2, 2.3, "bark", top=0.13, sides=8)
@@ -864,6 +875,7 @@ def main():
     scenery()
     vehicles()
     nature()
+    beacon()
     for f in floating:
         print("FLOATING", f)
     if floating:

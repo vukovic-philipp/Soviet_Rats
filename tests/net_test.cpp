@@ -99,6 +99,7 @@ namespace {
         Sim sim;
         sim_create(&sim, 3);
         sim_add_player(&sim, "a");
+        sim.state.vehicles[1].beacon = true;
         for (int i = 0; i < 30; i++) sim_step(&sim);
         std::vector<uint8_t> packet;
         write_state(&packet, sim.state, 7, 3);
@@ -110,6 +111,7 @@ namespace {
         CHECK(std::strcmp(back.players[0].name, "a") == 0);
         CHECK(glm::distance(back.vehicles[2].pos, sim.state.vehicles[2].pos) < 0.01f);
         CHECK(std::fabs(back.vehicles[0].hoist.rope - sim.state.vehicles[0].hoist.rope) < 0.01f);
+        CHECK(back.vehicles[1].beacon && !back.vehicles[0].beacon);
         CHECK(back.contract.deaths == sim.state.contract.deaths);
         for (size_t cut = 0; cut < packet.size(); cut += 7)
             CHECK(!read_state(packet.data(), cut, &back, &tick, &ack));

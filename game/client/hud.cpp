@@ -166,7 +166,7 @@ namespace rats::client {
             if (!v.working) p += "WASD drive   Space brake   ";
             const char* tools[] = {"boom", "chute", "arm"};
             if (VehicleKind(k) != VehicleKind::Cargo) p += (v.working ? "[RMB] drive" : std::string("[RMB] use the ") + tools[k]) + "   ";
-            return p + "[E] get out   [F5] tow home";
+            return p + "[L] beacon   [E] get out   [F5] tow home";
         }
 
         void obituary(Ui& ui, const Player& me) {
