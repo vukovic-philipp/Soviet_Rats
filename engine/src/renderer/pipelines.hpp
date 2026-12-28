@@ -20,8 +20,9 @@ namespace spaghetti::pipelines {
         glm::vec4 tint;
     };
 
-    SDL_GPUGraphicsPipeline* create_scene_pipeline(gpu::GPU* g);
+    // samples: per pixel, must match the targets of the pass they draw in.
+    SDL_GPUGraphicsPipeline* create_scene_pipeline(gpu::GPU* g, SDL_GPUSampleCount samples);
     SDL_GPUGraphicsPipeline* create_shadow_pipeline(gpu::GPU* g);
-    SDL_GPUGraphicsPipeline* create_outline_pipeline(gpu::GPU* g);
-    SDL_GPUGraphicsPipeline* create_ghost_pipeline(gpu::GPU* g);
+    SDL_GPUGraphicsPipeline* create_outline_pipeline(gpu::GPU* g, SDL_GPUSampleCount samples);
+    SDL_GPUGraphicsPipeline* create_ghost_pipeline(gpu::GPU* g, SDL_GPUSampleCount samples);
 }

@@ -28,7 +28,7 @@ namespace spaghetti::pipelines {
     namespace {
         enum class Kind { Scene, Ghost, Outline };
 
-        SDL_GPUGraphicsPipeline* create_color_pipeline(gpu::GPU* g, Kind kind) {
+        SDL_GPUGraphicsPipeline* create_color_pipeline(gpu::GPU* g, Kind kind, SDL_GPUSampleCount samples) {
             const bool outline = kind == Kind::Outline;
             SDL_GPUShader *vs = gpu::load_shader(g, outline ? "outline.vert.spv" : "scene.vert.spv", SDL_GPU_SHADERSTAGE_VERTEX, 1);
             SDL_GPUShader *fs = gpu::load_shader(g, outline ? "outline.frag.spv" : "scene.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT,
@@ -68,6 +68,7 @@ namespace spaghetti::pipelines {
             pi.rasterizer_state.fill_mode  = SDL_GPU_FILLMODE_FILL;
             pi.rasterizer_state.cull_mode  = outline ? SDL_GPU_CULLMODE_FRONT : SDL_GPU_CULLMODE_BACK;
             pi.rasterizer_state.front_face = SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE;
+            pi.multisample_state.sample_count = samples;
             pi.depth_stencil_state.enable_depth_test  = true;
             pi.depth_stencil_state.enable_depth_write = kind != Kind::Ghost;
             pi.depth_stencil_state.compare_op         = SDL_GPU_COMPAREOP_LESS;
@@ -84,9 +85,9 @@ namespace spaghetti::pipelines {
         }
     }
 
-    SDL_GPUGraphicsPipeline* create_scene_pipeline(gpu::GPU* g)   { return create_color_pipeline(g, Kind::Scene); }
-    SDL_GPUGraphicsPipeline* create_ghost_pipeline(gpu::GPU* g)   { return create_color_pipeline(g, Kind::Ghost); }
-    SDL_GPUGraphicsPipeline* create_outline_pipeline(gpu::GPU* g) { return create_color_pipeline(g, Kind::Outline); }
+    SDL_GPUGraphicsPipeline* create_scene_pipeline(gpu::GPU* g, SDL_GPUSampleCount samples)   { return create_color_pipeline(g, Kind::Scene, samples); }
+    SDL_GPUGraphicsPipeline* create_ghost_pipeline(gpu::GPU* g, SDL_GPUSampleCount samples)   { return create_color_pipeline(g, Kind::Ghost, samples); }
+    SDL_GPUGraphicsPipeline* create_outline_pipeline(gpu::GPU* g, SDL_GPUSampleCount samples) { return create_color_pipeline(g, Kind::Outline, samples); }
 
     SDL_GPUGraphicsPipeline* create_shadow_pipeline(gpu::GPU* g) {
         SDL_GPUShader *vs = gpu::load_shader(g, "shadow.vert.spv", SDL_GPU_SHADERSTAGE_VERTEX, 1);

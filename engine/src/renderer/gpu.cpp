@@ -42,8 +42,8 @@ namespace spaghetti::gpu {
     *g = {};
   }
 
-  bool depth_ensure(DepthTarget *d, GPU* g, uint32_t w, uint32_t h, bool sampled) {
-    if (d->tex && d->w == w && d->h == h) return true;
+  bool depth_ensure(DepthTarget *d, GPU* g, uint32_t w, uint32_t h, bool sampled, SDL_GPUSampleCount samples) {
+    if (d->tex && d->w == w && d->h == h && d->samples == samples) return true;
 
     if (d->tex) SDL_ReleaseGPUTexture(g->device, d->tex);
 
@@ -56,11 +56,12 @@ namespace spaghetti::gpu {
     ti.height               = h;
     ti.layer_count_or_depth = 1;
     ti.num_levels           = 1;
-    ti.sample_count         = SDL_GPU_SAMPLECOUNT_1;
+    ti.sample_count         = samples;
 
     d->tex = SDL_CreateGPUTexture(g->device, &ti);
     d->w   = w;
     d->h   = h;
+    d->samples = samples;
     if (!d->tex) SDL_Log("Depth texture failed: %s", SDL_GetError());
     return d->tex != nullptr;
   }
@@ -68,6 +69,42 @@ namespace spaghetti::gpu {
   void depth_destroy(DepthTarget *d, GPU* g) {
     if (d->tex) SDL_ReleaseGPUTexture(g->device, d->tex);
     *d = {};
+  }
+
+  bool color_ensure(ColorTarget* c, GPU* g, uint32_t w, uint32_t h, SDL_GPUSampleCount samples) {
+    if (c->tex && c->w == w && c->h == h && c->samples == samples) return true;
+    color_destroy(c, g);
+
+    SDL_GPUTextureCreateInfo ti{};
+    ti.type                 = SDL_GPU_TEXTURETYPE_2D;
+    ti.format               = SDL_GetGPUSwapchainTextureFormat(g->device, g->window);
+    ti.usage                = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
+    ti.width                = w;
+    ti.height               = h;
+    ti.layer_count_or_depth = 1;
+    ti.num_levels           = 1;
+    ti.sample_count         = samples;
+    c->tex = SDL_CreateGPUTexture(g->device, &ti);
+    c->w = w;
+    c->h = h;
+    c->samples = samples;
+    if (!c->tex) SDL_Log("Multisampled target failed: %s", SDL_GetError());
+    return c->tex != nullptr;
+  }
+
+  void color_destroy(ColorTarget* c, GPU* g) {
+    if (c->tex) SDL_ReleaseGPUTexture(g->device, c->tex);
+    *c = {};
+  }
+
+  int supported_samples(const GPU* g, int wanted) {
+    const SDL_GPUTextureFormat color = SDL_GetGPUSwapchainTextureFormat(g->device, g->window);
+    for (int k = 3; k > 0; k--) {
+      const auto count = SDL_GPUSampleCount(k);      // SDL counts them 0, 1, 2, 3 for 1, 2, 4, 8
+      if ((1 << k) <= wanted && SDL_GPUTextureSupportsSampleCount(g->device, color, count)
+          && SDL_GPUTextureSupportsSampleCount(g->device, SDL_GPU_TEXTUREFORMAT_D32_FLOAT, count)) return 1 << k;
+    }
+    return 1;
   }
 
   Frame frame_begin(const GPU* g) {
@@ -135,12 +172,18 @@ namespace spaghetti::gpu {
     *b = {};
   }
 
-  SDL_GPURenderPass *begin_main_pass(const Frame* f, const DepthTarget* d, SDL_FColor clear) {
+  SDL_GPURenderPass *begin_main_pass(const Frame* f, const ColorTarget* msaa, const DepthTarget* d, SDL_FColor clear) {
     SDL_GPUColorTargetInfo color{};
     color.texture     = f->color;
     color.clear_color = clear;
     color.load_op     = SDL_GPU_LOADOP_CLEAR;
     color.store_op    = SDL_GPU_STOREOP_STORE;
+    if (msaa) {
+      color.texture         = msaa->tex;
+      color.resolve_texture = f->color;
+      color.store_op        = SDL_GPU_STOREOP_RESOLVE;
+      color.cycle           = true;
+    }
 
     SDL_GPUDepthStencilTargetInfo ds{};
     ds.texture          = d->tex;
@@ -151,6 +194,14 @@ namespace spaghetti::gpu {
     ds.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
 
     return SDL_BeginGPURenderPass(f->cmd, &color, 1, &ds);
+  }
+
+  SDL_GPURenderPass *begin_overlay_pass(const Frame* f) {
+    SDL_GPUColorTargetInfo color{};
+    color.texture  = f->color;
+    color.load_op  = SDL_GPU_LOADOP_LOAD;
+    color.store_op = SDL_GPU_STOREOP_STORE;
+    return SDL_BeginGPURenderPass(f->cmd, &color, 1, nullptr);
   }
 
   SDL_GPUShader* load_shader(gpu::GPU* g, const char* name, SDL_GPUShaderStage stage, uint32_t num_uniform_buffers, uint32_t num_samplers) {

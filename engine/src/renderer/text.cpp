@@ -40,13 +40,8 @@ namespace spaghetti::renderer {
         pi.vertex_input_state.num_vertex_attributes = 4;
         pi.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
         pi.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
-        // Drawn inside the main pass (which has a depth target), but ignores depth entirely.
-        pi.depth_stencil_state.enable_depth_test = false;
-        pi.depth_stencil_state.enable_depth_write = false;
         pi.target_info.color_target_descriptions = &color_desc;
         pi.target_info.num_color_targets = 1;
-        pi.target_info.has_depth_stencil_target = true;
-        pi.target_info.depth_stencil_format = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
 
         SDL_GPUGraphicsPipeline* pipeline = SDL_CreateGPUGraphicsPipeline(g->device, &pi);
         if (!pipeline) SDL_Log("Text pipeline failed: %s", SDL_GetError());

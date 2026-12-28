@@ -11,6 +11,14 @@ namespace spaghetti::gpu {
     struct DepthTarget {
         SDL_GPUTexture *tex;
         uint32_t w, h;
+        SDL_GPUSampleCount samples;
+    };
+
+    // Multisampled picture that is resolved into the real target at the end of the main pass.
+    struct ColorTarget {
+        SDL_GPUTexture *tex;
+        uint32_t w, h;
+        SDL_GPUSampleCount samples;
     };
 
     struct Frame {
@@ -24,9 +32,16 @@ namespace spaghetti::gpu {
     void gpu_shutdown(GPU* g);
 
     // sampled = the depth texture can also be read by shaders (shadow maps).
-    bool depth_ensure(DepthTarget *d, GPU* g, uint32_t w, uint32_t h, bool sampled = false);
+    bool depth_ensure(DepthTarget *d, GPU* g, uint32_t w, uint32_t h, bool sampled = false,
+                      SDL_GPUSampleCount samples = SDL_GPU_SAMPLECOUNT_1);
 
     void depth_destroy(DepthTarget *d, GPU* g);
+
+    bool color_ensure(ColorTarget* c, GPU* g, uint32_t w, uint32_t h, SDL_GPUSampleCount samples);
+    void color_destroy(ColorTarget* c, GPU* g);
+
+    // The largest of 1, 2, 4, 8 that is no more than `wanted` and that the device can draw the window's format with.
+    int supported_samples(const GPU* g, int wanted);
 
     Frame frame_begin(const GPU* g);
 
@@ -46,7 +61,11 @@ namespace spaghetti::gpu {
     void dynbuf_upload(DynamicBuffer* b, GPU* g, SDL_GPUCommandBuffer* cmd, uint32_t bytes);  // unmaps + copies
     void dynbuf_destroy(DynamicBuffer* b, GPU* g);
 
-    SDL_GPURenderPass *begin_main_pass(const Frame* f, const DepthTarget* d, SDL_FColor clear);
+    // msaa: draw into this and resolve into the frame; nullptr draws into the frame itself.
+    SDL_GPURenderPass *begin_main_pass(const Frame* f, const ColorTarget* msaa, const DepthTarget* d, SDL_FColor clear);
+
+    // Draws on top of what is in the frame, one sample per pixel, no depth.
+    SDL_GPURenderPass *begin_overlay_pass(const Frame* f);
 
     SDL_GPUShader* load_shader(gpu::GPU* g, const char* name, SDL_GPUShaderStage stage, uint32_t num_uniform_buffers = 0, uint32_t num_samplers = 0);
 

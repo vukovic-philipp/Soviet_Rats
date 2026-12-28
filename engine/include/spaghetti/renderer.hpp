@@ -30,7 +30,7 @@ namespace spaghetti::renderer {
 
     // position/rotation are the latest simulated transform; prev_* is the one from the step before.
     // The renderer blends the two with the frame's interpolation alpha.
-        struct Renderable {
+    struct Renderable {
         RegisteredModel* model = nullptr;
         glm::vec3 position{0.0f};
         glm::quat rotation{1.0f, 0.0f, 0.0f, 0.0f};
@@ -73,6 +73,7 @@ namespace spaghetti::renderer {
         uint32_t draw_calls;   // shadow + main pass
         uint32_t drawn;        // renderables drawn in the main pass
         uint32_t culled;       // renderables skipped by frustum culling
+        int samples;           // anti-aliasing actually in use
     };
 
     // Tweak freely at any time.
@@ -86,6 +87,10 @@ namespace spaghetti::renderer {
         float outline_distance = 1e9f; // no outlines on things further away than this
         bool shadows_enabled = true;   // light 0 casts shadows when it is directional
         float shadow_extent = 40.0f;   // half size (m) of the area around the camera covered by the shadow map
+        int shadow_map_size = 2048;    // texels per side
+        bool outlines_enabled = true;
+        int samples = 4;               // anti-aliasing: 1 (off), 2, 4 or 8 samples per pixel. Lowered to what the device can do.
+        bool vsync = true;
     };
 
     struct Renderer {
@@ -99,6 +104,7 @@ namespace spaghetti::renderer {
     bool renderer_create(Renderer* r, const char* name, bool hidden = false);   // on failure everything is released
     void renderer_destroy(Renderer* r);                    // destroy the asset store first
     SDL_Window* renderer_window(const Renderer* r);
+    int renderer_max_samples(const Renderer* r);           // the most RenderSettings::samples can be here
     void renderer_add_renderable(Renderer* r, Renderable* renderable);
     void renderer_remove_renderable(Renderer* r, Renderable* renderable);
     void renderer_set_camera(Renderer* r, glm::vec3 pos, float yaw, float pitch);

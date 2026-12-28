@@ -12,8 +12,6 @@
 #include "texture.hpp"
 
 namespace spaghetti::renderer {
-    constexpr uint32_t SHADOW_MAP_SIZE = 2048;
-
     struct DrawRange { RegisteredModel* model; uint32_t first, count; };
 
     struct TextVertex {
@@ -30,11 +28,16 @@ namespace spaghetti::renderer {
 
     struct Renderer::Impl {
         gpu::GPU gpu{};
+        // drawn in the main pass: made again when the number of samples changes
+        int samples = 0;
+        int samples_asked = 0;                   // for which the device was last asked
         SDL_GPUGraphicsPipeline* pipeline = nullptr;
         SDL_GPUGraphicsPipeline* shadow_pipeline = nullptr;
         SDL_GPUGraphicsPipeline* outline_pipeline = nullptr;
         SDL_GPUGraphicsPipeline* ghost_pipeline = nullptr;
         std::string screenshot_path;
+        gpu::ColorTarget msaa{};
+        bool vsync = true;
         gpu::DepthTarget depth{};
         gpu::DepthTarget shadow_map{};
         SDL_GPUSampler* shadow_sampler = nullptr;

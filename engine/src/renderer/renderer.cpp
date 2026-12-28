@@ -1,5 +1,6 @@
 #include "renderer_impl.hpp"
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstring>
 #include <string>
@@ -46,7 +47,7 @@ namespace spaghetti::renderer {
             const glm::vec3 up = std::fabs(L.y) > 0.99f ? glm::vec3(1, 0, 0) : glm::vec3(0, 1, 0);
 
             const glm::mat3 basis = glm::mat3(glm::lookAt(L * D, glm::vec3(0.0f), up));
-            const float texel = 2.0f * R / float(SHADOW_MAP_SIZE);
+            const float texel = 2.0f * R / float(r->impl->shadow_map.w);
             glm::vec3 p = basis * focus;                    // focus in light space
             p.x = std::floor(p.x / texel) * texel;          // stops the shadows shimmering as the camera moves
             p.y = std::floor(p.y / texel) * texel;
@@ -55,6 +56,45 @@ namespace spaghetti::renderer {
             const glm::mat4 view = glm::lookAt(focus + L * D, focus, up);
             const glm::mat4 proj = glm::orthoRH_ZO(-R, R, -R, R, 0.1f, shadow_depth(r));
             return proj * view;
+        }
+
+        void release_scene_pipelines(Renderer::Impl* im) {
+            for (SDL_GPUGraphicsPipeline** p : {&im->pipeline, &im->outline_pipeline, &im->ghost_pipeline}) {
+                if (*p) SDL_ReleaseGPUGraphicsPipeline(im->gpu.device, *p);
+                *p = nullptr;
+            }
+        }
+
+        // The pipelines of the main pass are tied to its number of samples.
+        bool create_scene_pipelines(Renderer::Impl* im, int samples) {
+            release_scene_pipelines(im);
+            im->samples = samples;
+            const auto count = SDL_GPUSampleCount(std::countr_zero(unsigned(samples)));      // 1, 2, 4, 8 -> 0, 1, 2, 3
+            im->pipeline = pipelines::create_scene_pipeline(&im->gpu, count);
+            im->outline_pipeline = pipelines::create_outline_pipeline(&im->gpu, count);
+            im->ghost_pipeline = pipelines::create_ghost_pipeline(&im->gpu, count);
+            return im->pipeline && im->outline_pipeline && im->ghost_pipeline;
+        }
+
+        // Settings that need new GPU objects take effect here, between two frames.
+        void apply_settings(Renderer* r) {
+            Renderer::Impl* im = r->impl;
+            if (r->settings.samples != im->samples_asked) {
+                im->samples_asked = r->settings.samples;
+                const int samples = gpu::supported_samples(&im->gpu, r->settings.samples);
+                if (samples != im->samples && !create_scene_pipelines(im, samples)) create_scene_pipelines(im, 1);
+            }
+            if (r->settings.vsync != im->vsync) {
+                im->vsync = r->settings.vsync;
+                SDL_GPUPresentMode mode = SDL_GPU_PRESENTMODE_VSYNC;
+                if (!im->vsync)
+                    for (SDL_GPUPresentMode m : {SDL_GPU_PRESENTMODE_IMMEDIATE, SDL_GPU_PRESENTMODE_MAILBOX})
+                        if (mode == SDL_GPU_PRESENTMODE_VSYNC && SDL_WindowSupportsGPUPresentMode(im->gpu.device, im->gpu.window, m)) mode = m;
+                if (!SDL_SetGPUSwapchainParameters(im->gpu.device, im->gpu.window, SDL_GPU_SWAPCHAINCOMPOSITION_SDR, mode))
+                    SDL_Log("Present mode failed: %s", SDL_GetError());
+            }
+            const uint32_t size = uint32_t(std::clamp(r->settings.shadow_map_size, 256, 8192));
+            gpu::depth_ensure(&im->shadow_map, &im->gpu, size, size, true);
         }
     }
 
@@ -66,20 +106,16 @@ namespace spaghetti::renderer {
             return false;
         }
 
-        r->impl->pipeline = pipelines::create_scene_pipeline(&r->impl->gpu);
-        if (!r->impl->pipeline) { SDL_Log("renderer_create: scene pipeline failed (are the shaders compiled?)"); renderer_destroy(r); return false; }
+        r->impl->samples_asked = r->settings.samples;
+        if (!create_scene_pipelines(r->impl, gpu::supported_samples(&r->impl->gpu, r->settings.samples))) { SDL_Log("renderer_create: scene pipeline failed (are the shaders compiled?)"); renderer_destroy(r); return false; }
 
         r->impl->shadow_pipeline = pipelines::create_shadow_pipeline(&r->impl->gpu);
         if (!r->impl->shadow_pipeline) { SDL_Log("renderer_create: shadow pipeline failed"); renderer_destroy(r); return false; }
 
-        r->impl->outline_pipeline = pipelines::create_outline_pipeline(&r->impl->gpu);
-        r->impl->ghost_pipeline = pipelines::create_ghost_pipeline(&r->impl->gpu);
-        if (!r->impl->outline_pipeline || !r->impl->ghost_pipeline) { renderer_destroy(r); return false; }
-
         r->impl->text_pipeline = text_pipeline_create(&r->impl->gpu);
         if (!r->impl->text_pipeline) { SDL_Log("renderer_create: text pipeline failed"); renderer_destroy(r); return false; }
 
-        if (!gpu::depth_ensure(&r->impl->shadow_map, &r->impl->gpu, SHADOW_MAP_SIZE, SHADOW_MAP_SIZE, true)) {
+        if (!gpu::depth_ensure(&r->impl->shadow_map, &r->impl->gpu, uint32_t(r->settings.shadow_map_size), uint32_t(r->settings.shadow_map_size), true)) {
             SDL_Log("renderer_create: shadow map failed");
             renderer_destroy(r);
             return false;
@@ -106,6 +142,8 @@ namespace spaghetti::renderer {
 
     SDL_Window* renderer_window(const Renderer* r) { return r->impl ? r->impl->gpu.window : nullptr; }
 
+    int renderer_max_samples(const Renderer* r) { return r->impl ? gpu::supported_samples(&r->impl->gpu, 8) : 1; }
+
     void renderer_destroy(Renderer* r) {
         if (!r->impl) return;
         if (r->impl->gpu.device) SDL_WaitForGPUIdle(r->impl->gpu.device);
@@ -114,9 +152,8 @@ namespace spaghetti::renderer {
         if (r->impl->text_pipeline) SDL_ReleaseGPUGraphicsPipeline(r->impl->gpu.device, r->impl->text_pipeline);
         if (r->impl->shadow_sampler) SDL_ReleaseGPUSampler(r->impl->gpu.device, r->impl->shadow_sampler);
         if (r->impl->shadow_pipeline) SDL_ReleaseGPUGraphicsPipeline(r->impl->gpu.device, r->impl->shadow_pipeline);
-        if (r->impl->pipeline) SDL_ReleaseGPUGraphicsPipeline(r->impl->gpu.device, r->impl->pipeline);
-        if (r->impl->outline_pipeline) SDL_ReleaseGPUGraphicsPipeline(r->impl->gpu.device, r->impl->outline_pipeline);
-        if (r->impl->ghost_pipeline) SDL_ReleaseGPUGraphicsPipeline(r->impl->gpu.device, r->impl->ghost_pipeline);
+        if (r->impl->gpu.device) release_scene_pipelines(r->impl);
+        gpu::color_destroy(&r->impl->msaa, &r->impl->gpu);
         gpu::depth_destroy(&r->impl->shadow_map, &r->impl->gpu);
         gpu::depth_destroy(&r->impl->depth, &r->impl->gpu);
         gpu::gpu_shutdown(&r->impl->gpu);
@@ -216,8 +253,10 @@ namespace spaghetti::renderer {
 
     void renderer_frame_tick(Renderer* r, float alpha) {
         SDL_GPUDevice* device = r->impl->gpu.device;
+        apply_settings(r);
         gpu::Frame f = gpu::frame_begin(&r->impl->gpu);
         r->stats = {};
+        r->stats.samples = r->impl->samples;
 
         // For a screenshot the frame goes into our own texture, then to the window (if there is one).
         SDL_GPUTexture* swapchain = f.color;
@@ -246,7 +285,10 @@ namespace spaghetti::renderer {
             if (capture && download) f.color = capture;
         }
 
-        if (f.color && depth_ensure(&r->impl->depth, &r->impl->gpu, f.w, f.h)) {
+        const bool smooth = r->impl->samples > 1;
+        const auto samples = smooth ? SDL_GPUSampleCount(std::countr_zero(unsigned(r->impl->samples))) : SDL_GPU_SAMPLECOUNT_1;
+        if (f.color && depth_ensure(&r->impl->depth, &r->impl->gpu, f.w, f.h, false, samples)
+            && (!smooth || gpu::color_ensure(&r->impl->msaa, &r->impl->gpu, f.w, f.h, samples))) {
             const float aspect = static_cast<float>(f.w) / static_cast<float>(f.h);
             const glm::vec3 eye = r->impl->cam_pos;
             glm::vec3 forward;
@@ -285,7 +327,7 @@ namespace spaghetti::renderer {
                     im.inst_ghost.push_back(data);
                 } else {
                     add_to_ranges(&im.ranges_visible, rd->model, uint32_t(im.inst_visible.size()));
-                    if (rd->outline && glm::distance(pos, eye) < r->settings.outline_distance) add_to_ranges(&im.ranges_outline, rd->model, uint32_t(im.inst_visible.size()));
+                    if (rd->outline && r->settings.outlines_enabled && glm::distance(pos, eye) < r->settings.outline_distance) add_to_ranges(&im.ranges_outline, rd->model, uint32_t(im.inst_visible.size()));
                     im.inst_visible.push_back(data);
                 }
                 r->stats.drawn++;
@@ -329,7 +371,7 @@ namespace spaghetti::renderer {
             frame.ambient = glm::vec4(r->settings.ambient, 0.0f);
             frame.cam_pos = glm::vec4(eye, 1.0f);
             frame.params = glm::vec4(float(im.light_count), shadows ? 1.0f : 0.0f,
-                                     1.0f / float(SHADOW_MAP_SIZE),
+                                     1.0f / float(im.shadow_map.w),
                                      0.02f / shadow_depth(r));   // 2 cm: more, and things seem to hover over their shadows
             frame.fog = glm::vec4(r->settings.sky, r->settings.fog_distance);
             for (int i = 0; i < im.light_count; i++) {
@@ -355,7 +397,7 @@ namespace spaghetti::renderer {
 
             // --- main pass ---
             const glm::vec3 sky = r->settings.sky;
-            SDL_GPURenderPass *pass = begin_main_pass(&f, &im.depth, SDL_FColor{sky.r, sky.g, sky.b, 1.0f});
+            SDL_GPURenderPass *pass = begin_main_pass(&f, smooth ? &im.msaa : nullptr, &im.depth, SDL_FColor{sky.r, sky.g, sky.b, 1.0f});
             if (have_instances) {
                 SDL_BindGPUGraphicsPipeline(pass, im.pipeline);
                 SDL_PushGPUVertexUniformData(f.cmd, 0, &vp, sizeof(vp));
@@ -376,8 +418,11 @@ namespace spaghetti::renderer {
                 draw_ranges(r, f.cmd, pass, im.ranges_ghost, all_bytes + vis_bytes);
             }
 
-            // --- 2D overlay, on top of everything ---
+            SDL_EndGPURenderPass(pass);
+
+            // --- 2D overlay, on top of the finished picture: its shapes and letters smooth their own edges ---
             if (have_text) {
+                pass = gpu::begin_overlay_pass(&f);
                 SDL_BindGPUGraphicsPipeline(pass, im.text_pipeline);
                 const glm::vec2 screen(float(f.w), float(f.h));
                 SDL_PushGPUVertexUniformData(f.cmd, 0, &screen, sizeof(screen));
@@ -389,8 +434,8 @@ namespace spaghetti::renderer {
                     SDL_DrawGPUPrimitives(pass, tr.count, 1, tr.first, 0);
                     r->stats.draw_calls++;
                 }
+                SDL_EndGPURenderPass(pass);
             }
-            SDL_EndGPURenderPass(pass);
         }
         r->impl->text_vertices.clear();
         r->impl->text_ranges.clear();
