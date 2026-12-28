@@ -76,8 +76,49 @@ namespace rats::client {
         // A staged build site for screenshots: some panels up, rats busy around it.
         void stage_scene(App* app) {
             Sim& sim = *app->sim;
+            const std::string& shot = app->options.view;
+            if (sim.state.bureau) {
+                for (const char* name : {"Boris", "Olga"}) sim_add_player(&sim, name);
+                Ledger& book = sim.state.ledger;
+                book.stars[0] = 4;
+                book.stars[1] = 3;
+                book.bulbles = 2350;
+                if (shot != "bureau") sim.state.desk = {0, uint8_t(shot == "paper" ? 11 : 1), shot == "paper", 0.0f};
+                for (int i = 0; i < 40; i++) {
+                    for (int k = 0; k < 3; k++) {
+                        PlayerInput in;
+                        in.yaw = k ? 1.2f * float(k) : -glm::half_pi<float>();
+                        sim_set_input(&sim, k, in);
+                    }
+                    sim_step(&sim);
+                }
+                app->yaw = -glm::half_pi<float>();
+                app->previous = app->current = sim.state;
+                return;
+            }
+            if (shot == "tundra" || shot == "steppe" || shot == "giant" || shot == "climb" || shot == "crash") {
+                const Contract& plan = contract_of(sim.state);
+                sim_add_player(&sim, "Olga");
+                const size_t built = shot == "tundra" ? 16 : shot == "steppe" ? 24 : plan.slots.size();
+                for (size_t i = 0; i < built; i++) {
+                    const uint16_t id = sim_spawn_prop(&sim, plan.slots[i].kind, plan.slots[i].pos, yaw_quat(plan.slots[i].yaw));
+                    find_prop(sim.state, id)->quality = 0.9f;
+                    sim_place_panel(&sim, id, int(i));
+                    sim.state.slots[i].mortared = i + 9 < built;
+                }
+                if (shot == "climb") sim_teleport_player(&sim, 1, scaffold_modules(plan)[1] + glm::vec3(1.0f, 0.6f, 0.0f), 0.0f);
+                if (shot == "crash") {
+                    // a slab on the loose, three storeys up
+                    const uint16_t ram = sim_spawn_prop(&sim, Kind::PanelSlab, plan.site + glm::vec3(-7.5f, 7.6f, 0.3f), yaw_quat(0.4f));
+                    physics::body_set_velocity(&sim.world, sim.bodies[ram].handle, {9.0f, 1.0f, 0.0f});
+                    sim.bodies[ram].mass = 400.0f;
+                }
+                for (int i = 0; i < (shot == "crash" ? 62 : 30); i++) sim_step(&sim);
+                app->previous = app->current = sim.state;
+                return;
+            }
             for (const char* name : {"Boris", "Olga", "Pavel"}) sim_add_player(&sim, name);
-            const Contract& c = contracts()[sim.state.contract.id];
+            const Contract& c = contract_of(sim.state);
             for (size_t i = 0; i < c.slots.size() && i < 5; i++) {
                 const uint16_t id = sim_spawn_prop(&sim, c.slots[i].kind, c.slots[i].pos, yaw_quat(c.slots[i].yaw));
                 find_prop(sim.state, id)->quality = 0.86f;
@@ -187,7 +228,8 @@ namespace rats::client {
         void gather_input(App* app, engine::Engine* e, float dt) {
             const input::Input* in = &e->input;
             const bool blocked = app->paused;
-            if (!blocked) {
+            const bool at_desk = app->current.bureau && app->current.desk.user == app->local;
+            if (!blocked && !at_desk) {
                 app->yaw += in->mouse_dx * MOUSE_SENSITIVITY + input::axis_value(in, AxLookX) * PAD_LOOK_SPEED * dt;
                 app->pitch = glm::clamp(app->pitch - in->mouse_dy * MOUSE_SENSITIVITY
                                                    - input::axis_value(in, AxLookY) * PAD_LOOK_SPEED * dt, -1.5f, 1.5f);
@@ -208,6 +250,24 @@ namespace rats::client {
             const int actions[PressCount] = {ActGrab, ActThrow, ActUse, ActRotate, ActRespawn, ActBeacon};
             for (int k = 0; k < PressCount; k++)
                 if (input::action_pressed(in, actions[k])) out.presses[k]++;
+            if (at_desk) {                       // the computer also takes the arrow keys and Enter
+                const auto down = [&](Action a) { return input::action_down(in, a) ? 1.0f : 0.0f; };
+                out.move_x = glm::clamp(out.move_x + down(ActRight) - down(ActLeft), -1.0f, 1.0f);
+                out.move_y = glm::clamp(out.move_y + down(ActUp) - down(ActMenuDown), -1.0f, 1.0f);
+                if (input::action_pressed(in, ActAccept)) out.presses[PressUse]++;
+            }
+        }
+
+        // A new level: look where the work is, and forget the vehicle we sat in.
+        void follow_level(App* app) {
+            const int level = level_of(app->current);
+            if (level == app->level) return;
+            app->level = level;
+            app->previous = app->current;
+            app->seat = -1;
+            if (app->options.staged()) return;
+            app->yaw = level == BUREAU ? -glm::half_pi<float>() : 0.0f;
+            app->pitch = 0.0f;
         }
 
         void fixed_update(engine::Engine* e, void* user, float dt) {
@@ -220,7 +280,10 @@ namespace rats::client {
                 app->previous = sim.state;
                 host_receive(&app->host, app->clock);
                 sim_set_input(&sim, app->local, app->input);
+                const Ledger before = sim.state.ledger;
                 sim_step(&sim);
+                if (sim.state.ledger.bulbles != before.bulbles || !std::equal(std::begin(before.stars), std::end(before.stars), sim.state.ledger.stars))
+                    if (!app->options.hidden()) save_ledger(sim.state.ledger);
                 if (app->ticks % (60 / tune::SNAPSHOT_HZ) == 0) host_broadcast(&app->host);
                 app->current = sim.state;
             } else if (app->mode == Mode::Joined) {
@@ -230,7 +293,7 @@ namespace rats::client {
                     app->since_snapshot = 0.0f;
                     app->local = app->net.player;
                     if (!app->predictor.world.impl)
-                        predictor_create(&app->predictor, app->current.players[app->local].pos);
+                        predictor_create(&app->predictor, app->current.players[app->local].pos, level_of(app->current));
                     predictor_sync(&app->predictor, app->current);
                     predictor_correct(&app->predictor, app->current, app->local, app->net.ack);
                 }
@@ -251,6 +314,7 @@ namespace rats::client {
         // Blends the two newest states so movement is smooth at any frame rate.
         GameState blend(const GameState& a, const GameState& b, float t) {
             GameState out = b;
+            if (level_of(a) != level_of(b)) return out;
             for (int i = 0; i < tune::MAX_PLAYERS; i++)
                 if (a.players[i].active && b.players[i].active && glm::distance(a.players[i].pos, b.players[i].pos) < 2.0f)
                     out.players[i].pos = glm::mix(a.players[i].pos, b.players[i].pos, t);
@@ -284,10 +348,19 @@ namespace rats::client {
         // The dead look at themselves.
         void update_camera(App* app, engine::Engine* e, const GameState& view, float dt) {
             const Player& me = view.players[app->local];
+            if (view.bureau && view.desk.user == app->local) {
+                // up to the tube
+                const glm::vec3 at = BUREAU_SCREEN + glm::vec3(0.31f, 0.0f, 0.0f);
+                app->camera = glm::distance(app->camera, at) > 3.0f || app->options.staged() ? at : glm::mix(app->camera, at, 1.0f - std::exp(-9.0f * dt));
+                app->yaw = -glm::half_pi<float>();
+                app->pitch = 0.0f;
+                renderer::renderer_set_camera(&e->renderer, app->camera, app->yaw, app->pitch);
+                return;
+            }
             if (me.dead > 0.0f) {
                 const float t = float(app->clock) * 0.35f;
                 const glm::vec3 eye = me.pos + glm::vec3(std::sin(t) * 2.4f, 1.9f, std::cos(t) * 2.4f);
-                app->camera = {eye.x, std::max(eye.y, ground_height(eye.x, eye.z) + 0.4f), eye.z};
+                app->camera = {eye.x, std::max(eye.y, ground_height(land_of(view), eye.x, eye.z) + 0.4f), eye.z};
                 const glm::vec3 d = glm::normalize(me.pos - glm::vec3(0, 0.3f, 0) - app->camera);
                 renderer::renderer_set_camera(&e->renderer, app->camera, std::atan2(d.x, -d.z), std::asin(d.y));
                 return;
@@ -295,8 +368,10 @@ namespace rats::client {
             if (me.vehicle != NOBODY) {
                 const Vehicle& v = view.vehicles[me.vehicle];
                 const glm::vec3 back = -look_dir(app->yaw, app->pitch);
-                const glm::vec3 target = v.pos + glm::vec3(0, VehicleKind(me.vehicle) == VehicleKind::Crane ? 3.0f : 2.0f, 0);
-                float wanted = VehicleKind(me.vehicle) == VehicleKind::Crane ? (v.working ? 13.0f : 10.0f) : VehicleKind(me.vehicle) == VehicleKind::Cargo ? 10.0f : 8.0f;
+                // the crane's camera rises with the hook and steps back from a long boom
+                const float high = v.working ? glm::clamp(v.hoist.hook.y - v.pos.y - 3.0f, 0.0f, 12.0f) * 0.75f : 0.0f;
+                const glm::vec3 target = v.pos + glm::vec3(0, VehicleKind(me.vehicle) == VehicleKind::Crane ? 3.0f + high : 2.0f, 0);
+                float wanted = VehicleKind(me.vehicle) == VehicleKind::Crane ? (v.working ? 13.0f + std::max(0.0f, v.reach - 9.0f) * 0.7f : 10.0f) : VehicleKind(me.vehicle) == VehicleKind::Cargo ? 10.0f : 8.0f;
                 physics::World* world = app->mode == Mode::Hosting ? &app->sim->world : &app->predictor.world;
                 const uint32_t own = app->mode == Mode::Hosting ? app->sim->vehicles[me.vehicle].body.body : app->predictor.vehicles[me.vehicle];
                 physics::RayHit hit{};
@@ -305,7 +380,7 @@ namespace rats::client {
                 // in at once, so nothing blocks the view; out gently
                 app->orbit = wanted < app->orbit ? wanted : app->orbit + (wanted - app->orbit) * (1.0f - std::exp(-3.0f * dt));
                 app->camera = target + back * app->orbit;
-                app->camera.y = std::max(app->camera.y, ground_height(app->camera.x, app->camera.z) + 0.35f);
+                app->camera.y = std::max(app->camera.y, ground_height(land_of(view), app->camera.x, app->camera.z) + 0.35f);
                 renderer::renderer_set_camera(&e->renderer, app->camera, app->yaw, app->pitch);
                 return;
             }
@@ -339,7 +414,9 @@ namespace rats::client {
                 {"crane", {16, 5, 4}, {4, 1.5f, -5}},
                 {"truck", {-12.8f, 1.7f, 4.4f}, {-8, 1.3f, 0}}, {"cargo", {8.6f, 1.9f, -18.6f}, {2.6f, 1.2f, -14.5f}}, {"mold", {-5.2f, 1.7f, 2.0f}, {-1.4f, 0.3f, 4.6f}},
                 {"river", {24, 6, 24}, {48, -1, 8}}, {"hill", {-40, 14, 20}, {-62, 6, -22}}, {"dacha", {58, 6, 2}, {66, 2.5f, -14}},
-                {"beacon", {-1.0f, 4.5f, -21.0f}, {1.5f, 1.5f, -12.0f}}, {"road", {52, 13, 25}, {68, 0, -2}}};
+                {"beacon", {-1.0f, 4.5f, -21.0f}, {1.5f, 1.5f, -12.0f}}, {"road", {52, 13, 25}, {68, 0, -2}},
+                {"bureau", {2.2f, 1.75f, 0.9f}, {-1.6f, 0.8f, -0.35f}}, {"tundra", {15, 11, 21}, {-3, 1, -1}}, {"steppe", {18, 9, 26}, {-1, 3, 3}},
+                {"giant", {17, 10, 27}, {-3, 5.5f, 0}}, {"climb", {17.5f, 7.5f, 8.5f}, {10, 4.5f, 1}}, {"crash", {17, 9, 19}, {5, 5, 0}}};
             for (const auto& shot : shots) {
                 if (app->options.view != shot.name) continue;
                 const glm::vec3 d = glm::normalize(shot.at - shot.eye);
@@ -366,8 +443,9 @@ namespace rats::client {
             const auto near = [&](glm::vec3 p) { return glm::clamp(1.2f - glm::distance(p, app->camera) / 22.0f, 0.0f, 1.0f); };
             const Vehicle& lorry = s.vehicles[int(VehicleKind::Truck)];
             audio::audio_set_loop(&app->audio, app->loop_mixer, lorry.mixer.state == MixerState::Mixing, 0.7f * near(lorry.pos));
-            const bool steam = s.steam[0] || s.steam[1];
-            audio::audio_set_loop(&app->audio, app->loop_steam, steam, 0.6f * (steam && find_prop(s, s.molds[s.steam[0] ? 0 : 1].prop) ? near(find_prop(s, s.molds[s.steam[0] ? 0 : 1].prop)->pos) : 0.0f));
+            const int hissing = int(std::find(std::begin(s.steam), std::end(s.steam), true) - std::begin(s.steam));
+            const bool steam = hissing < tune::MOLDS;
+            audio::audio_set_loop(&app->audio, app->loop_steam, steam, 0.6f * (steam && find_prop(s, s.molds[hissing].prop) ? near(find_prop(s, s.molds[hissing].prop)->pos) : 0.0f));
             const Vehicle& lifter = s.vehicles[int(VehicleKind::Crane)];
             const bool moving = lifter.driver != NOBODY && lifter.working && glm::distance(s.vehicles[int(VehicleKind::Crane)].hoist.tip, app->last_hook) > dt * 0.3f;
             audio::audio_set_loop(&app->audio, app->loop_crane, moving, 0.5f * near(s.vehicles[int(VehicleKind::Crane)].hoist.hook));
@@ -403,6 +481,7 @@ namespace rats::client {
             }
 
             if (app->mode == Mode::Menu) {
+                app->level = -100;
                 // a slow lap around the yard behind the menu
                 const float t = float(SDL_GetTicks()) * 0.00006f;
                 const glm::vec3 eye(std::sin(t) * 21.0f, 9.5f, std::cos(t) * 21.0f);
@@ -427,11 +506,11 @@ namespace rats::client {
                 Vehicle& crane = mobile_crane(empty);
                 crane.hoist.tip = boom_tip(crane);
                 crane.hoist.hook = crane.hoist.tip - glm::vec3(0, 1.5f, 0);
-                empty.slots.assign(contracts()[size_t(app->options.contract)].slots.size(), SlotState{});
-                empty.contract.id = uint8_t(app->options.contract);
+                empty.slots.assign(contract_of(empty).slots.size(), SlotState{});
                 draw_world(app, e, empty, dt);
             } else {
                 app->since_snapshot += dt;
+                follow_level(app);
                 const float t = app->mode == Mode::Hosting
                     ? alpha : std::min(1.0f, app->since_snapshot * float(tune::SNAPSHOT_HZ));
                 GameState view = blend(app->previous, app->current, t);
@@ -441,8 +520,8 @@ namespace rats::client {
                 }
                 if (app->mode == Mode::Hosting) view.players[app->local].yaw = app->yaw;
 
-                const bool ready = app->mode == Mode::Hosting || app->net.link == Link::Connected;
-                if (ready && !app->current.slots.empty()) {
+                const bool ready = app->mode == Mode::Hosting || (app->net.link == Link::Connected && app->net.tick > 0);
+                if (ready) {
                     follow_seat(app, view);
                     update_camera(app, e, view, dt);
                     if (app->options.staged()) stage_camera(app, e);
@@ -492,7 +571,8 @@ namespace rats::client {
 
     bool start_hosting(App* app, engine::Engine* e) {
         app->sim = std::make_unique<Sim>();
-        if (!sim_create(app->sim.get(), app->options.contract)) { app->sim.reset(); return false; }
+        if (!sim_create(app->sim.get(), app->options.level)) { app->sim.reset(); return false; }
+        if (!app->options.hidden()) load_ledger(&app->sim->state.ledger);
         app->local = sim_add_player(app->sim.get(), app->options.name.c_str());
         const bool online = !app->options.staged();
         if (online && !host_start(&app->host, app->sim.get(), app->options.port)) {
@@ -533,9 +613,9 @@ namespace rats::client {
     }
 
     namespace {
-        std::string settings_path() {
+        std::string settings_path(const char* file = "settings.txt") {
             char* dir = SDL_GetPrefPath("SovietRats", "SovietRats");
-            const std::string path = dir ? std::string(dir) + "settings.txt" : std::string{};
+            const std::string path = dir ? std::string(dir) + file : std::string{};
             SDL_free(dir);
             return path;
         }
@@ -550,6 +630,22 @@ namespace rats::client {
 
     void save_settings(const Options& o) {
         std::ofstream(settings_path()) << o.name << "\n" << o.address << "\n";
+    }
+
+    void load_ledger(Ledger* l) {
+        std::ifstream in(settings_path("campaign.txt"));
+        *l = Ledger{};
+        int id = 0, stars = 0;
+        in >> l->bulbles;
+        while (in >> id >> stars)
+            if (id >= 0 && id < int(contracts().size()) && stars >= 0 && stars <= 3) l->stars[id] = uint8_t(stars + 1);
+    }
+
+    void save_ledger(const Ledger& l) {
+        std::ofstream out(settings_path("campaign.txt"));
+        out << l.bulbles << "\n";
+        for (int i = 0; i < int(contracts().size()); i++)
+            if (l.stars[i]) out << i << " " << int(l.stars[i]) - 1 << "\n";
     }
 
     engine::GameHooks app_hooks(App* app) {

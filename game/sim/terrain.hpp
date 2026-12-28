@@ -6,19 +6,21 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 
+#include "lands.hpp"
+
 namespace rats {
     constexpr float TERRAIN_CELL = 2.0f;
 
-    float ground_height(float x, float z);          // exactly the surface of the collision mesh
-    glm::vec3 on_ground(float x, float z);
-    float river_centre(float z);                    // x of the middle of the river
+    float ground_height(Land land, float x, float z);   // exactly the surface of the collision mesh
+    glm::vec3 on_ground(Land land, float x, float z);
+    float river_centre(float z);                    // x of the middle of the river (meadow)
 
     struct TerrainMesh {
         std::vector<glm::vec3> verts;               // three per triangle
     };
-    const TerrainMesh& terrain_mesh();
+    const TerrainMesh& terrain_mesh(Land land);
 
-    enum class Decor : uint8_t { Pine, Birch, Bush, Rock, Grass, Block, Fence, Banner };
+    enum class Decor : uint8_t { Pine, Birch, Bush, Rock, Grass, Block, Fence, Banner, SnowPine, Drift, Saxaul, Hay };
     struct Placed {
         Decor kind;
         glm::vec3 pos;
@@ -26,10 +28,12 @@ namespace rats {
         float scale = 1.0f;
         float tilt = 0.0f;                          // about the local Z axis: fences follow the slope
     };
-    const std::vector<Placed>& scenery();
+    const std::vector<Placed>& scenery(Land land);
     const char* decor_model(Decor d);
     bool decor_solid(Decor d);
     glm::quat decor_rotation(const Placed& p);
+    inline const glm::vec2 FROZEN_LAKE{52.0f, 40.0f};   // tundra
+    constexpr float LAKE_RADIUS = 16.0f;
     constexpr float QUARRY_HEAP = 2.0f;             // scale of the heaps in the quarry
 
     // The road from the east gate over the river to the quarry runs along this z.

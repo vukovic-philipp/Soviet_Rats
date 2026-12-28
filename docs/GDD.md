@@ -1,6 +1,6 @@
 # Soviet Rats - Game Design Document
 
-Version 0.5 · 2026-12-28
+Version 0.6 · 2026-12-28
 
 This document is the single source of truth for what the game is. It is written to be worked from by AI agents
 as well as people. `AGENTS.md` says how to build and test. This file says what to build.
@@ -28,7 +28,7 @@ yard and set it into place. Everything is physical, so everything can go wrong.
 - Players: 2-4 online (host + join by address, or pick a yard on the same network). Solo is allowed for practice and testing.
 - Platform: Windows 10/11 first. Linux keeps building.
 - View: first person, from the rat's eyes, on foot; third person at the wheel.
-- Session: one contract, 10-30 minutes.
+- Session: one contract: 10-30 minutes for small and medium ones, an hour or more for a giant.
 
 **The Soviet Onion is not the USSR.** It is an invented cartoon state. Its emblem is an onion with a
 wrench and a trowel. No real flags, emblems, parties, leaders, people or historical events appear anywhere.
@@ -47,12 +47,25 @@ The only borrowed idea is the architecture: mass-produced five-storey panel hous
 ## 3. Core loop
 
 ```
-take contract -> read order -> [ load mold with rebar -> mix concrete -> pour -> tamp -> cure -> demold ]
-                              -> haul panel -> place in slot -> mortar joints -> state inspection -> pay + rank
+bureau: choose and sign a contract (BUR) -> site is loaded -> read order -> [ load mold with rebar -> mix concrete -> pour -> tamp -> cure -> demold ]
+                              -> haul panel -> place in slot -> mortar joints -> state inspection -> pay + stars
+                              -> back to the bureau
 ```
 
 The bracketed part repeats once per panel. Several panels can be in different stages at once, which is
 what gives four rats four jobs.
+
+## 3a. The bureau
+
+Contract mode starts in a site container that serves as the bureau: two-tone walls, a carpet on the wall, the Great Onion
+between two banners, a samovar, a radiator, a locked door, and a desk with an old computer.
+
+| ID | Requirement | Pri | Check |
+|---|---|---|---|
+| BUR-01 | Hosting starts in the bureau (`BUREAU` level). It is closed on all sides; the door is locked and buzzes. Nobody can leave it except by signing a contract. | MUST | H |
+| BUR-02 | One rat at a time sits down at the computer (Use). It lists the contracts by category with place, plan, pay and best stars: up/down moves within a category, left/right changes it. Throw stands up. Everybody else sees which contract is being looked at. Guests may choose and sign too. | MUST | H (rules), P (readable) |
+| BUR-03 | Use takes out the paper of the selected contract with order, panels, concrete, deadline, quality and pay. Throw puts it back. | MUST | H (rules), P (looks) |
+| BUR-04 | Use on the paper signs it. After `SIGN_SECONDS` the site of the contract is loaded for everybody. | MUST | H |
 
 ## 4. The rat
 
@@ -120,39 +133,62 @@ Module size: width `PANEL_W`, height `PANEL_H`, thickness `PANEL_T`.
 | ASM-02 | A panel of the right type, released within `SNAP_DIST` and `SNAP_ANGLE_DEG` of its slot, snaps in and becomes static. | MUST | H |
 | ASM-03 | A slot is only open when the slots supporting it are filled (slab needs the walls below; upper walls need the slab). | MUST | H |
 | ASM-04 | **Cable and hook** of the mobile crane (VEH-02), the only crane. Grab hooks or releases, Rotate steers the load by quarter turns. Loads swing. Everything but hand tools has lifting points: the middle one carries it level, the ones at the edges lift only that side. Rats can guide a hanging load by paw. | MUST | H |
-| ASM-05 | A placed panel is **loose** until mortared: use a trowel on it. A loose panel hit hard enough falls out of its slot, unless it carries another one. | SHOULD | H |
-| ASM-06 | Mortared panels are permanent. The contract completes when every slot is filled and mortared (the free yard never does). | MUST | H |
+| ASM-05 | A placed panel is **loose** until mortared: use a trowel on it. | SHOULD | H |
+| ASM-06 | Mortared panels hold unless ASM-07 breaks them. The contract completes when every slot is filled and mortared (the free yard never does). | MUST | H |
+| ASM-07 | **Crash damage.** Anything not held by paws, above all a load on the crane, that runs into a placed part knocks it out if the energy of the blow, 1/2 m v2 of the speed towards the part, reaches its strength: `BREAK_LOOSE`, `BREAK_LOADED` (loose, but another part rests on it) or `BREAK_MORTARED`. Speed from above counts only `BREAK_FROM_ABOVE`, so that setting a load down is safe. The part becomes an ordinary physical thing again, is pushed over in the direction of the blow, and its mortar is gone. | MUST | H |
+| ASM-08 | **Collapse.** Parts that lose their footing come down too, mortared or not, storey by storey: a slab needs more than half of the walls it lies on, an upper wall needs a slab under it. A fallen part fits into a slot again once somebody has held or hoisted it. | MUST | H |
+| ASM-09 | Buildings of more than one storey have a scaffold with stairs at the east end, one landing per upper floor, so that rats reach every joint with a trowel. The walls in line with it have doors. | MUST | H |
 
 ## 6. Contract mode
 
 | ID | Requirement | Pri | Check |
 |---|---|---|---|
-| CON-01 | The host picks a contract in the menu. Each has a plan, a deadline, a minimum average quality, a base pay. | MUST | H |
+| CON-01 | The contract is chosen and signed in the bureau (BUR-02 to BUR-04). Each has a plan, a deadline, a minimum average quality, a base pay. | MUST | H |
 | CON-02 | A HUD order slip shows remaining panels per type, time left and current average quality. | MUST | P |
 | CON-03 | Missing the deadline does not end the contract; pay drops by `LATE_PENALTY_PER_MIN`. | MUST | H |
 | CON-04 | Inspection on completion: 0-3 onion stars from quality and time, pay in **bulbles**, a telegram from the Ministry. | MUST | H |
-| CON-05 | Campaign progress and best stars are saved on the host. | LATER | - |
+| CON-05 | The ledger, best stars per contract and bulbles earned in total, is saved on the host (`campaign.txt` next to the settings). | SHOULD | H (ledger), P (file) |
 | CON-06 | A sandbox "free yard" with every mold and no deadline. | SHOULD | H |
+| CON-07 | Categories. **1 small**: a bus stop or a single room, 2 molds. **2 medium**: 1 to 2 floors, 3 molds. **3 giant**: 4 to 5 floors, 36 panels and more, 4 molds. **Holiday**: the free yard. All contracts are open from the start. | MUST | H |
+| CON-08 | `RETURN_SECONDS` after the inspection everybody is back in the bureau. The host can go back earlier from the pause menu, which gives the contract up. | MUST | H (return), P (menu) |
 
 ### Contract list
 
-| # | Name | Plan | Deadline | Min quality |
-|---|---|---|---|---|
-| 1 | Norm No. 1: The Bus Shelter of the People | 3 walls + 1 slab | 10 min | 0.30 |
-| 2 | Housing Unit "Little Bulb" | 1 room: door, window, 2 walls, roof | 14 min | 0.40 |
-| 3 | Communal Stairwell Block A | 2 rooms side by side, roof | 20 min | 0.50 |
-| 4 | Five-Year Plan in One Afternoon | 2 storeys, 2 rooms each | 30 min | 0.55 |
-| 5 | Dacha for the Deputy Onion | 1 room on the plot across the river | 30 min | 0.45 |
-| 6 | Free Yard (CON-06) | plan of contract 4 | none | - |
+The number is the contract's place in `contracts()` (`game/sim/contracts.cpp`) plus one. Append only: it is on the wire and in the ledger.
 
-## 7. The yard (level)
+| # | Name | Category | Land | Plan | Deadline | Min quality | Pay |
+|---|---|---|---|---|---|---|---|
+| 1 | Norm No. 1: The Bus Shelter of the People | small | meadow | 3 walls + 1 slab | 10 min | 0.30 | 800 |
+| 2 | Housing Unit "Little Bulb" | small | meadow | 1 room: door, window, 2 walls, roof | 14 min | 0.40 | 1500 |
+| 3 | Communal Stairwell Block A | medium | meadow | 2 rooms side by side, roof | 20 min | 0.50 | 2800 |
+| 4 | Five-Year Plan in One Afternoon | medium | meadow | 2 storeys, 2 rooms each | 30 min | 0.55 | 6000 |
+| 5 | Dacha for the Deputy Onion | small | meadow | 1 room on the plot across the river | 30 min | 0.45 | 5000 |
+| 6 | Free Yard | holiday | meadow | plan of contract 4, never finished (CON-06) | none | 0.00 | 0 |
+| 7 | Warming Hut No. 7 | small | tundra | 1 room | 14 min | 0.40 | 1800 |
+| 8 | Bus Stop Where No Bus Goes | small | steppe | 2 bays: 5 walls, 2 slabs | 16 min | 0.40 | 2000 |
+| 9 | Polar Station Onion-4 | medium | tundra | 3 rooms, 1 more on top | 32 min | 0.50 | 6500 |
+| 10 | Canteen of the Cosmonaut Onions | medium | steppe | 3 rooms side by side, roof | 26 min | 0.50 | 4200 |
+| 11 | Microdistrict Block K-4 | giant | meadow | 4 storeys, 2 rooms each: 36 panels | 60 min | 0.50 | 16000 |
+| 12 | House of a Thousand Onions | giant | steppe | 5 storeys, 2 rooms each: 45 panels | 75 min | 0.55 | 22000 |
+| 13 | Northern Colossus | giant | tundra | 5 storeys, 3 rooms each: 65 panels | 100 min | 0.55 | 34000 |
 
-A levelled, fenced construction yard, `YARD_HALF` metres each way, origin at the centre, +Y up, in the middle of a
+## 7. The lands (levels)
+
+Every contract is played in one of three lands. Each has a levelled, fenced operating base (`Base` in `game/sim/lands.cpp`):
+materials, tap, molds, vehicles, tools, scrap bin, hut and the bureau's container from outside.
+
+| Land | Looks | Base |
+|---|---|---|
+| Onion Meadows | green hills, river, bridge, quarry | the yard below |
+| The Far North | snow, snowy pines, drifts, a frozen lake to drive on, crags | building in the west, supplies in the east |
+| The Dry Steppe | sand, banded mesas, saxaul, feather grass | supplies in the north, building in the south |
+
+The meadow: a levelled, fenced construction yard, `YARD_HALF` metres each way, origin at the centre, +Y up, in the middle of a
 hilly landscape of `WORLD_HALF` metres each way.
 
 - West: raw materials (cement pallet, sand, gravel, water tap, rebar rack) and the bucket stand
 - Centre-west: the cement truck starts here, hopper towards the raw materials
-- Centre: the two molds start here
+- Centre: the molds start here
 - East: foundation with ghost slots, trowels beside it
 - South: rat spawn, contract board hut, scrap bin
 - North: parking for the crane, the excavator and the cargo truck
@@ -164,13 +200,14 @@ hilly landscape of `WORLD_HALF` metres each way.
 | WLD-02 | Trees, rocks, bushes and grass; everything but bushes and grass is solid. | SHOULD | P |
 | WLD-03 | A river deep enough to drown in, with a current, crossed by a bridge that carries the vehicles. The road leads over it to a quarry with sand and gravel heaps, and to a second building plot. | MUST | H |
 | WLD-04 | A dirt road (`site_road`) from the bridge to the second building plot, levelled and free of trees, so that every vehicle gets there without driving over grass. | SHOULD | H |
+| WLD-05 | Lands differ in height function, scenery, light, sky and base layout, and share the rules. Everything a contract needs stands on level ground inside the fence. Only the meadow has water. | MUST | H (layout), P (looks) |
 
 ## 7a. Vehicles
 
 | ID | Requirement | Pri | Check |
 |---|---|---|---|
 | VEH-01 | Wheeled or tracked physics vehicles, one driver each. **Third-person** camera circling the vehicle with the mouse; it turns along with the vehicle and its boom or arm, and moves in when something static is behind it. Throw switches between driving and the tool. | MUST | H (driving), P (camera) |
-| VEH-02 | **Mobile crane.** Boom swings, luffs and extends; same cable and hooking as ASM-04; the chassis feels the load. | MUST | H |
+| VEH-02 | **Mobile crane.** Boom swings, luffs and extends; same cable and hooking as ASM-04; the chassis feels the load. It reaches over a fifth storey; a long boom swings slower (`BOOM_TIP_SPEED`), and the camera rises with the hook. | MUST | H |
 | VEH-03 | **Cement truck.** The only mixer, `TRUCK_CAPACITY` ingredients; loaded through the hopper at the back by paw or excavator. | MUST | H |
 | VEH-04 | Its chute swings and pours straight into a mold or bucket below. | MUST | H |
 | VEH-05 | **Excavator.** Digs `DIG_SCOOPS` scoops from a sand or gravel heap and dumps them into a drum or on the ground. Its bucket shoves things. | MUST | H |
@@ -227,6 +264,8 @@ clunk (snap), squeak, click, jump, tamp, buzzer, fanfare, splat, dig, engine sta
 | Vehicle tool on/off | right mouse | left trigger |
 | Respawn; tow the vehicle home | F5 | back |
 | Menu | Esc | start |
+| At the computer: choose / category | W, S / A, D or arrows | left stick |
+| At the computer: take the paper, sign / put back, stand up | E or left mouse / right mouse | X / left trigger |
 
 ## 11. Multiplayer
 
@@ -235,7 +274,7 @@ clunk (snap), squeak, click, jump, tamp, buzzer, fanfare, splat, dig, engine sta
 | NET-01 | Listen server: the host simulates all physics and game rules. Clients send input, never state. | MUST | H |
 | NET-02 | UDP, default port `NET_PORT`. Join by IPv4 address or host name, with `:port` if it is not the usual one. No third-party service. | MUST | H |
 | NET-03 | 2-4 players. A fifth is refused with a reason. A version mismatch is refused. | MUST | H |
-| NET-04 | Host sends snapshots at `SNAPSHOT_HZ`: rats, bodies, stations, slots, contract. Lost packets are harmless: a snapshot is complete for what it lists. | MUST | H |
+| NET-04 | Host sends snapshots at `SNAPSHOT_HZ`: level, rats, bodies, stations, slots, contract, desk. Lost packets are harmless: a snapshot is complete for what it lists. | MUST | H |
 | NET-05 | Clients interpolate remote state. The local rat responds immediately (client-side prediction, smoothed correction). | SHOULD | H |
 | NET-06 | A disconnect drops whatever that rat held; the game carries on. Timeout `NET_TIMEOUT`. | MUST | H |
 | NET-07 | Hole punching, IPv6, internet lobby browser, host migration. | LATER | - |
@@ -307,19 +346,25 @@ Invariants (do not break):
 | RECIPE_ITEMS | 6 | - |
 | BUCKETS_PER_BATCH | 4 | - |
 | BUCKETS_PER_PANEL | 2 | - |
-| ITEMS_PER_KIND / MAX_PANELS | 12 / 20 | - |
+| ITEMS_PER_KIND / MAX_PANELS (not in a slot) | 12 / 20 | - |
 | REBAR_PENALTY | 0.25 | - |
 | TAMP_PER_JUMP / TAMP_MAX | 0.05 / 0.2 | quality |
 | CURE_SECONDS / STEAM_MULTIPLIER | 25 / 2.5 | s / x |
 | SNAP_DIST / SNAP_ANGLE_DEG | 0.6 / 20 | m / deg |
+| BREAK_LOOSE / BREAK_LOADED / BREAK_MORTARED | 110 / 350 / 600 | J |
+| BREAK_FROM_ABOVE | 0.35 | of the speed |
+| BREAK_MIN_SPEED | 0.8 | m/s |
+| SIGN_SECONDS / RETURN_SECONDS | 2 / 25 | s |
+| MOLDS / MAX_CONTRACTS | 4 / 32 | - |
 | LATE_PENALTY_PER_MIN | 0.1 | of base pay |
 | CRANE_LIFT_SPEED | 1.8 | m/s |
 | CRANE_GRAB_RADIUS | 1.4 | m |
-| ROPE_MIN / ROPE_MAX / CABLE_FORCE | 0.6 / 11 / 6000 | m / m / N |
+| ROPE_MIN / ROPE_MAX / CABLE_FORCE | 0.6 / 18 / 6000 | m / m / N |
 | DRIVE_SPEED / DIGGER_SPEED | 9 / 3.5 | m/s |
-| BOOM_MIN / BOOM_MAX / BOOM_LOW / BOOM_HIGH | 4.5 / 9 / 0.12 / 1.25 | m / rad |
+| BOOM_MIN / BOOM_MAX / BOOM_LOW / BOOM_HIGH | 4.5 / 16 / 0.12 / 1.25 | m / rad |
 | BOOM_SLEW / BOOM_LUFF / BOOM_TELESCOPE | 0.55 / 0.35 / 1.2 | rad/s / rad/s / m/s |
 | BOOM_SLEW_ACCEL | 0.6 | rad/s2 |
+| BOOM_TIP_SPEED | 5 | m/s |
 | DIG_REACH_MIN / MAX / DIG_LOW / HIGH | 2.1 / 4.0 / -0.3 / 3.2 | m |
 | DIG_SPEED / DIG_SWING / DIG_SCOOPS | 1.6 / 0.9 / 4 | m/s / rad/s / - |
 | TRUCK_CAPACITY / POUR_SECONDS / HOPPER_RADIUS | 24 / 1.2 / 1.1 | items / s / m |
@@ -329,7 +374,7 @@ Invariants (do not break):
 | NET_TIMEOUT / NET_REJOIN | 5 / 20 | s |
 | NET_DATAGRAM | 1200 | bytes |
 | MAX_PLAYERS / VEHICLES | 4 / 4 | - |
-| YARD_HALF / WORLD_HALF | 24 / 100 | m |
+| YARD_HALF / OUTPOST_HALF / WORLD_HALF | 24 / 22.5 / 100 | m |
 | WATER_LEVEL | -0.8 | m |
 
 ## 14. Milestones
@@ -351,11 +396,14 @@ utilities (plumbing, wiring), console ports.
 
 ## 16. Status (2026-12-28)
 
-Implemented: every MUST and SHOULD requirement above. CON-05, NET-07 and VEH-07 (LATER) are not.
+Implemented: every MUST and SHOULD requirement above. NET-07 and VEH-07 (LATER) are not.
 **H** checks live in `tests/sim_test.cpp` and `tests/net_test.cpp`. No **P** check has been done by a human.
 
 ## 17. Open questions for playtesting (P)
 
+- Are the BREAK_ strengths right? 120 kg break a mortared wall at about 3.2 m/s, a loose one at 1.4, a loose one under a roof at 2.4.
+- Are 36 to 65 panels in an hour or so realistic for 2 to 4 rats, or do giants need longer deadlines or bigger batches?
+- Is the computer readable on small windows, and is choosing with W/S/A/D obvious?
 - Is `RAT_CARRY_FORCE` right? One rat can drag a panel by one side, slowly.
 - Is curing long enough to force parallel work, short enough not to bore?
 - Do KILL_SPEED and the funeral cost make death funny or annoying?

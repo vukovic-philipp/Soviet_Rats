@@ -864,6 +864,298 @@ def nature():
     export("bridge")
 
 
+# --- the bureau (BUR), floor at y = 0, inside 6.0 x 2.3 x 2.6; matches BUREAU_* in game/sim/rules.hpp ------
+def bureau():
+    # the container itself: seen from inside only
+    box((0, -0.05, 0), (6.2, 0.1, 2.8), "bark", bevel=False)
+    for i in range(10):
+        box((-2.7 + i * 0.6, 0.002, 0), (0.585, 0.012, 2.6), "wood" if i % 2 else "paper", bevel=False)
+    box((0, 2.35, 0), (6.2, 0.1, 2.8), "white", bevel=False)
+    for z in (-1.35, 1.35):
+        s = -1 if z > 0 else 1                                          # towards the room
+        box((0, 1.15, z), (6.2, 2.4, 0.1), "white", bevel=False)
+        box((0, 0.48, z + s * 0.055), (6.0, 0.96, 0.03), "green", bevel=False)
+        box((0, 0.98, z + s * 0.06), (6.0, 0.05, 0.05), "red", bevel=False)
+        box((0, 0.05, z + s * 0.065), (6.0, 0.1, 0.05), "bark", bevel=False)
+        for i in range(15):
+            box((-2.8 + i * 0.4, 1.65, z + s * 0.055), (0.07, 1.3, 0.03), "paper", bevel=False)
+    for x in (-3.05, 3.05):
+        s = -1 if x > 0 else 1
+        box((x, 1.15, 0), (0.1, 2.4, 2.8), "white", bevel=False)
+        box((x + s * 0.055, 0.48, 0), (0.03, 0.96, 2.6), "green", bevel=False)
+        box((x + s * 0.06, 0.98, 0), (0.05, 0.05, 2.6), "red", bevel=False)
+    for x in (-1.5, 0.0, 1.5):
+        box((x, 2.27, 0), (0.08, 0.08, 2.6), "metal", bevel=False)
+    export("bureau")
+
+    # desk
+    box((-2.42, 0.48, 0), (0.86, 0.05, 1.7), "wood")
+    for z in (-0.62, 0.62):
+        box((-2.42, 0.23, z), (0.76, 0.46, 0.38), "bark")
+        for y in (0.13, 0.33):
+            box((-2.03, y, z), (0.03, 0.17, 0.32), "wood")
+            box((-2.01, y, z), (0.03, 0.03, 0.1), "mustard")
+    # computer: tube monitor on its case, screen at x = -2.27
+    box((-2.52, 0.555, 0), (0.6, 0.11, 0.66), "paper")
+    for z in (-0.2, -0.05, 0.1):
+        box((-2.215, 0.56, z), (0.02, 0.02, 0.1), "black", bevel=False)
+    box((-2.215, 0.56, 0.25), (0.03, 0.04, 0.05), "red", bevel=False)
+    box((-2.56, 0.84, 0), (0.48, 0.48, 0.5), "paper")
+    box((-2.76, 0.86, 0), (0.24, 0.34, 0.38), "paper")
+    for y in (0.655, 1.045):
+        box((-2.29, y, 0), (0.1, 0.06, 0.58), "paper")
+    for z in (-0.255, 0.255):
+        box((-2.29, 0.85, z), (0.1, 0.44, 0.07), "paper")
+    ball((-2.24, 0.655, 0.23), (0.03, 0.03, 0.03), "green", detail=1)
+    box((-2.09, 0.52, 0.0), (0.18, 0.035, 0.52), "paper", (0, 0, 0.1))
+    for row in range(3):
+        for k in range(9):
+            box((-2.14 + row * 0.05, 0.545 - row * 0.005, -0.2 + k * 0.05), (0.035, 0.02, 0.036), "concrete_dark", bevel=False)
+    # telephone, lamp, tea, papers
+    box((-2.2, 0.545, -0.6), (0.2, 0.09, 0.2), "red")
+    cylinder((-2.17, 0.6, -0.6), 0.06, 0.03, "white", sides=10)
+    rod((-2.26, 0.605, -0.72), (-2.26, 0.605, -0.48), 0.022, "black", 6)
+    for z in (-0.72, -0.48):
+        ball((-2.26, 0.605, z), (0.06, 0.06, 0.06), "black", detail=1)
+    cylinder((-2.55, 0.52, 0.62), 0.08, 0.03, "mustard", sides=10)
+    rod((-2.55, 0.52, 0.62), (-2.55, 0.86, 0.62), 0.012, "mustard", 6)
+    cylinder((-2.5, 0.87, 0.62), 0.12, 0.1, "green", sides=10, top=0.05)
+    cylinder((-2.12, 0.545, 0.5), 0.032, 0.09, "orange", sides=8)
+    cylinder((-2.12, 0.52, 0.5), 0.05, 0.03, "metal", sides=8)
+    for k in range(4):
+        box((-2.25, 0.512 + k * 0.012, 0.74), (0.24, 0.018, 0.17), "white" if k % 2 else "paper", (0, 0.1 * k, 0), bevel=False)
+    for z in (-0.62, 0.62):                                             # the desk stands on the floor boards
+        box((-2.42, 0.01, z), (0.7, 0.03, 0.3), "bark")
+    box((-2.42, 0.02, 0), (0.1, 0.02, 1.3), "bark")
+    export("bureau_desk")
+
+    # stool
+    cylinder((0, 0.3, 0), 0.17, 0.05, "red", sides=12)
+    for a in range(4):
+        q = a * math.pi / 2 + 0.78
+        rod((math.cos(q) * 0.1, 0.29, math.sin(q) * 0.1), (math.cos(q) * 0.17, 0, math.sin(q) * 0.17), 0.016, "metal_dark", 6)
+    export("bureau_stool")
+
+    # west wall: the great onion in its frame between two banners
+    box((-2.98, 1.72, 0), (0.04, 0.84, 0.7), "mustard")
+    box((-2.965, 1.72, 0), (0.04, 0.74, 0.6), "paper", bevel=False)
+    ball((-2.95, 1.7, 0), (0.1, 0.36, 0.42), "onion")
+    cylinder((-2.95, 1.94, 0), 0.06, 0.16, "onion_dark", top=0.0, sides=8)
+    for dz, w in ((-0.1, 0.24), (0.0, 0.3), (0.1, 0.24)):
+        box((-2.905, 1.7, dz), (0.02, w, 0.016), "onion_dark", bevel=False)
+    for z in (-0.82, 0.82):
+        box((-2.98, 1.62, z), (0.03, 1.1, 0.4), "red")
+        box((-2.965, 1.16, z), (0.03, 0.05, 0.4), "mustard", bevel=False)
+        ball((-2.965, 1.74, z), (0.04, 0.15, 0.17), "mustard", detail=1)
+        box((-2.97, 1.5, z), (0.03, 0.03, 0.26), "mustard", (0.7, 0, 0), bevel=False)
+        box((-2.97, 1.5, z), (0.03, 0.03, 0.26), "mustard", (-0.7, 0, 0), bevel=False)
+        rod((-2.96, 2.17, z - 0.24), (-2.96, 2.17, z + 0.24), 0.018, "wood", 6)
+    box((-2.99, 1.72, 0), (0.02, 0.06, 1.5), "wood", bevel=False)
+    export("bureau_banners")
+
+    # north wall: the carpet every home has, and a map with pins
+    box((-0.5, 1.5, -1.275), (1.9, 1.05, 0.03), "red")
+    box((-0.5, 1.5, -1.262), (1.72, 0.88, 0.02), "mustard", bevel=False)
+    box((-0.5, 1.5, -1.256), (1.62, 0.78, 0.02), "blue", bevel=False)
+    box((-0.5, 1.5, -1.25), (1.44, 0.6, 0.02), "red", bevel=False)
+    for x in (-0.96, -0.5, -0.04):
+        box((x, 1.5, -1.244), (0.3, 0.3, 0.02), "mustard", (0, 0, math.pi / 4), bevel=False)
+        box((x, 1.5, -1.238), (0.2, 0.2, 0.02), "blue", (0, 0, math.pi / 4), bevel=False)
+        box((x, 1.5, -1.232), (0.09, 0.09, 0.02), "white", (0, 0, math.pi / 4), bevel=False)
+    for i in range(20):
+        for x in (-1.46, 0.46):
+            box((x, 1.02 + i * 0.05, -1.272), (0.06, 0.016, 0.01), "white", bevel=False)
+    export("bureau_carpet")
+
+    box((0, 1.5, 0), (1.05, 0.8, 0.03), "wood")
+    box((0, 1.5, 0.012), (0.97, 0.72, 0.02), "water", bevel=False)
+    for p, k, colour in (((-0.2, 1.56), (0.46, 0.34), "leaf"), ((0.18, 1.66), (0.4, 0.2), "white"), ((0.2, 1.36), (0.42, 0.24), "sand")):
+        ball((p[0], p[1], 0.02), (k[0], k[1], 0.03), colour, detail=1)
+    for x, y in ((-0.25, 1.6), (0.15, 1.7), (0.22, 1.36)):
+        ball((x, y, 0.04), (0.04, 0.04, 0.04), "red", detail=1)
+    export("bureau_map")
+
+    # filing cabinet with folders; origin at the back of its foot, faces +Z
+    box((0, 0.5, 0.2), (0.9, 1.0, 0.36), "metal")
+    for y in (0.2, 0.5, 0.8):
+        for x in (-0.22, 0.22):
+            box((x, y, 0.385), (0.4, 0.26, 0.02), "concrete", bevel=False)
+            box((x, y + 0.03, 0.4), (0.14, 0.03, 0.03), "metal_dark", bevel=False)
+    for i in range(7):
+        box((-0.36 + i * 0.095, 1.13, 0.2), (0.08, 0.28, 0.24), ("red", "green", "blue", "mustard")[i % 4], (0, 0, 0.02 * (i % 3)))
+    cylinder((0.36, 1.06, 0.2), 0.08, 0.13, "rust", top=0.1, sides=8)
+    for i in range(6):
+        a = i * math.tau / 6
+        rod((0.36, 1.1, 0.2), (0.36 + math.cos(a) * 0.09, 1.38, 0.2 + math.sin(a) * 0.09), 0.018, "pine_light", 5)
+    export("bureau_cabinet")
+
+    # table with samovar, same origin rule
+    box((0, 0.42, 0.24), (0.8, 0.05, 0.46), "wood")
+    for x in (-0.35, 0.35):
+        for z in (0.06, 0.42):
+            box((x, 0.2, z), (0.06, 0.42, 0.06), "bark")
+    box((0, 0.447, 0.24), (0.6, 0.012, 0.46), "white", bevel=False)
+    cylinder((0, 0.49, 0.24), 0.1, 0.08, "mustard", sides=12)
+    ball((0, 0.66, 0.24), (0.27, 0.34, 0.27), "mustard")
+    cylinder((0, 0.85, 0.24), 0.07, 0.09, "mustard", sides=10)
+    ball((0, 0.94, 0.24), (0.15, 0.12, 0.15), "white")
+    rod((0, 0.58, 0.32), (0, 0.58, 0.44), 0.016, "metal_dark", 6)
+    for x in (-0.15, 0.15):
+        ball((x, 0.7, 0.24), (0.07, 0.09, 0.05), "black", detail=1)
+    for x in (-0.24, 0.24):
+        cylinder((x, 0.49, 0.32), 0.032, 0.09, "orange", sides=8)
+    ball((-0.27, 0.48, 0.15), (0.12, 0.1, 0.12), "onion")
+    export("bureau_table")
+
+    # window with curtains over a radiator, faces -Z
+    box((0, 1.5, 0), (1.1, 0.8, 0.05), "white")
+    box((0, 1.5, -0.02), (0.98, 0.68, 0.03), "glass", bevel=False)
+    box((0, 1.5, -0.03), (0.04, 0.7, 0.04), "white", bevel=False)
+    box((0, 1.6, -0.03), (1.0, 0.04, 0.04), "white", bevel=False)
+    box((0, 1.08, -0.07), (1.24, 0.05, 0.2), "white")
+    rod((-0.85, 1.98, -0.07), (0.85, 1.98, -0.07), 0.02, "wood", 6)
+    for s in (-1, 1):
+        for k in range(4):
+            box((s * (0.5 + k * 0.085), 1.51, -0.07), (0.08, 0.94, 0.05 + 0.03 * (k % 2)), "red")
+    box((0, 0.98, -0.02), (0.1, 0.25, 0.04), "white", bevel=False)
+    for k in range(9):
+        box((-0.44 + k * 0.11, 0.5, -0.08), (0.08, 0.62, 0.12), "white")
+    for y in (0.28, 0.72):
+        rod((-0.5, y, -0.08), (0.5, y, -0.08), 0.03, "white", 6)
+    box((0, 0.85, -0.03), (0.06, 0.2, 0.05), "white", bevel=False)
+    export("bureau_window")
+
+    # the door, padded, chained and locked; faces -X
+    box((0, 0.88, 0), (0.06, 1.8, 1.0), "bark")
+    box((-0.02, 0.86, 0), (0.06, 1.68, 0.86), "rust")
+    for y in (0.3, 0.7, 1.1, 1.5):
+        for z in (-0.3, 0.0, 0.3):
+            ball((-0.05, y, z), (0.03, 0.04, 0.04), "mustard", detail=1)
+    box((-0.05, 0.85, -0.36), (0.05, 0.16, 0.07), "metal")
+    rod((-0.07, 0.88, -0.36), (-0.07, 0.88, -0.24), 0.016, "metal", 6)
+    for k in range(9):
+        ball((-0.07, 0.92 - 0.1 * math.sin(k * math.pi / 8), -0.46 + k * 0.1), (0.05, 0.05, 0.16), "metal_dark", detail=1)
+    box((-0.09, 0.74, -0.06), (0.05, 0.13, 0.13), "mustard")
+    box((-0.03, 1.98, 0), (0.05, 0.16, 0.6), "red")
+    box((-0.01, 1.84, 0), (0.05, 0.16, 0.3), "bark", bevel=False)
+    export("bureau_door")
+
+    rod((0, 0, 0), (0, -0.2, 0), 0.012, "black", 5)
+    cylinder((0, -0.25, 0), 0.2, 0.12, "green", sides=14, top=0.05)
+    ball((0, -0.3, 0), (0.12, 0.1, 0.12), "lamp")
+    export("bureau_lamp")
+
+    # the lit tube, 0.44 x 0.33, faces +X; the text itself is drawn by the HUD when a rat sits down
+    box((-0.01, 0, 0), (0.02, 0.33, 0.44), "black", bevel=False)
+    for row, (z0, w) in enumerate(((0.0, 0.36), (0.06, 0.24), (0.04, 0.28), (0.08, 0.2), (0.03, 0.3), (0.1, 0.16))):
+        box((0.001, 0.12 - row * 0.045, z0), (0.004, 0.016, w), "leaf", bevel=False)
+    export("bureau_screen")
+
+
+def site_base():
+    # the same container from outside, long side along X, door to the north
+    box((0, 1.15, 0), (4.6, 1.9, 2.1), "blue")
+    for z in (-1.07, 1.07):
+        for i in range(15):
+            if z < 0 and 8 < i < 12:
+                continue
+            box((-2.1 + i * 0.3, 1.15, z), (0.12, 1.7, 0.06), "blue", bevel=False)
+    for x in (-2.33, 2.33):
+        for i in range(6):
+            box((x, 1.15, -0.8 + i * 0.32), (0.06, 1.7, 0.12), "blue", bevel=False)
+    for y in (0.22, 2.1):
+        for z in (-1.06, 1.06):
+            box((0, y, z), (4.76, 0.14, 0.14), "metal_dark")
+        for x in (-2.32, 2.32):
+            box((x, y, 0), (0.14, 0.14, 2.26), "metal_dark")
+    for x in (-1.7, 1.7):
+        box((x, 0.05, 0), (0.3, 0.3, 2.2), "bark")
+    box((0.9, 0.98, -1.08), (0.7, 1.5, 0.08), "rust")
+    ball((0.65, 0.95, -1.13), (0.07, 0.07, 0.07), "mustard", detail=1)
+    box((0.9, 0.08, -1.4), (0.8, 0.2, 0.62), "wood")
+    box((-0.9, 1.3, -1.1), (1.1, 0.75, 0.1), "white")
+    box((-0.9, 1.3, -1.14), (0.96, 0.61, 0.06), "glass", bevel=False)
+    box((-0.9, 1.3, -1.16), (0.05, 0.7, 0.05), "white", bevel=False)
+    onion((0.9, 2.42, -0.9), 0.5)
+    box((0.9, 2.15, -0.9), (0.3, 0.12, 0.2), "bark")
+    cylinder((-1.7, 2.45, 0.5), 0.09, 0.8, "metal", sides=8)
+    cylinder((-1.7, 2.88, 0.5), 0.17, 0.1, "metal_dark", sides=8, top=0.03)
+    rod((1.9, 2.0, 0.7), (1.9, 3.7, 0.7), 0.03, "metal_dark", 6)
+    for y in (3.2, 3.5):
+        rod((1.55, y, 0.7), (2.25, y, 0.7), 0.018, "metal_dark", 5)
+    export("site_office")
+
+    box((0, 0.1, 0), (9.9, 0.2, 4.2), "concrete_dark")
+    for x in (-4.95, 4.95):
+        for z in (-2.1, 2.1):
+            box((x, 0.13, z), (0.28, 0.26, 0.28), "mustard")
+    export("foundation_long")
+
+    # Scaffold, one storey (2.2) per module. Origin at the foot, x = 0 towards the wall, door in the middle at
+    # z = 0. Up the outer lane to the landing at y 1.1, back along the inner lane to the landing at y 2.2.
+    lanes, half, top = (0.46, 1.4), 1.1, 2.2
+    for x in (0.03, 0.93, 1.83):
+        for z in (0.58, 2.28, 3.17):
+            if x < 0.5 and z < 1:
+                continue
+            rod((x, -0.4, z), (x, top + 0.02, z), 0.035, "metal", 6)
+    for x in (0.93, 1.83):
+        rod((x, -0.4, -0.54), (x, top + 0.02, -0.54), 0.035, "metal", 6)
+    angle = math.atan2(half, 1.7)
+    length = math.hypot(half, 1.7)
+    for x, y0, turn in ((lanes[1], 0.0, 1), (lanes[0], half, -1)):
+        # plank with its upper face on the line from landing to landing
+        cy = y0 + half / 2 - 0.03 / math.cos(angle)
+        box((x, cy, 1.4), (0.86, 0.06, length + 0.06), "wood", (-turn * angle, 0, 0), bevel=False)
+        for k in range(6):
+            t = (k + 0.7) / 6.4
+            z = 0.55 + 1.7 * t if turn > 0 else 2.25 - 1.7 * t
+            box((x, y0 + half * t + 0.004, z), (0.8, 0.02, 0.05), "bark", (-turn * angle, 0, 0), bevel=False)
+    box((0.93, half - 0.04, 2.72), (1.86, 0.08, 0.98), "wood")
+    box((0.93, top - 0.04, 0), (1.86, 0.08, 1.14), "wood")
+    for x, z0, z1, y in ((0.03, 2.28, 3.17, half), (0.93, 2.28, 3.17, half - 0.1), (0.93, -0.54, 0.58, top - 0.1), (1.83, -0.54, 0.58, top - 0.1)):
+        rod((x, y - 0.05, z0), (x, y - 0.05, z1), 0.03, "metal", 6)
+    for h in (0.35, 0.7):                                                # railings
+        rod((1.83, half + h, 2.28), (1.83, half + h, 3.17), 0.02, "mustard", 5)
+        rod((0.03, half + h, 3.17), (1.83, half + h, 3.17), 0.02, "mustard", 5)
+        rod((0.03, half + h, 2.28), (0.03, half + h, 3.17), 0.02, "mustard", 5)
+        rod((1.83, h, 0.58), (1.83, half + h, 2.28), 0.02, "mustard", 5)
+        rod((1.83, top + h, -0.54), (1.83, top + h, 0.58), 0.02, "mustard", 5)
+        rod((0.03, top + h, -0.54), (1.83, top + h, -0.54), 0.02, "mustard", 5)
+    for x, z in ((1.83, 0.58), (1.83, -0.54), (0.93, -0.54), (0.05, -0.54)):
+        rod((x, top - 0.06, z), (x, top + 0.72, z), 0.025, "metal", 6)
+    export("scaffold")
+
+
+def far_lands():
+    # snowy pine
+    cylinder((0, 0.35, 0), 0.2, 2.3, "bark", top=0.13, sides=8)
+    for i, (y, r1, h) in enumerate(((1.7, 1.15, 1.4), (2.6, 0.95, 1.3), (3.4, 0.72, 1.2), (4.1, 0.46, 1.1))):
+        cylinder((0, y, 0), r1, h, "pine", (0, i * 0.4, 0), sides=9, top=0.05)
+        cylinder((0, y + 0.17, 0), r1 * 0.82, h * 0.86, "white", (0, i * 0.4 + 0.2, 0), sides=9, top=0.04)
+    export("pine_snow")
+
+    ball((0, 0.05, 0), (2.4, 0.8, 1.5), "white", (0, 0.3, 0), detail=2)
+    ball((0.8, 0.0, 0.4), (1.5, 0.55, 1.1), "white", detail=1)
+    export("snowdrift")
+
+    # saxaul: more root than tree
+    rod((0, -0.3, 0), (0.12, 0.7, 0.05), 0.13, "bark", 7)
+    for a, b, r in (((0.12, 0.65, 0.05), (0.75, 1.5, 0.25), 0.08), ((0.1, 0.6, 0.05), (-0.55, 1.35, -0.2), 0.09), ((0.12, 0.65, 0.05), (0.1, 1.8, -0.45), 0.07),
+                    ((0.75, 1.5, 0.25), (1.15, 1.7, 0.1), 0.045), ((-0.55, 1.35, -0.2), (-0.7, 1.95, 0.1), 0.05), ((-0.4, 1.17, -0.15), (-1.0, 1.4, -0.4), 0.045)):
+        rod(a, b, r, "bark", 6)
+    for p, k in (((1.1, 1.75, 0.1), 0.6), ((-0.7, 2.0, 0.1), 0.7), ((0.1, 1.9, -0.45), 0.65), ((-1.0, 1.45, -0.4), 0.45)):
+        ball(p, (k, k * 0.55, k), "olive", detail=1)
+    export("saxaul")
+
+    # feather grass
+    for i in range(9):
+        a, d = i * math.tau / 9, 0.13
+        cylinder((math.cos(a) * d, 0.24, math.sin(a) * d), 0.03, 0.56, "paper", (math.sin(a) * 0.45, 0, -math.cos(a) * 0.45), sides=4, top=0.0)
+    ball((0, 0.05, 0), (0.36, 0.14, 0.36), "onion_dark", detail=1)
+    export("hay")
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -876,6 +1168,9 @@ def main():
     vehicles()
     nature()
     beacon()
+    bureau()
+    site_base()
+    far_lands()
     for f in floating:
         print("FLOATING", f)
     if floating:

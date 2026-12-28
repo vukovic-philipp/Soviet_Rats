@@ -11,6 +11,7 @@ namespace rats {
         glm::vec3 home{0.0f};       // where tools reappear
         uint8_t thrown_by = NOBODY;
         float thrown_time = 0.0f;
+        bool fallen = false;        // knocked out of a building: no slot takes it before somebody has held it again
     };
 
     struct PlayerRuntime {
@@ -22,6 +23,7 @@ namespace rats {
         float hold = 1.0f;          // distance from the eyes to the paws
         float slip = 0.0f;          // seconds the thing has been out of reach
         glm::quat pose{1.0f, 0.0f, 0.0f, 0.0f};   // how the thing would like to sit, relative to the rat's yaw
+        int nav_x = 0, nav_y = 0;   // at the computer: where the stick points
     };
 
     struct HoistRuntime {
@@ -50,8 +52,10 @@ namespace rats {
         uint16_t next_id = 1;
     };
 
-    bool sim_create(Sim* sim, int contract);
+    bool sim_create(Sim* sim, int level);                     // a contract's site, or BUREAU
     void sim_destroy(Sim* sim);
+    // CON-08: everybody moves to another level. Players and ledger stay, everything else starts afresh.
+    bool sim_load(Sim* sim, int level);
     int  sim_add_player(Sim* sim, const char* name);          // -1 when the yard is full
     void sim_remove_player(Sim* sim, int player);
     void sim_set_input(Sim* sim, int player, const PlayerInput& in);

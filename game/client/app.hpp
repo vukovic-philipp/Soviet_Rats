@@ -27,11 +27,12 @@ namespace rats::client {
         std::string name = "Comrade";
         std::string address = "127.0.0.1";
         uint16_t port = tune::NET_PORT;
-        int contract = 0;
+        int level = BUREAU;            // where a hosted game starts: the bureau or a contract's site
         bool host = false, join = false;
         bool upnp = true;              // ask the router to let friends in
         std::string screenshot;        // render a staged scene to this BMP and quit
         std::string view = "yard";     // menu | yard | site | crane | eyes | cab | seat | haul | truck | cargo | mold | river | hill | dacha | grave | invite | beacon | road
+                                       // bureau | computer | paper | tundra | steppe | giant | climb | crash
         float seconds = 0.0f;          // > 0: hidden window, quit after this long (automated runs)
         bool hidden() const { return seconds > 0.0f || !screenshot.empty(); }
         bool staged() const { return !screenshot.empty() && seconds <= 0.0f; }
@@ -73,6 +74,7 @@ namespace rats::client {
         // local controls
         PlayerInput input;
         float yaw = 0.0f, pitch = 0.0f;
+        int level = -100;                  // the one the camera was set up for
         int seat = -1;                     // vehicle we sat in last frame
         float seat_yaw = 0.0f;
         float orbit = 8.0f;                // distance of the camera behind a vehicle
@@ -82,7 +84,7 @@ namespace rats::client {
         // presentation
         Scene scene;
         RatAnim anim[tune::MAX_PLAYERS];
-        float drum_angle = 0.0f, truck_drum = 0.0f, wheel_angle[2] = {};
+        float drum_angle = 0.0f, truck_drum = 0.0f, wheel_angle[tune::MOLDS] = {};
         audio::Audio audio;
         std::vector<int> sounds;
         int loop_mixer = -1, loop_steam = -1, loop_crane = -1, loop_motor = -1;
@@ -101,6 +103,9 @@ namespace rats::client {
     // Name and last address, kept between runs.
     void load_settings(Options* o);
     void save_settings(const Options& o);
+    // CON-05: the host's campaign, one line per finished contract.
+    void load_ledger(Ledger* l);
+    void save_ledger(const Ledger& l);
 
     bool app_load(App* app, engine::Engine* e);
     engine::GameHooks app_hooks(App* app);

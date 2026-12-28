@@ -19,6 +19,9 @@ namespace rats::client {
             "truck_body", "truck_chute", "crane_body", "crane_house", "boom_outer", "boom_inner",
             "digger_tracks", "digger_house", "digger_boom", "digger_stick", "digger_bucket", "wheel",
             "beacon_base", "beacon_dome", "beacon_beam",
+            "bureau", "bureau_desk", "bureau_stool", "bureau_banners", "bureau_carpet", "bureau_map", "bureau_cabinet", "bureau_table",
+            "bureau_window", "bureau_door", "bureau_lamp", "bureau_screen",
+            "site_office", "foundation_long", "scaffold", "pine_snow", "snowdrift", "saxaul", "hay",
             "pine", "birch", "bush", "rock", "grass", "bridge",
         };
         const char* const SOUNDS[] = {   // same order as rats::Sound
@@ -141,20 +144,83 @@ namespace rats::client {
             }
         }
 
-        void draw_backdrop(Painter& p) {
-            p.draw("terrain", glm::vec3(0.0f))->outline = false;
-            p.draw("road", glm::vec3(0.0f))->outline = false;
-            renderer::Renderable* water = p.draw("water", {0, tune::WATER_LEVEL + std::sin(float(p.app->clock) * 0.8f) * 0.03f, 0});
-            water->tint = {1, 1, 1, 0.78f};
-            water->outline = false;
-            for (const Placed& d : scenery()) {
-                if (d.kind == Decor::Grass && glm::distance(d.pos, p.app->camera) > 55.0f) continue;
+        // How a land looks: its sky and its sun.
+        struct Look {
+            glm::vec3 sky, ambient, sun_from, sun;
+            float sun_strength, fog;
+        };
+        Look look_of(Land land) {
+            switch (land) {
+                case Land::Tundra: return {{0.8f, 0.86f, 0.92f}, {0.5f, 0.54f, 0.64f}, {0.75f, 0.55f, 0.3f}, {0.95f, 0.95f, 1.0f}, 0.62f, 140.0f};
+                case Land::Steppe: return {{0.95f, 0.84f, 0.66f}, {0.5f, 0.45f, 0.42f}, {-0.4f, 0.9f, 0.25f}, {1.0f, 0.92f, 0.75f}, 0.8f, 210.0f};
+                case Land::Bureau: return {{0.1f, 0.08f, 0.07f}, {0.52f, 0.47f, 0.4f}, {0.2f, 1.0f, 0.35f}, {1.0f, 0.9f, 0.7f}, 0.25f, 0.0f};
+                default: return {{0.62f, 0.78f, 0.9f}, {0.45f, 0.45f, 0.52f}, {0.5f, 1.0f, 0.7f}, {0.62f, 0.58f, 0.5f}, 1.0f, 190.0f};
+            }
+        }
+
+        void light_up(engine::Engine* e, Land land) {
+            renderer::Renderer& r = e->renderer;
+            const Look look = look_of(land);
+            r.settings.sky = look.sky;
+            r.settings.ambient = look.ambient;
+            r.settings.fog_distance = look.fog;
+            r.settings.shadows_enabled = land != Land::Bureau;
+            renderer::renderer_clear_lights(&r);
+            renderer::Light sun;
+            sun.vec = glm::normalize(look.sun_from);
+            sun.color = look.sun;
+            sun.intensity = look.sun_strength;
+            renderer::renderer_add_light(&r, sun);
+            if (land != Land::Bureau) return;
+            for (const glm::vec3& at : {glm::vec3(-0.2f, 1.85f, 0.0f), glm::vec3(-1.9f, 1.0f, 0.0f)}) {
+                renderer::Light l;
+                l.type = renderer::Light::Point;
+                l.vec = at;
+                l.color = at.x < -1.0f ? glm::vec3(0.4f, 1.0f, 0.5f) : glm::vec3(1.0f, 0.85f, 0.55f);
+                l.intensity = at.x < -1.0f ? 0.16f : 0.42f;
+                l.range = at.x < -1.0f ? 1.8f : 6.0f;
+                renderer::renderer_add_light(&r, l);
+            }
+        }
+
+        const char* land_model(Land land) {
+            static const char* const names[] = {"land_meadow", "land_tundra", "land_steppe"};
+            return names[int(land)];
+        }
+
+        void draw_backdrop(Painter& p, Land land) {
+            p.draw(land_model(land), glm::vec3(0.0f))->outline = false;
+            if (land_info(land).river) {
+                p.draw("road", glm::vec3(0.0f))->outline = false;
+                renderer::Renderable* water = p.draw("water", {0, tune::WATER_LEVEL + std::sin(float(p.app->clock) * 0.8f) * 0.03f, 0});
+                water->tint = {1, 1, 1, 0.78f};
+                water->outline = false;
+            }
+            for (const Placed& d : scenery(land)) {
+                const bool tuft = d.kind == Decor::Grass || d.kind == Decor::Hay;
+                if (tuft && glm::distance(d.pos, p.app->camera) > 55.0f) continue;
                 renderer::Renderable* r = p.draw(decor_model(d.kind), d.pos, decor_rotation(d));
                 r->scale = d.scale;
-                if (d.kind == Decor::Grass) r->outline = false;
+                if (tuft || d.kind == Decor::Drift) r->outline = false;
+                if (land == Land::Steppe && d.kind == Decor::Rock) r->tint = {1.25f, 0.95f, 0.7f, 1.0f};
             }
-            p.draw("hut", yard::HUT);
-            p.draw("bridge", bridge_centre());
+        }
+
+        // The same list the collision is made of.
+        void draw_things(Painter& p, int level) {
+            for (const StaticThing& t : level_things(level)) {
+                renderer::Renderable* r = p.draw(t.model, t.pos, yaw_quat(t.yaw));
+                r->scale = t.scale;
+                if (level == BUREAU && glm::length(t.pos) == 0.0f && t.model[6] == 0) r->outline = false;   // the walls
+            }
+        }
+
+        void draw_bureau(Painter& p) {
+            draw_things(p, BUREAU);
+            const float flicker = 1.0f + 0.06f * std::sin(float(p.app->clock) * 23.0f);
+            renderer::Renderable* tube = p.draw("bureau_screen", BUREAU_SCREEN);
+            tube->tint = {1.2f * flicker, 2.2f * flicker, 1.4f * flicker, 1.0f};
+            tube->outline = false;
         }
 
         void draw_cable(Painter& p, const Hoist& h) {
@@ -258,7 +324,7 @@ namespace rats::client {
                         p.draw("truck_chute", at(CHUTE_PIVOT), house);
                         if (v.working && v.mixer.state == MixerState::Ready) {
                             const glm::vec3 tip = chute_tip(v);
-                            renderer::Renderable* mark = p.draw("concrete_fill", {tip.x, ground_height(tip.x, tip.z) + 0.2f, tip.z});
+                            renderer::Renderable* mark = p.draw("concrete_fill", {tip.x, ground_height(land_of(s), tip.x, tip.z) + 0.2f, tip.z});
                             mark->stretch = {0.3f, 0.02f, 0.3f};
                             mark->tint = {0.3f, 0.1f, 0.1f, 0.6f};
                         }
@@ -289,20 +355,9 @@ namespace rats::client {
             }
         }
 
-        void draw_stations(Painter& p, const GameState& s, float dt) {
+        void draw_molds(Painter& p, const GameState& s, float dt) {
             App& app = *p.app;
-            p.draw("pile_cement", yard::CEMENT);
-            p.draw("pile_sand", yard::SAND);
-            p.draw("pile_gravel", yard::GRAVEL);
-            p.draw("rebar_rack", yard::REBAR);
-            p.draw("tap", yard::TAP);
-            p.draw("bucket_stand", yard::BUCKETS);
-            p.draw("scrap_bin", yard::SCRAP);
-            for (const glm::vec3& site : {yard::FOUNDATION, yard::DACHA}) p.draw("foundation", site);
-            p.draw("pile_sand", HEAPS[2].pos)->scale = QUARRY_HEAP;
-            p.draw("pile_gravel", HEAPS[3].pos)->scale = QUARRY_HEAP;
-
-            for (int i = 0; i < 2; i++) {
+            for (int i = 0; i < tune::MOLDS; i++) {
                 const Mold& m = s.molds[i];
                 const Prop* body = find_prop(s, m.prop);
                 if (!body) continue;
@@ -339,7 +394,7 @@ namespace rats::client {
 
             // where the load would come down
             const auto spot = [&](glm::vec3 at) {
-                renderer::Renderable* shadow = p.draw("concrete_fill", {at.x, ground_height(at.x, at.z) + 0.23f, at.z});
+                renderer::Renderable* shadow = p.draw("concrete_fill", {at.x, ground_height(land_of(s), at.x, at.z) + 0.23f, at.z});
                 shadow->stretch = {0.35f, 0.02f, 0.35f};
                 shadow->tint = {0.3f, 0.1f, 0.1f, 0.6f};
             };
@@ -348,7 +403,7 @@ namespace rats::client {
         }
 
         void draw_slots(Painter& p, const GameState& s, int local) {
-            const Contract& c = contracts()[s.contract.id];
+            const Contract& c = contract_of(s);
             if (s.slots.size() != c.slots.size()) return;
             // the slot the panel in our paws (or on our crane) would snap into
             int target = -1;
@@ -421,7 +476,7 @@ namespace rats::client {
                     float side = (float(j) / COLUMNS * 2.0f - 1.0f) * (SITE_ROAD_HALF - 0.2f);
                     if (j == 0 || j == COLUMNS) side += 0.22f * std::sin(at.x * 2.1f + at.y * 1.7f + float(j));      // frayed edges
                     const glm::vec2 p = at + right * side;
-                    rows.push_back({p.x, ground_height(p.x, p.y) + 0.05f, p.y});
+                    rows.push_back({p.x, ground_height(Land::Meadow, p.x, p.y) + 0.05f, p.y});
                 }
             };
             for (size_t i = 0; i + 1 < line.size(); i++) {
@@ -448,8 +503,8 @@ namespace rats::client {
         }
 
         // The land gets its colours from its height, slope and what it is used for.
-        bool create_land(engine::Engine* e) {
-            const std::vector<glm::vec3>& v = terrain_mesh().verts;
+        bool create_meadow(engine::Engine* e) {
+            const std::vector<glm::vec3>& v = terrain_mesh(Land::Meadow).verts;
             std::vector<renderer::MeshVertex> out(v.size());
             const glm::vec3 grass{0.52f, 0.62f, 0.32f}, meadow{0.6f, 0.66f, 0.36f}, dirt{0.7f, 0.6f, 0.42f}, sand{0.87f, 0.76f, 0.5f},
                             rock{0.56f, 0.54f, 0.52f}, mud{0.42f, 0.38f, 0.3f};
@@ -470,7 +525,7 @@ namespace rats::client {
                 colour *= 0.94f + 0.12f * speckle;
                 for (size_t k = 0; k < 3; k++) out[i + k] = {v[i + k], n, colour};
             }
-            if (!renderer::assets_create_model(&e->assets, &e->renderer, "terrain", out.data(), uint32_t(out.size()))) return false;
+            if (!renderer::assets_create_model(&e->assets, &e->renderer, land_model(Land::Meadow), out.data(), uint32_t(out.size()))) return false;
 
             out.clear();
             lay_road(&out, {{20.0f, ROAD_Z}, {bridge_centre().x - BRIDGE_HALF, ROAD_Z}});
@@ -491,6 +546,31 @@ namespace rats::client {
         }
     }
 
+    namespace {
+        bool create_outpost(engine::Engine* e, Land land) {
+            const std::vector<glm::vec3>& v = terrain_mesh(land).verts;
+            std::vector<renderer::MeshVertex> out(v.size());
+            const bool snow = land == Land::Tundra;
+            const glm::vec3 ground = snow ? glm::vec3(0.9f, 0.93f, 0.97f) : glm::vec3(0.87f, 0.71f, 0.42f);
+            const glm::vec3 patch = snow ? glm::vec3(0.83f, 0.88f, 0.95f) : glm::vec3(0.8f, 0.67f, 0.38f);
+            const glm::vec3 rock = snow ? glm::vec3(0.5f, 0.52f, 0.57f) : glm::vec3(0.74f, 0.45f, 0.3f);
+            const glm::vec3 trodden = snow ? glm::vec3(0.7f, 0.68f, 0.66f) : glm::vec3(0.7f, 0.55f, 0.35f), ice{0.62f, 0.8f, 0.9f};
+            for (size_t i = 0; i < v.size(); i += 3) {
+                const glm::vec3 n = glm::normalize(glm::cross(v[i + 1] - v[i], v[i + 2] - v[i]));
+                const glm::vec3 c = (v[i] + v[i + 1] + v[i + 2]) / 3.0f;
+                const float speckle = std::fabs(std::fmod(std::sin(c.x * 12.9898f + c.z * 78.233f) * 43758.5453f, 1.0f));
+                const float wobble = std::sin(c.x * 0.31f) + std::sin(c.z * 0.27f + 1.0f);
+                glm::vec3 colour = std::sin(c.x * 0.21f + wobble) + std::sin(c.z * 0.17f) > 0.4f ? patch : ground;
+                if (std::max(std::fabs(c.x), std::fabs(c.z)) + wobble < 18.5f) colour = trodden;
+                if (snow && glm::distance(glm::vec2(c.x, c.z), FROZEN_LAKE) < LAKE_RADIUS) colour = ice;
+                if (n.y < (snow ? 0.8f : 0.86f)) colour = std::fmod(c.y, 2.0f) < 0.9f || snow ? rock : rock * 1.15f;      // banded cliffs
+                colour *= 0.95f + 0.08f * speckle;
+                for (size_t k = 0; k < 3; k++) out[i + k] = {v[i + k], n, colour};
+            }
+            return renderer::assets_create_model(&e->assets, &e->renderer, land_model(land), out.data(), uint32_t(out.size())) != nullptr;
+        }
+    }
+
     bool app_load(App* app, engine::Engine* e) {
         const std::string dir = app->options.assets;
         if (!renderer::renderer_load_font(&e->renderer, (dir + "/Roboto-Regular.ttf").c_str(), "roboto", 56.0f)) return false;
@@ -498,12 +578,11 @@ namespace rats::client {
             const std::string path = dir + "/models/" + name + ".glb";
             if (!renderer::assets_load_model(&e->assets, &e->renderer, name, path.c_str())) return false;
         }
-        if (!create_land(e)) return false;
+        if (!create_meadow(e) || !create_outpost(e, Land::Tundra) || !create_outpost(e, Land::Steppe)) return false;
         e->renderer.settings.shadow_extent = 30.0f;
         e->renderer.settings.fov_deg = 72.0f;
         e->renderer.settings.near_plane = 0.06f;
         e->renderer.settings.far_plane = 320.0f;
-        e->renderer.settings.fog_distance = 190.0f;
         e->renderer.settings.outline_distance = 60.0f;
 
         if (!app->options.hidden() && audio::audio_create(&app->audio)) {
@@ -521,17 +600,22 @@ namespace rats::client {
 
     void draw_world(App* app, engine::Engine* e, const GameState& s, float dt) {
         Painter p{app, e};
-        renderer::renderer_keep_lights(&e->renderer, 1);      // the sun; beacons are added again every frame
-        draw_backdrop(p);
-        draw_stations(p, s, dt);
-        draw_vehicles(p, s, dt);
-        draw_slots(p, s, app->local);
-        draw_props(p, s, app->local);
+        light_up(e, land_of(s));                         // beacons add theirs every frame
+        if (s.bureau) {
+            draw_bureau(p);
+        } else {
+            draw_backdrop(p, land_of(s));
+            draw_things(p, level_of(s));
+            draw_molds(p, s, dt);
+            draw_vehicles(p, s, dt);
+            draw_slots(p, s, app->local);
+            draw_props(p, s, app->local);
+        }
         for (int i = 0; i < tune::MAX_PLAYERS; i++) {
             const Player& player = s.players[i];
             if (!player.active) continue;
             const Prop* held = find_prop(s, player.held);
-            const bool own_eyes = i == app->local && player.dead <= 0.0f && app->mode != Mode::Menu && glm::distance(app->camera, player.pos) < 1.2f;
+            const bool own_eyes = i == app->local && player.dead <= 0.0f && app->mode != Mode::Menu && glm::distance(app->camera, player.pos) < 1.2f + (s.desk.user == i ? 2.0f : 0.0f);
             if (own_eyes) draw_own_arms(p, player, held);
             else draw_rat(p, i, player, held, dt);
         }

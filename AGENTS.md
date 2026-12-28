@@ -18,8 +18,8 @@ Read `docs/GDD.md` first: requirement IDs, constants and invariants live there.
 
 Automated checks without a visible window:
 
-    build\bin\SovietRats.exe --screenshot shot.bmp --view site         # menu | yard | site | crane | eyes | cab | seat | haul | truck | cargo | mold | river | hill | dacha | grave | invite | beacon | road
-    build\bin\SovietRats.exe --host 2 --seconds 10
+    build\bin\SovietRats.exe --screenshot shot.bmp --view site         # menu | yard | site | crane | eyes | cab | seat | haul | truck | cargo | mold | river | hill | dacha | grave | invite | beacon | road | bureau | computer | paper | tundra | steppe | giant | climb | crash
+    build\bin\SovietRats.exe --host 2 --seconds 10                      # on the site of contract 2; --host alone starts in the bureau
     build\bin\SovietRats.exe --join 127.0.0.1 --seconds 5 --screenshot join.bmp
 
 Look at a screenshot after any change to rendering, HUD or assets.
@@ -30,9 +30,13 @@ Look at a screenshot after any change to rendering, HUD or assets.
 |---|---|
 | `engine/` | forked SpaghettiEngine (renderer, physics, input, audio, sockets) |
 | `game/sim/state.hpp` | replicated state: plain data |
-| `game/sim/rules.cpp` | yard layout, shapes, contracts, snapping, interaction, movement (shared by host and client) |
-| `game/sim/terrain.cpp` | height of the land, river, trees, fence: shared, deterministic |
-| `game/sim/sim.cpp` | authoritative simulation: rats, pulls (paws and cables), stations, deaths |
+| `game/sim/rules.cpp` | level contents (`level_things`), shapes, snapping, interaction, movement (shared by host and client) |
+| `game/sim/lands.cpp` | the lands and where things stand in each base |
+| `game/sim/contracts.cpp` | building plans, categories, what rests on what |
+| `game/sim/terrain.cpp` | height of each land, river, trees, fence: shared, deterministic |
+| `game/sim/sim.cpp` | authoritative simulation: rats, pulls (paws and cables), stations, deaths, loading a level (`sim_load`) |
+| `game/sim/bureau.cpp` | the computer: choosing and signing |
+| `game/sim/damage.cpp` | crash damage and collapse |
 | `game/sim/vehicles.cpp` | cable, mobile crane, cement truck, excavator, cargo truck |
 | `game/sim/tuning.hpp` | every tunable number |
 | `game/net/` | wire format, host, client, finding yards, prediction |
@@ -43,13 +47,15 @@ Look at a screenshot after any change to rendering, HUD or assets.
 ## Rules
 
 - A new field in `GameState` must also be added to `write_state` / `read_state` and bump `PROTOCOL_VERSION`.
-- A new static thing needs: a model in `make_assets.py`, `place(...)` in `build_level` (its hitbox is the model),
-  its name in `MODELS` (`client/scene.cpp`), drawing in `draw_stations`, and a test.
+- A new static thing needs: a model in `make_assets.py`, an entry in `level_things` (its hitbox is the model; it is drawn from the same list),
+  its name in `MODELS` (`client/scene.cpp`), and a test.
 - Static and kinematic bodies use the model's mesh; dynamic ones use boxes that must match the model
   (`prop_shape`, `vehicle_shape`). Call `set_assets` before building a world.
 - Model parts must touch each other: `make_assets.py` lists floating parts and fails.
-- Ground is not flat: use `ground_height(x, z)`, never y = 0, outside the levelled yard.
-- Move held or hanging things only through `apply_pulls`; do not set their velocity.
+- Ground is not flat: use `ground_height(land, x, z)`, never y = 0, outside the levelled yard.
+- Places differ per land: use `base_of(state)`, not the `yard::` constants (those are the meadow's).
+- Contracts are numbered by their index: append to `make_contracts`, never reorder.
+- Move held or hanging things only through `apply_pulls`; do not set their velocity (only `damage.cpp` does, for a load that broke through).
 - Panel openings are defined twice and must match: `prop_shape` (rules.cpp) and `panels()` (make_assets.py).
 - Regenerate models: `blender --background --factory-startup --python tools\make_assets.py`
 - A human does the playtesting. Never report a **P** check as verified.

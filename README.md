@@ -33,7 +33,7 @@ yourself, plus a Vulkan driver.
 
 ## Play together
 
-One player picks a contract under **Host**. Everybody needs the same version of the game, and the host must allow it
+One player picks **Go to the bureau** and hosts; the others join there. Everybody needs the same version of the game, and the host must allow it
 in the Windows firewall when asked.
 
 - **Same network:** the yard shows up at the bottom of the others' menu. Pick it.
@@ -45,6 +45,18 @@ in the Windows firewall when asked.
 
 Whoever loses the connection is let back in automatically if it returns within about 25 seconds.
 `--no-upnp` leaves the router alone.
+
+## Contracts
+
+You start in the bureau, a locked container with a desk and an old computer. Press **E** at the computer, choose with
+**W/S** and **A/D**, press **E** to take out the contract and again to sign it. Then everybody is on the site.
+
+- **Small:** a bus stop or a single room.
+- **Medium:** one or two floors.
+- **Giant:** four or five floors, 36 to 65 panels. Bring friends.
+
+Contracts take you to the Onion Meadows, the Far North or the Dry Steppe, each with a small base to work from. After the
+inspection you are taken back to the bureau; stars and bulbles are kept on the host's computer.
 
 ## How to build a wall
 
@@ -64,6 +76,9 @@ Whoever loses the connection is let back in automatically if it returns within a
 Things hang from the point where you grab them. Take a bar at one end and the other end drags; take it in the
 middle and it balances. A panel is too heavy for one rat: alone you can only pull one side of it. Crane loads
 swing on a real cable, and a slab hooked at one edge lifts only there.
+
+A load that crashes into the building knocks parts out of it. Mortared ones take a much harder blow, but not any blow, and
+whatever rested on a missing part comes down as well.
 
 ## Ways to die
 

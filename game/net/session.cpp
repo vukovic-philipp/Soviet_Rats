@@ -115,7 +115,9 @@ namespace rats {
             w.unit(m.tamp);
             w.f32(m.cure);
         }
-        w.u8(uint8_t((s.steam[0] ? 1 : 0) | (s.steam[1] ? 2 : 0)));
+        uint8_t steam = 0;
+        for (int i = 0; i < tune::MOLDS; i++) steam |= uint8_t(s.steam[i] ? 1 << i : 0);
+        w.u8(steam);
         for (int i = 0; i < tune::VEHICLES; i++) {
             const Vehicle& v = s.vehicles[i];
             w.vec(v.pos);
@@ -145,6 +147,14 @@ namespace rats {
         w.i32(s.contract.pay);
         w.unit(s.contract.quality);
         w.u8(s.contract.deaths);
+        w.unit(s.contract.home / tune::RETURN_SECONDS);
+        w.u8(s.bureau);
+        w.u8(s.desk.user);
+        w.u8(s.desk.contract);
+        w.u8(s.desk.paper);
+        w.unit(s.desk.signing / tune::SIGN_SECONDS);
+        if (s.bureau) for (uint8_t stars : s.ledger.stars) w.u8(stars);      // only the computer shows them
+        w.i32(s.ledger.bulbles);
 
         const uint32_t count = std::min<uint32_t>(s.event_seq, EVENTS_SENT);
         w.u32(s.event_seq);
@@ -208,8 +218,7 @@ namespace rats {
             m.cure = r.f32();
         }
         const uint8_t steam = r.u8();
-        s.steam[0] = steam & 1;
-        s.steam[1] = steam & 2;
+        for (int i = 0; i < tune::MOLDS; i++) s.steam[i] = steam >> i & 1;
         for (int i = 0; i < tune::VEHICLES; i++) {
             Vehicle& v = s.vehicles[i];
             v.pos = r.vec();
@@ -246,7 +255,16 @@ namespace rats {
         s.contract.pay = r.i32();
         s.contract.quality = r.unit();
         s.contract.deaths = r.u8();
-        if (s.contract.id >= contracts().size() || s.slots.size() != contracts()[s.contract.id].slots.size()) return false;
+        s.contract.home = r.unit() * tune::RETURN_SECONDS;
+        s.bureau = r.u8() != 0;
+        s.desk.user = r.u8();
+        s.desk.contract = r.u8();
+        s.desk.paper = r.u8() != 0;
+        s.desk.signing = r.unit() * tune::SIGN_SECONDS;
+        if (s.bureau) for (uint8_t& stars : s.ledger.stars) stars = std::min<uint8_t>(r.u8(), 4);
+        s.ledger.bulbles = r.i32();
+        if (s.contract.id >= contracts().size() || s.desk.contract >= contracts().size()) return false;
+        if (s.slots.size() != (s.bureau ? 0 : contracts()[s.contract.id].slots.size())) return false;
 
         s.event_seq = r.u32();
         const int events = r.u8();
@@ -541,17 +559,23 @@ namespace rats {
     }
 
     // --- prediction -------------------------------------------------------------------------------
-    bool predictor_create(Predictor* p, glm::vec3 start) {
+    bool predictor_create(Predictor* p, glm::vec3 start, int level) {
         if (!physics::world_create(&p->world, physics::WorldConfig{{0.0f, -9.81f, 0.0f}, 4096})) return false;
-        build_level(&p->world);
+        build_level(&p->world, level);
+        p->level = level;
+        p->motion = RatMotion{};
+        for (Predictor::Past& h : p->history) h = {};
         physics::character_create(&p->world, &p->character, start, tune::RAT_RADIUS, tune::RAT_HEIGHT);
         p->position = start;
+        for (uint32_t& v : p->vehicles) v = physics::INVALID_BODY;
+        if (level == BUREAU) return true;
+        const Base& base = land_info(contracts()[size_t(level)].land).base;
         for (int i = 0; i < tune::VEHICLES; i++) {
             const std::vector<physics::BoxPart> parts = vehicle_shape(i);
             physics::BoxBodyDesc d;
             d.parts = parts.data();
             d.part_count = uint32_t(parts.size());
-            d.pos = yard::PARKING[i];
+            d.pos = base.parking[i];
             d.type = physics::Kinematic;
             p->vehicles[i] = physics::body_create(&p->world, d);
         }
@@ -566,6 +590,11 @@ namespace rats {
     }
 
     void predictor_sync(Predictor* p, const GameState& s) {
+        if (p->level != level_of(s)) {
+            const glm::vec3 at = p->position;             // the next correction moves us to the spawn
+            predictor_destroy(p);
+            if (!predictor_create(p, at, level_of(s))) return;
+        }
         std::unordered_map<uint16_t, Predictor::Proxy> keep;
         for (const Prop& prop : s.props) {
             const bool slotted = prop.flags & PropSlotted;
@@ -581,6 +610,7 @@ namespace rats {
         }
         for (const auto& [id, proxy] : p->proxies) physics::body_destroy(&p->world, proxy.body);
         p->proxies = std::move(keep);
+        if (s.bureau) return;
         for (int i = 0; i < tune::VEHICLES; i++) {
             physics::body_set_transform(&p->world, p->vehicles[i], s.vehicles[i].pos, s.vehicles[i].rot);
             physics::body_set_velocity(&p->world, p->vehicles[i], s.vehicles[i].vel);   // carries a rat on its deck
@@ -598,7 +628,7 @@ namespace rats {
         }
         const Prop* held = find_prop(s, me.held);
         const float speed = carry_speed(me);
-        const bool frozen = me.dead > 0.0f || me.knocked > 0.0f;
+        const bool frozen = me.dead > 0.0f || me.knocked > 0.0f || s.desk.user == player;
         uint32_t ignore = physics::INVALID_BODY;
         if (held) {
             const auto it = p->proxies.find(held->id);

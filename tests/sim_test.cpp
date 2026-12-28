@@ -13,6 +13,7 @@ using namespace rats;
 namespace {
     constexpr float WEST = -glm::half_pi<float>();   // yaw facing -X
     constexpr float EAST = glm::half_pi<float>();
+    constexpr float PANEL_PITCH = tune::SLAB_W;      // between the middles of two rooms
 
     struct Yard {
         Sim sim;
@@ -57,7 +58,7 @@ namespace {
             const glm::vec3 seat = vehicle_eye(s(), vehicle);
             const glm::vec3 left = s().vehicles[vehicle].rot * glm::vec3(-1, 0, 0);
             glm::vec3 at = seat + left * 1.3f;
-            at.y = ground_height(at.x, at.z);
+            at.y = ground_height(Land::Meadow, at.x, at.z);
             stand(at, 0.0f, player);
             look_at(seat, player);
             press(PressUse, player);
@@ -128,7 +129,7 @@ namespace {
         }
         void at_mold(int m, glm::vec3 local) {      // in front of its lever or valve
             glm::vec3 at = mold_point(m, local + glm::vec3(-1.1f, 0, 0));
-            at.y = ground_height(at.x, at.z);
+            at.y = ground_height(Land::Meadow, at.x, at.z);
             stand(at, 0.0f);
             look_at(mold_point(m, local));
         }
@@ -149,12 +150,13 @@ namespace {
             }
             steer_crane(0, 0);
         }
+        float clearance = 6.0f;                        // how far the boom tip stays above its pivot
         // Brings the boom tip over a point, keeping it well above the building.
         void boom_over(glm::vec3 to) {
             const Vehicle& c = mobile_crane(s());
             const glm::vec3 local = glm::inverse(c.rot) * (to - c.pos) - BOOM_PIVOT;
             const float r = glm::length(glm::vec2(local.x, local.z));
-            const float reach = glm::clamp(std::sqrt(r * r + 36.0f), tune::BOOM_MIN, tune::BOOM_MAX);
+            const float reach = glm::clamp(std::sqrt(r * r + clearance * clearance), tune::BOOM_MIN, tune::BOOM_MAX);
             const float height = mobile_crane(s()).hoist.tip.y - mobile_crane(s()).hoist.rope;
             const float lift = std::acos(glm::clamp(r / reach, 0.0f, 1.0f)), swing = std::atan2(local.x, -local.z);
             for (int i = 0; i < 900 && std::fabs(lift - c.lift) > 0.005f; i++) steer_crane(0, (c.lift - lift) * 40.0f);
@@ -446,7 +448,7 @@ namespace {
 
         // parked on a slope it stays where it is
         Yard slope;
-        glm::vec3 hill = on_ground(-34.0f, 0.0f);
+        glm::vec3 hill = on_ground(Land::Meadow, -34.0f, 0.0f);
         const uint16_t parked = slope.s().molds[0].prop;
         sim_move_prop(&slope.sim, parked, hill + glm::vec3(0, 0.5f, 0));
         slope.run(2.0f);
@@ -651,7 +653,7 @@ namespace {
         {
             Yard y;                                             // the river
             const float z = -30.0f, x = river_centre(z);
-            y.stand({x, ground_height(x, z), z}, 0.0f);
+            y.stand({x, ground_height(Land::Meadow, x, z), z}, 0.0f);
             y.run(tune::DROWN_SECONDS + 0.5f);
             CHECK(y.s().players[0].dead > 0.0f && y.s().players[0].cause == Death::Drowned);
         }
@@ -673,7 +675,7 @@ namespace {
         float lowest = 1e9f, highest = -1e9f;
         for (float x = -94.7f; x < 96; x += 7.31f) {
             for (float z = -94.3f; z < 96; z += 7.13f) {
-                const float h = ground_height(x, z);
+                const float h = ground_height(Land::Meadow, x, z);
                 lowest = std::min(lowest, h);
                 highest = std::max(highest, h);
                 physics::RayHit hit{};
@@ -684,14 +686,14 @@ namespace {
         CHECK(highest - lowest > 12.0f);
         CHECK(lowest < tune::WATER_LEVEL - 1.0f);
         for (const glm::vec3& at : {yard::PARKING[1], yard::MOLD_HOME[0], yard::MOLD_HOME[1], yard::FOUNDATION, yard::SPAWN, yard::PARKING[0]})
-            CHECK(std::fabs(ground_height(at.x, at.z)) < 0.001f);
-        CHECK(ground_height(yard::DACHA.x, yard::DACHA.z) == yard::DACHA.y);
+            CHECK(std::fabs(ground_height(Land::Meadow, at.x, at.z)) < 0.001f);
+        CHECK(ground_height(Land::Meadow, yard::DACHA.x, yard::DACHA.z) == yard::DACHA.y);
 
         // a sack rolling down a hill stays on top of the ground
-        const uint16_t sack = sim_spawn_prop(&y.sim, Kind::Cement, on_ground(-50.0f, 40.0f) + glm::vec3(0, 6, 0));
+        const uint16_t sack = sim_spawn_prop(&y.sim, Kind::Cement, on_ground(Land::Meadow, -50.0f, 40.0f) + glm::vec3(0, 6, 0));
         y.run(4.0f);
         const Prop* p = find_prop(y.s(), sack);
-        CHECK(p && p->pos.y > ground_height(p->pos.x, p->pos.z) - 0.05f);
+        CHECK(p && p->pos.y > ground_height(Land::Meadow, p->pos.x, p->pos.z) - 0.05f);
     }
 
     void test_driving() {   // VEH-01, VEH-06
@@ -756,11 +758,11 @@ namespace {
         for (size_t i = 0; i + 1 < road.size(); i++)
             for (float t = 0.0f; t < 1.0f; t += 0.1f) {
                 const glm::vec2 a = glm::mix(road[i], road[i + 1], t), d = glm::normalize(road[i + 1] - road[i]);
-                const float here = ground_height(a.x, a.y);
-                CHECK(std::fabs(ground_height(a.x + d.x, a.y + d.y) - here) < 0.3f);              // no steep climb
-                CHECK(std::fabs(ground_height(a.x - d.y * 2, a.y + d.x * 2) - here) < 0.5f);      // no side slope
+                const float here = ground_height(Land::Meadow, a.x, a.y);
+                CHECK(std::fabs(ground_height(Land::Meadow, a.x + d.x, a.y + d.y) - here) < 0.3f);              // no steep climb
+                CHECK(std::fabs(ground_height(Land::Meadow, a.x - d.y * 2, a.y + d.x * 2) - here) < 0.5f);      // no side slope
             }
-        for (const Placed& p : scenery()) CHECK(p.kind == Decor::Fence || site_road_distance(p.pos.x, p.pos.z) > 5.0f);
+        for (const Placed& p : scenery(Land::Meadow)) CHECK(p.kind == Decor::Fence || site_road_distance(p.pos.x, p.pos.z) > 5.0f);
 
         for (const VehicleKind kind : {VehicleKind::Cargo, VehicleKind::Crane, VehicleKind::Truck, VehicleKind::Digger}) {
             Yard y;
@@ -994,6 +996,329 @@ namespace {
         CHECK(y.s().contract.quality > 0.7f);
     }
 
+    // Fills the slots of a plan from..to in order, the way players have to.
+    void build(Yard& y, int from, int to, bool mortar) {
+        const Contract& c = contract_of(y.s());
+        for (int i = from; i < to; i++) {
+            CHECK(sim_place_panel(&y.sim, spawn_panel(y, c.slots[size_t(i)].kind, c.slots[size_t(i)].pos, c.slots[size_t(i)].yaw), i));
+            y.s().slots[size_t(i)].mortared = mortar;
+        }
+    }
+    int standing(Yard& y) {
+        int n = 0;
+        for (const SlotState& slot : y.s().slots) n += slot.prop != 0;
+        return n;
+    }
+
+    void test_bureau() {   // BUR-01 .. BUR-04, CON-08
+        Yard y(BUREAU, 4);
+        CHECK(y.s().bureau && y.s().props.empty());
+        // nobody gets out, however they run and jump
+        for (int dir = 0; dir < 8; dir++) {
+            for (int p = 0; p < 4; p++) {
+                y.in[p].yaw = float(dir) * 0.785f + float(p);
+                y.in[p].move_y = 1.0f;
+                y.in[p].buttons = BtnSprint | BtnJump;
+            }
+            y.run(2.0f);
+            for (const Player& p : y.s().players) {
+                CHECK(std::fabs(p.pos.x) < BUREAU_HALF.x && std::fabs(p.pos.z) < BUREAU_HALF.z);
+                CHECK(p.pos.y > 0.3f && p.pos.y < 2.0f && p.dead <= 0.0f);
+            }
+        }
+        for (PlayerInput& in : y.in) { in.move_y = 0.0f; in.buttons = 0; }
+        y.run(1.0f);
+        for (int p = 1; p < 4; p++) y.stand({0.6f + 0.6f * float(p), 0, 0.3f}, 0.0f, p);
+        y.stand({2.3f, 0, 0}, EAST);
+        CHECK(find_interaction(y.s(), 0).act == Act::LockedDoor);
+        y.press(PressUse);
+        CHECK(y.s().bureau);
+
+        // walk to the computer from the spawn
+        y.stand({0.6f, 0, 0}, WEST);
+        y.in[0].move_y = 1.0f;
+        y.run(1.0f);
+        y.in[0].move_y = 0.0f;
+        CHECK(find_interaction(y.s(), 0).act == Act::Computer);
+        y.press(PressUse);
+        CHECK(y.s().desk.user == 0);
+        y.stand({-1.0f, 0, 0.6f}, WEST, 1);
+        CHECK(find_interaction(y.s(), 1).act != Act::Computer);          // one at a time
+        const glm::vec3 seat = y.s().players[0].pos;
+        const auto push = [&](float x, float up) {
+            y.in[0].move_x = x;
+            y.in[0].move_y = up;
+            y.run(0.3f);                                                  // holding it moves one step only
+            y.in[0].move_x = y.in[0].move_y = 0.0f;
+            y.run(0.1f);
+        };
+        const std::vector<int> small = contracts_in(Category::Small), giant = contracts_in(Category::Giant);
+        CHECK(y.s().desk.contract == small[0]);
+        push(0, -1);
+        CHECK(y.s().desk.contract == small[1]);
+        push(0, 1);
+        push(0, 1);
+        CHECK(y.s().desk.contract == small.back());
+        push(1, 0);
+        push(1, 0);
+        CHECK(y.s().desk.contract == giant[0]);
+        CHECK(glm::distance(seat, y.s().players[0].pos) < 0.05f);
+        push(0, -1);
+        y.press(PressUse);
+        CHECK(y.s().desk.paper);
+        y.press(PressThrow);                                              // changed our mind
+        CHECK(!y.s().desk.paper && y.s().desk.user == 0);
+        y.press(PressUse);
+        y.press(PressUse);
+        CHECK(y.s().desk.signing > 0.0f && y.s().bureau);
+        const uint32_t heard = y.s().event_seq;
+        y.run(tune::SIGN_SECONDS + 0.2f);
+        CHECK(!y.s().bureau && y.s().contract.id == giant[1]);
+        CHECK(y.s().slots.size() == contracts()[size_t(giant[1])].slots.size());
+        CHECK(y.s().event_seq >= heard && y.s().desk.user == NOBODY);
+        for (int p = 0; p < 4; p++) CHECK(y.s().players[p].active && glm::distance(y.s().players[p].pos, spawn_point(y.s(), p)) < 0.6f);
+
+        // stand up, leave, and somebody who leaves the game frees the chair
+        Yard z(BUREAU, 2);
+        z.stand({-1.1f, 0, 0}, WEST);
+        z.press(PressUse);
+        z.press(PressThrow);
+        CHECK(z.s().desk.user == NOBODY);
+        z.press(PressUse);
+        CHECK(z.s().desk.user == 0);
+        sim_remove_player(&z.sim, 0);
+        CHECK(z.s().desk.user == NOBODY);
+    }
+
+    void test_back_to_the_bureau() {   // CON-05, CON-08
+        Yard y(6, 2);
+        build(y, 0, int(y.s().slots.size()), true);
+        y.run(0.1f);
+        CHECK(y.s().contract.done && !y.s().bureau);
+        const int pay = y.s().contract.pay;
+        CHECK(y.s().ledger.stars[6] == 4 && y.s().ledger.bulbles == pay && pay > 0);
+        y.run(tune::RETURN_SECONDS + 0.2f);
+        CHECK(y.s().bureau && y.s().desk.contract == 6);
+        CHECK(y.s().ledger.stars[6] == 4 && y.s().ledger.bulbles == pay);
+        CHECK(y.s().players[1].active && std::fabs(y.s().players[1].pos.x) < BUREAU_HALF.x);
+        CHECK(sim_load(&y.sim, 0));                                       // a second site after the first
+        y.run(0.5f);
+        CHECK(!y.s().contract.done && y.s().contract.pay == 0 && standing(y) == 0);
+    }
+
+    void test_categories_and_lands() {   // CON-07, WLD-05
+        bool lands[int(Land::Count)] = {};
+        for (int k = 0; k < int(Category::Count); k++) CHECK(!contracts_in(Category(k)).empty());
+        CHECK(contracts().size() <= size_t(tune::MAX_CONTRACTS));
+        for (size_t id = 0; id < contracts().size(); id++) {
+            const Contract& c = contracts()[id];
+            lands[int(c.land)] = true;
+            const size_t n = c.slots.size();
+            if (c.category == Category::Small) CHECK(c.storeys == 1 && n <= 8);
+            if (c.category == Category::Medium) CHECK(c.storeys <= 2 && n >= 9 && n <= 20);
+            if (c.category == Category::Giant) CHECK(c.storeys >= 4 && c.storeys <= 5 && n >= 36);
+            CHECK(int(scaffold_modules(c).size()) == c.storeys - 1);
+        }
+        CHECK(lands[int(Land::Meadow)] && lands[int(Land::Tundra)] && lands[int(Land::Steppe)]);
+
+        for (const int id : {3, 8, 10, 11, 12}) {
+            Yard y(id);
+            const Contract& c = contract_of(y.s());
+            const Base& b = base_of(y.s());
+            const auto flat = [&](glm::vec3 at) { return std::fabs(ground_height(c.land, at.x, at.z)) < 0.01f; };
+            for (const glm::vec3& at : {b.cement, b.sand, b.gravel, b.rebar, b.tap, b.buckets, b.scrap, b.hut, b.office, b.trowels, b.spawn, c.site}) CHECK(flat(at));
+            std::vector<glm::vec3> before;
+            for (const Prop& p : y.s().props) before.push_back(p.pos);
+            y.run(3.0f);
+            // nothing starts inside something else and gets pushed out
+            for (size_t i = 0; i < before.size(); i++) {
+                const glm::vec3 d = y.s().props[i].pos - before[i];
+                CHECK(glm::length(glm::vec2(d.x, d.z)) < 0.12f);
+            }
+            for (int v = 0; v < tune::VEHICLES; v++) {
+                CHECK(glm::distance(y.s().vehicles[v].pos, b.parking[v]) < 0.2f);
+                CHECK(flat(b.parking[v]));
+            }
+            int molds = 0;
+            for (const Mold& m : y.s().molds) molds += m.prop != 0;
+            CHECK(molds == c.molds);
+            for (const Placed& p : scenery(c.land))
+                if (p.kind != Decor::Fence && p.kind != Decor::Banner) CHECK(std::max(std::fabs(p.pos.x), std::fabs(p.pos.z)) > 22.0f);
+            // supplies work here as they do at home
+            y.stand(b.sand + glm::vec3(1.6f, 0, 0), WEST);
+            y.press(PressUse);
+            CHECK(y.s().players[0].held != 0);
+            y.press(PressRespawn);
+            CHECK(glm::distance(y.s().players[0].pos, spawn_point(y.s(), 0)) < 0.6f);
+        }
+        for (const Land land : {Land::Tundra, Land::Steppe})             // no water there, so nobody drowns
+            for (float x = -98.0f; x < 99.0f; x += 3.7f)
+                for (float z = -98.0f; z < 99.0f; z += 3.7f) CHECK(ground_height(land, x, z) >= 0.0f);
+    }
+
+    void test_climbing_the_scaffold() {   // ASM-09
+        Yard y(12);
+        const Contract& c = contract_of(y.s());
+        const int last = int(c.slots.size()) - 1;
+        build(y, 0, last, true);
+        build(y, last, last + 1, false);                                  // unfinished, or everybody is sent home
+        const std::vector<glm::vec3> modules = scaffold_modules(c);
+        const auto walk_to = [&](glm::vec3 to) {
+            for (int i = 0; i < 360; i++) {
+                const glm::vec3 d = to - y.s().players[0].pos;
+                if (glm::length(glm::vec2(d.x, d.z)) < 0.15f) break;
+                y.in[0].yaw = std::atan2(d.x, -d.z);
+                y.in[0].move_y = 0.8f;
+                y.run(1.0f / 60.0f);
+            }
+            y.in[0].move_y = 0.0f;
+            y.run(0.1f);
+            const float feet = y.s().players[0].pos.y - tune::RAT_FEET;
+            CHECK(std::fabs(feet - to.y) < 0.15f);
+        };
+        y.stand(modules[0] + glm::vec3(1.4f, 0, 0), 0.0f);
+        for (size_t s = 0; s < modules.size(); s++) {
+            const glm::vec3 m = modules[s];
+            walk_to({m.x + 1.4f, s ? m.y : 0.0f, m.z + 0.3f});
+            walk_to(m + glm::vec3(1.4f, 1.1f, 2.7f));
+            walk_to(m + glm::vec3(0.46f, 1.1f, 2.7f));
+            walk_to(m + glm::vec3(0.46f, 2.2f, 0.0f));
+            // in through the door, and through the flat to the far end
+            walk_to({c.site.x + PANEL_PITCH, m.y + 2.2f, c.site.z});
+            walk_to({c.site.x - PANEL_PITCH, m.y + 2.2f, c.site.z});
+            walk_to({c.site.x + PANEL_PITCH, m.y + 2.2f, c.site.z});
+            walk_to(m + glm::vec3(0.46f, 2.2f, 0.0f));
+        }
+        CHECK(y.s().players[0].dead <= 0.0f);
+    }
+
+    void test_crane_reaches_the_fifth_floor() {   // VEH-02, ASM-04
+        Yard y(11);
+        const Contract& c = contract_of(y.s());
+        const int roof = int(c.slots.size()) - 1;
+        const int wall = roof - 2;                                       // the end wall with the door beside the scaffold
+        CHECK(c.slots[size_t(wall)].kind == Kind::PanelDoor && c.slots[size_t(roof)].kind == Kind::PanelSlab);
+        build(y, 0, wall, true);
+        y.park(int(VehicleKind::Cargo), {15.0f, 0.1f, 15.5f}, EAST);      // it stands where the crane has to go
+        const uint16_t door = spawn_panel(y, Kind::PanelDoor, {4.0f, 1.05f, 18.5f}, EAST);
+        const uint16_t slab = spawn_panel(y, Kind::PanelSlab, {-4.5f, 0.15f, 12.0f}, 0.0f);
+        y.take_crane({0.0f, 0.1f, 15.5f}, EAST);
+        y.clearance = 12.8f;
+        const auto lift_into = [&](uint16_t id, int slot, bool quarter) {
+            y.hook_up(id);
+            y.hook_height(14.2f);
+            y.set_down(c.slots[size_t(slot)].pos, quarter);
+            CHECK(y.s().slots[size_t(slot)].prop == id);
+        };
+        lift_into(door, wall, true);
+        CHECK(sim_place_panel(&y.sim, spawn_panel(y, Kind::PanelSlab, c.slots[size_t(roof) - 1].pos, 0.0f), roof - 1));
+        lift_into(slab, roof, false);
+        CHECK((y.s().vehicles[0].rot * glm::vec3(0, 1, 0)).y > 0.97f);
+        CHECK(standing(y) == int(c.slots.size()));
+    }
+
+    // ASM-07: a wall on the crane's hook runs into the shelter's back wall at a given speed.
+    void swing_into(Yard& y, int slot, float speed, Kind kind = Kind::PanelWall) {
+        const Slot& s = contract_of(y.s()).slots[size_t(slot)];
+        const uint16_t load = spawn_panel(y, kind, s.pos + glm::vec3(0, 0.3f, -0.75f), 0.0f);
+        Vehicle& crane = mobile_crane(y.s());
+        y.park(0, {s.pos.x, 0.1f, s.pos.z - 6.0f}, glm::pi<float>());
+        sim_move_prop(&y.sim, load, s.pos + glm::vec3(0, 0.3f, -0.75f));
+        crane.hoist.attached = load;
+        find_prop(y.s(), load)->flags |= PropOnCrane;
+        y.sim.hoist.grip = lift_points(kind)[0];
+        crane.hoist.rope = glm::distance(boom_tip(crane), find_prop(y.s(), load)->pos + y.sim.hoist.grip);
+        physics::body_set_velocity(&y.sim.world, y.sim.bodies[load].handle, {0, 0, speed});
+        y.run(0.6f);
+    }
+
+    void test_crashes_break_the_building() {   // ASM-05, ASM-06, ASM-07
+        const struct { float speed; bool mortar; bool falls; } cases[] = {
+            {0.7f, false, false}, {2.2f, false, true}, {2.2f, true, false}, {4.8f, true, true}};
+        for (const auto& k : cases) {
+            Yard y;
+            build(y, 0, 1, k.mortar);
+            const uint16_t wall = y.s().slots[0].prop;
+            const glm::vec3 at = find_prop(y.s(), wall)->pos;
+            swing_into(y, 0, k.speed);
+            CHECK((y.s().slots[0].prop == 0) == k.falls);
+            y.run(2.5f);
+            const Prop* p = find_prop(y.s(), wall);
+            if (k.falls) {
+                CHECK(!(p->flags & PropSlotted));                        // simulated again, and lying on its face
+                CHECK(std::fabs((p->rot * glm::vec3(0, 1, 0)).y) < 0.5f || glm::distance(p->pos, at) > 0.8f);
+                CHECK(y.s().slots[0].prop == 0 && !y.s().slots[0].mortared);
+            } else {
+                CHECK(p->flags & PropSlotted);
+                CHECK(y.s().slots[0].mortared == k.mortar);
+            }
+        }
+
+        // a loose wall under a roof is held by its weight, but not against anything
+        for (const float speed : {1.2f, 3.4f}) {
+            Yard y;
+            build(y, 0, 4, false);
+            swing_into(y, 0, speed);
+            CHECK((y.s().slots[0].prop == 0) == (speed > 3.0f));
+            CHECK(y.s().slots[3].prop != 0);                              // two walls still carry the roof
+        }
+
+        // setting a slab down at the full speed of the winch hurts nothing
+        Yard gentle;
+        build(gentle, 0, 3, false);
+        const uint16_t slab = spawn_panel(gentle, Kind::PanelSlab, contract_of(gentle.s()).slots[3].pos + glm::vec3(0.8f, 0.6f, 0.7f), 0.3f);
+        for (int i = 0; i < 40; i++) {
+            physics::body_set_velocity(&gentle.sim.world, gentle.sim.bodies[slab].handle, {0, -tune::CRANE_LIFT_SPEED, 0});
+            gentle.run(1.0f / 60.0f);
+        }
+        for (int i = 0; i < 3; i++) CHECK(gentle.s().slots[size_t(i)].prop != 0);
+    }
+
+    void test_collapse() {   // ASM-08: storeys come down with what carried them
+        Yard y(10);
+        const Contract& c = contract_of(y.s());
+        const int all = int(c.slots.size());
+        build(y, 0, all, true);
+        y.run(1.0f);
+        CHECK(standing(y) == all);
+        for (int i = 0; i < all; i++) CHECK(slot_stands(c, y.s().slots, i));
+        // one wall gone: the rest holds. Second wall of the same room: its slab and all above it go, not the neighbours
+        sim_remove_prop(&y.sim, y.s().slots[0].prop);
+        for (int i = 1; i < all; i++) CHECK(slot_stands(c, y.s().slots, i));
+        sim_remove_prop(&y.sim, y.s().slots[2].prop);
+        CHECK(!slot_stands(c, y.s().slots, 7) && slot_stands(c, y.s().slots, 8));
+
+        // shot at from outside, a real chain of events; nothing explodes and nothing seats itself in mid-air
+        Yard z(10);
+        build(z, 0, all, false);
+        for (const int hit : {0, 2}) {
+            const float side = hit ? 1.0f : -1.0f;
+            const uint16_t ram = sim_spawn_prop(&z.sim, Kind::PanelWall, c.slots[size_t(hit)].pos + glm::vec3(0, 0.3f, side * 2.4f));
+            physics::body_set_velocity(&z.sim.world, z.sim.bodies[ram].handle, {0, 0.5f, -side * 9.0f});
+            z.run(0.7f);
+            sim_remove_prop(&z.sim, ram);
+        }
+        z.run(8.0f);
+        CHECK(z.s().slots[0].prop == 0 && z.s().slots[7].prop == 0);
+        CHECK(standing(z) < all - 8);
+        for (int i = 0; i < all; i++) if (z.s().slots[size_t(i)].prop) CHECK(slot_stands(c, z.s().slots, i));
+        for (const Prop& p : z.s().props) CHECK(glm::distance(p.pos, c.site) < 45.0f && p.pos.y > -1.0f);
+        CHECK(!z.s().contract.done);
+
+        // a fallen part lying in its own opening stays loose until somebody takes hold of it again
+        Yard w;
+        build(w, 0, 1, false);
+        const uint16_t wall = w.s().slots[0].prop;
+        swing_into(w, 0, 3.0f);
+        CHECK(w.s().slots[0].prop == 0);
+        const Slot& home = contract_of(w.s()).slots[0];
+        sim_move_prop(&w.sim, wall, home.pos);
+        physics::body_set_velocity(&w.sim.world, w.sim.bodies[wall].handle, glm::vec3(0));
+        w.run(0.2f);
+        CHECK(w.s().slots[0].prop == 0);
+        CHECK(sim_place_panel(&w.sim, wall, 0) && w.s().slots[0].prop == wall);
+    }
+
     void test_players_come_and_go() {   // NET-03 capacity, NET-06 drop on leave
         Yard y(0, 4);
         CHECK(sim_add_player(&y.sim, "fifth") == -1);
@@ -1019,7 +1344,9 @@ int main(int argc, char** argv) {
         T(test_things_hang_from_where_they_are_held), T(test_panel_needs_two), T(test_dispenser_and_scrap),
         T(test_snap_and_order), T(test_mortar_and_loose_panels), T(test_knockdown), T(test_players_come_and_go),
         T(test_terrain), T(test_run_over), T(test_bridge), T(test_site_road), T(test_beacons), T(test_mold_on_the_truck), T(test_mobile_molds),
-        T(test_loading_the_truck_by_paw), T(test_hitboxes_match_the_models)};
+        T(test_loading_the_truck_by_paw), T(test_hitboxes_match_the_models),
+        T(test_bureau), T(test_back_to_the_bureau), T(test_categories_and_lands), T(test_climbing_the_scaffold),
+        T(test_crane_reaches_the_fifth_floor), T(test_crashes_break_the_building), T(test_collapse)};
     int n = 0;
     for (const auto& t : tests) {
         if (n++ % parts != part) continue;

@@ -12,7 +12,7 @@ namespace rats {
     namespace net = spaghetti::net;
 
     constexpr uint32_t PROTOCOL_MAGIC = 0x53544152;   // "RATS"
-    constexpr uint16_t PROTOCOL_VERSION = 5;
+    constexpr uint16_t PROTOCOL_VERSION = 6;
 
     enum class Msg : uint8_t { Hello = 1, Welcome, Reject, Input, Snapshot, Bye, Part, Query, Yard };
 
@@ -95,11 +95,12 @@ namespace rats {
         uint32_t vehicles[tune::VEHICLES] = {};
         struct Past { uint32_t seq = 0; glm::vec3 pos{0.0f}; };
         Past history[128];
+        int level = BUREAU;
     };
 
-    bool predictor_create(Predictor* p, glm::vec3 start);
+    bool predictor_create(Predictor* p, glm::vec3 start, int level);
     void predictor_destroy(Predictor* p);
-    void predictor_sync(Predictor* p, const GameState& s);                              // proxies
+    void predictor_sync(Predictor* p, const GameState& s);                              // proxies; follows the host to another level
     void predictor_step(Predictor* p, const GameState& s, int player, const PlayerInput& in, uint32_t seq);
     void predictor_correct(Predictor* p, const GameState& s, int player, uint32_t ack); // after a snapshot
 }

@@ -54,8 +54,49 @@ namespace rats {
     }
 
     // --- the yard ---------------------------------------------------------------------------------
-    void build_level(physics::World* w) {
-        const std::vector<glm::vec3>& land = terrain_mesh().verts;
+    int level_of(const GameState& s) { return s.bureau ? BUREAU : int(s.contract.id); }
+    Land land_of(const GameState& s) { return s.bureau ? Land::Bureau : contract_of(s).land; }
+    const Contract& contract_of(const GameState& s) { return contracts()[std::min(size_t(s.contract.id), contracts().size() - 1)]; }
+    const Base& base_of(const GameState& s) { return land_info(land_of(s)).base; }
+    glm::vec3 spawn_point(const GameState& s, int player) {
+        return base_of(s).spawn + glm::vec3(s.bureau ? float(player / 2) * 0.8f : float(player) - 1.5f, 0.0f, s.bureau ? float(player % 2) * -0.7f : 0.0f);
+    }
+
+    std::vector<StaticThing> level_things(int level) {
+        std::vector<StaticThing> out;
+        if (level == BUREAU) {
+            const glm::vec3 o(0.0f);
+            return {{"bureau", o}, {"bureau_desk", o}, {"bureau_banners", o}, {"bureau_carpet", o}, {"bureau_stool", BUREAU_STOOL},
+                    {"bureau_map", {1.25f, 0, -1.27f}}, {"bureau_cabinet", {2.35f, 0, -1.29f}}, {"bureau_lamp", {-0.2f, 2.23f, 0}},
+                    {"bureau_window", {0.0f, 0, 1.28f}}, {"bureau_table", {2.0f, 0, 1.29f}, 1.0f, glm::pi<float>()}, {"bureau_door", {2.97f, 0, 0}}};
+        }
+        const Contract& c = contracts()[size_t(level)];
+        const LandInfo& land = land_info(c.land);
+        const Base& b = land.base;
+        out = {{"pile_cement", b.cement}, {"rebar_rack", b.rebar}, {"tap", b.tap}, {"bucket_stand", b.buckets},
+               {"scrap_bin", b.scrap}, {"hut", b.hut}, {"site_office", b.office}, {foundation_model(c), c.site}};
+        if (land.river) out.push_back({"bridge", bridge_centre()});
+        for (const Heap& h : b.heaps) out.push_back({h.kind == Kind::Sand ? "pile_sand" : "pile_gravel", h.pos, h.scale});
+        for (const glm::vec3& plot : b.plots) if (plot != c.site) out.push_back({"foundation", plot});
+        for (const glm::vec3& at : scaffold_modules(c)) out.push_back({"scaffold", at});
+        return out;
+    }
+
+    void build_level(physics::World* w, int level) {
+        for (const StaticThing& t : level_things(level)) place(w, t.model, t.pos, yaw_quat(t.yaw), t.scale);
+        if (level == BUREAU) {
+            // nobody leaves (BUR-01): solid walls behind the ones of the model
+            const glm::vec3 h = BUREAU_HALF;
+            wall(w, {0, -0.5f, 0}, {h.x + 1, 0.5f, h.z + 1});
+            wall(w, {0, 2 * h.y + 0.5f, 0}, {h.x + 1, 0.5f, h.z + 1});
+            for (float s : {-1.0f, 1.0f}) {
+                wall(w, {s * (h.x + 0.5f), h.y, 0}, {0.5f, h.y, h.z + 1});
+                wall(w, {0, h.y, s * (h.z + 0.5f)}, {h.x, h.y, 0.5f});
+            }
+            return;
+        }
+        const Land where = contracts()[size_t(level)].land;
+        const std::vector<glm::vec3>& land = terrain_mesh(where).verts;
         std::vector<uint32_t> index(land.size());
         for (size_t i = 0; i < index.size(); i++) index[i] = uint32_t(i);
         physics::body_create_from_mesh(w, land.data(), sizeof(glm::vec3), uint32_t(land.size()), index.data(),
@@ -66,21 +107,8 @@ namespace rats {
             wall(w, {s, 20.0f, 0}, {1.0f, 30.0f, WORLD_HALF});
             wall(w, {0, 20.0f, s}, {WORLD_HALF, 30.0f, 1.0f});
         }
-        for (const Placed& p : scenery())
+        for (const Placed& p : scenery(where))
             if (decor_solid(p.kind)) place(w, decor_model(p.kind), p.pos, decor_rotation(p), p.scale);
-
-        place(w, "bridge", bridge_centre());
-        place(w, "pile_cement", yard::CEMENT);
-        place(w, "pile_sand", yard::SAND);
-        place(w, "pile_gravel", yard::GRAVEL);
-        place(w, "pile_sand", HEAPS[2].pos, glm::quat(1, 0, 0, 0), QUARRY_HEAP);
-        place(w, "pile_gravel", HEAPS[3].pos, glm::quat(1, 0, 0, 0), QUARRY_HEAP);
-        place(w, "rebar_rack", yard::REBAR);
-        place(w, "tap", yard::TAP);
-        place(w, "bucket_stand", yard::BUCKETS);
-        place(w, "scrap_bin", yard::SCRAP);
-        place(w, "hut", yard::HUT);
-        for (const glm::vec3& site : {yard::FOUNDATION, yard::DACHA}) place(w, "foundation", site);
     }
 
     // --- things -----------------------------------------------------------------------------------
@@ -281,7 +309,7 @@ namespace rats {
     glm::vec3 bucket_at(const Vehicle& v) { return from_vehicle(v, yaw_quat(v.swing) * glm::vec3(0, v.lift, -v.reach)); }
 
     int mold_of(const GameState& s, uint16_t prop) {
-        for (int i = 0; i < 2; i++) if (prop && s.molds[i].prop == prop) return i;
+        for (int i = 0; i < MOLDS; i++) if (prop && s.molds[i].prop == prop) return i;
         return -1;
     }
 
@@ -300,114 +328,9 @@ namespace rats {
     }
 
     // --- building plans ---------------------------------------------------------------------------
-    namespace {
-        constexpr float PITCH = PANEL_W + PANEL_T;            // distance between room centres
-        constexpr float STOREY = PANEL_H + SLAB_T;
-
-        glm::vec3 site = yard::FOUNDATION;   // of the plan being written down
-
-        int add(std::vector<Slot>& slots, Kind kind, float x, float z, float yaw, int storey,
-                std::vector<int> supports = {}) {
-            const float base = site.y + yard::FOUNDATION_TOP + storey * STOREY;
-            const float y = kind == Kind::PanelSlab ? base + PANEL_H + SLAB_T / 2 : base + PANEL_H / 2;
-            slots.push_back({kind, {site.x + x, y, site.z + z}, yaw, storey, std::move(supports)});
-            return int(slots.size()) - 1;
-        }
-
-        constexpr float SIDE = glm::half_pi<float>();
-
-        // Two rooms side by side sharing the middle wall, roofed with two slabs.
-        std::vector<int> add_flat(std::vector<Slot>& s, int storey, const std::vector<int>& below) {
-            const float h = PITCH / 2;
-            const int n0 = add(s, Kind::PanelWindow, -h, -h, 0, storey, below);
-            const int n1 = add(s, Kind::PanelWindow, h, -h, 0, storey, below);
-            const int s0 = add(s, storey ? Kind::PanelWindow : Kind::PanelDoor, -h, h, 0, storey, below);
-            const int s1 = add(s, storey ? Kind::PanelWindow : Kind::PanelDoor, h, h, 0, storey, below);
-            const int w = add(s, Kind::PanelWall, -PITCH, 0, SIDE, storey, below);
-            const int m = add(s, Kind::PanelWall, 0, 0, SIDE, storey, below);
-            const int e = add(s, Kind::PanelWall, PITCH, 0, SIDE, storey, below);
-            const int r0 = add(s, Kind::PanelSlab, -h, 0, 0, storey, {n0, s0, w, m});
-            const int r1 = add(s, Kind::PanelSlab, h, 0, 0, storey, {n1, s1, m, e});
-            return {r0, r1};
-        }
-
-        std::vector<Contract> make_contracts() {
-            std::vector<Contract> list;
-            const float h = PITCH / 2;
-
-            Contract shelter{"Norm No. 1: The Bus Shelter of the People",
-                             "COMRADES WAIT IN RAIN STOP BUILD SHELTER STOP THREE WALLS ONE ROOF STOP", 600, 0.30f, 800, yard::FOUNDATION, {}};
-            {
-                auto& s = shelter.slots;
-                const int back = add(s, Kind::PanelWall, 0, -h, 0, 0);
-                const int left = add(s, Kind::PanelWall, -h, 0, SIDE, 0);
-                const int right = add(s, Kind::PanelWall, h, 0, SIDE, 0);
-                add(s, Kind::PanelSlab, 0, 0, 0, 0, {back, left, right});
-            }
-            list.push_back(shelter);
-
-            Contract bulb{"Housing Unit \"Little Bulb\"",
-                          "FAMILY OF SIX DELIGHTED TO RECEIVE ONE ROOM STOP INCLUDE DOOR STOP WINDOW ALSO STOP", 840, 0.40f, 1500, yard::FOUNDATION, {}};
-            {
-                auto& s = bulb.slots;
-                const int n = add(s, Kind::PanelWindow, 0, -h, 0, 0);
-                const int d = add(s, Kind::PanelDoor, 0, h, 0, 0);
-                const int w = add(s, Kind::PanelWall, -h, 0, SIDE, 0);
-                const int e = add(s, Kind::PanelWall, h, 0, SIDE, 0);
-                add(s, Kind::PanelSlab, 0, 0, 0, 0, {n, d, w, e});
-            }
-            list.push_back(bulb);
-
-            Contract stair{"Communal Stairwell Block A",
-                           "STAIRS NOT YET APPROVED STOP BUILD TWO ROOMS ANYWAY STOP ONIONS MUST STAY DRY STOP", 1200, 0.50f, 2800, yard::FOUNDATION, {}};
-            add_flat(stair.slots, 0, {});
-            list.push_back(stair);
-
-            Contract plan{"Five-Year Plan in One Afternoon",
-                          "TWO FLOORS STOP FOUR ROOMS STOP MINISTER VISITS AT SUPPER STOP NO EXCUSES STOP", 1800, 0.55f, 6000, yard::FOUNDATION, {}};
-            {
-                const std::vector<int> roofs = add_flat(plan.slots, 0, {});
-                add_flat(plan.slots, 1, roofs);
-            }
-            list.push_back(plan);
-
-            Contract dacha{"Dacha for the Deputy Onion",
-                           "DEPUTY REQUIRES PEACE AND QUIET STOP PLOT IS ACROSS THE RIVER STOP ROOF BY SUNSET STOP BRING THE CRANE STOP",
-                           1800, 0.45f, 5000, yard::DACHA, {}};
-            {
-                site = yard::DACHA;
-                auto& s = dacha.slots;
-                const int n = add(s, Kind::PanelWindow, 0, -h, 0, 0);
-                const int d = add(s, Kind::PanelDoor, 0, h, 0, 0);
-                const int w = add(s, Kind::PanelWindow, -h, 0, SIDE, 0);
-                const int e = add(s, Kind::PanelWall, h, 0, SIDE, 0);
-                add(s, Kind::PanelSlab, 0, 0, 0, 0, {n, d, w, e});
-                site = yard::FOUNDATION;
-            }
-            list.push_back(dacha);
-
-            Contract freeplay{"Free Yard",
-                              "NO ORDERS TODAY STOP THE MINISTRY IS ON HOLIDAY STOP BUILD WHAT YOU LIKE STOP", 0, 0.0f, 0, yard::FOUNDATION, plan.slots};
-            list.push_back(freeplay);
-            return list;
-        }
-    }
-
-    const std::vector<Contract>& contracts() {
-        static const std::vector<Contract> list = make_contracts();
-        return list;
-    }
-
-    bool slot_open(const Contract& c, const std::vector<SlotState>& slots, int index) {
-        if (index < 0 || index >= int(c.slots.size()) || size_t(index) >= slots.size()) return false;
-        for (int s : c.slots[size_t(index)].supports)
-            if (!slots[size_t(s)].prop) return false;
-        return true;
-    }
-
     int snap_slot(const GameState& s, const Prop& panel) {
         if (!is_panel(panel.kind)) return -1;
-        const Contract& c = contracts()[s.contract.id];
+        const Contract& c = contract_of(s);
         const float cos_limit = std::cos(glm::radians(SNAP_ANGLE_DEG));
         const glm::vec3 up = panel.rot * glm::vec3(0, 1, 0);
         const glm::vec3 side = panel.rot * glm::vec3(1, 0, 0);
@@ -468,14 +391,20 @@ namespace rats {
             if (value < best_score) { best_score = value; best = {act, index}; }
         };
 
+        if (s.bureau) {
+            if (s.desk.user == NOBODY) consider(Act::Computer, 0, BUREAU_SCREEN, REACH * 0.8f);
+            consider(Act::LockedDoor, 0, BUREAU_DOOR, REACH * 0.6f);
+            return best;
+        }
+        const Base& base = base_of(s);
         if (!held) {
-            consider(Act::TakeCement, 0, yard::CEMENT, REACH);
-            consider(Act::TakeSand, 0, yard::SAND, REACH);
-            consider(Act::TakeGravel, 0, yard::GRAVEL, REACH);
-            consider(Act::TakeRebar, 0, yard::REBAR, REACH);
+            consider(Act::TakeCement, 0, base.cement, REACH);
+            consider(Act::TakeSand, 0, base.sand, REACH);
+            consider(Act::TakeGravel, 0, base.gravel, REACH);
+            consider(Act::TakeRebar, 0, base.rebar, REACH);
         }
         const bool empty_bucket = held && held->kind == Kind::Bucket && held->content == Content::Empty;
-        if (empty_bucket) consider(Act::FillWater, 0, yard::TAP, REACH);
+        if (empty_bucket) consider(Act::FillWater, 0, base.tap, REACH);
 
         const Vehicle& lorry = s.vehicles[int(VehicleKind::Truck)];
         if (glm::length(lorry.vel) < 1.0f) {
@@ -488,7 +417,7 @@ namespace rats {
                 if (s.vehicles[i].driver == NOBODY && std::fabs(s.vehicles[i].pos.y - p.pos.y) < 2.5f)
                     consider(Act::Drive, i, vehicle_eye(s, i), REACH + 0.4f);
 
-        for (int i = 0; i < 2; i++) {
+        for (int i = 0; i < MOLDS; i++) {
             const Mold& m = s.molds[i];
             const Prop* body = find_prop(s, m.prop);
             if (!body || held == body || std::fabs(body->pos.y - p.pos.y) > 2.0f) continue;
@@ -561,6 +490,8 @@ namespace rats {
             case Act::Demold: return std::string("demold the ") + kind_name(s.molds[i.index].type);
             case Act::Steam: return "hold to open the steam valve";
             case Act::Mortar: return "mortar the panel";
+            case Act::Computer: return "sit down at the computer";
+            case Act::LockedDoor: return "try the door";
             case Act::Drive: return std::string("drive the ") + vehicle_name(i.index);
             default: return "";
         }

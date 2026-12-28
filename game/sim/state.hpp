@@ -120,6 +120,21 @@ namespace rats {
         int32_t pay = 0;
         float quality = 0.0f;      // average over the placed panels
         uint8_t deaths = 0;
+        float home = 0.0f;         // seconds until everybody returns to the bureau, once done
+    };
+
+    // The computer in the bureau (BUR-02). One rat works it, everybody sees what it does.
+    struct Desk {
+        uint8_t user = NOBODY;
+        uint8_t contract = 0;      // the one under the cursor
+        bool paper = false;        // its paper is on the table
+        float signing = 0.0f;      // seconds until the site is loaded, once signed
+    };
+
+    // CON-05: what this bureau has achieved so far. The host's client keeps it in a file.
+    struct Ledger {
+        uint8_t stars[tune::MAX_CONTRACTS] = {};   // best so far + 1, 0 = never finished
+        int32_t bulbles = 0;
     };
 
     enum class Sound : uint8_t { Grab, Throw, Thud, Splash, Pour, Ding, Clunk, Squeak, Click, Jump, Tamp, Buzzer, Fanfare, Splat, Dig, Engine, Horn, Count };
@@ -134,11 +149,14 @@ namespace rats {
     struct GameState {
         Player players[tune::MAX_PLAYERS];
         std::vector<Prop> props;
-        Mold molds[2];
-        bool steam[2] = {};
+        Mold molds[tune::MOLDS];
+        bool steam[tune::MOLDS] = {};
         Vehicle vehicles[tune::VEHICLES];
         std::vector<SlotState> slots;
         ContractState contract;
+        bool bureau = false;       // in the container, not on a site
+        Desk desk;
+        Ledger ledger;
         Event events[EVENT_HISTORY];
         uint32_t event_seq = 0;
     };

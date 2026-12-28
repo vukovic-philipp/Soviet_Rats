@@ -73,7 +73,7 @@ namespace rats::client {
 
         // CON-02
         void order_slip(Ui& ui, const GameState& s) {
-            const Contract& c = contracts()[s.contract.id];
+            const Contract& c = contract_of(s);
             const float x = 14 * ui.k, y = 14 * ui.k, w = 340 * ui.k;
             int left[4] = {}, loose = 0;
             for (size_t i = 0; i < c.slots.size() && i < s.slots.size(); i++) {
@@ -120,7 +120,7 @@ namespace rats::client {
 
         void station_signs(Ui& ui, const App& app, const GameState& s) {
             const auto near = [&](glm::vec3 p) { return glm::distance(p, app.camera) < 17.0f; };
-            for (int i = 0; i < 2; i++) {
+            for (int i = 0; i < tune::MOLDS; i++) {
                 const Mold& m = s.molds[i];
                 const Prop* body = find_prop(s, m.prop);
                 if (!body || !near(body->pos)) continue;
@@ -138,10 +138,11 @@ namespace rats::client {
                     sign += "\n" + drum_text(v.mixer);
                 ui.world_label(v.pos + glm::vec3(0, 2.9f, 0), 0.42f, MUSTARD, sign);
             }
+            const Base& base = base_of(s);
             const struct { glm::vec3 at; const char* name; } signs[] = {
-                {yard::CEMENT, "CEMENT"}, {yard::SAND, "SAND"}, {yard::GRAVEL, "GRAVEL"}, {yard::REBAR, "REBAR"},
-                {yard::TAP, "WATER"}, {yard::SCRAP, "SCRAP"},
-                {HEAPS[2].pos, "SAND"}, {HEAPS[3].pos, "GRAVEL"}};
+                {base.cement, "CEMENT"}, {base.rebar, "REBAR"}, {base.tap, "WATER"}, {base.scrap, "SCRAP"}};
+            for (const Heap& h : base.heaps)
+                if (near(h.pos)) ui.world_label(h.pos + glm::vec3(0, 1.55f, 0), 0.42f, MUSTARD, h.kind == Kind::Sand ? "SAND" : "GRAVEL");
             for (const auto& sg : signs)
                 if (near(sg.at)) ui.world_label(sg.at + glm::vec3(0, 1.55f, 0), 0.42f, MUSTARD, sg.name);
         }
@@ -183,7 +184,6 @@ namespace rats::client {
         }
 
         void results(Ui& ui, const GameState& s) {
-            const Contract& c = contracts()[s.contract.id];
             const float w = 520 * ui.k, h = 250 * ui.k, x = ui.w / 2 - w / 2, y = ui.h * 0.18f;
             ui.rect(x, y, w, h, PAPER);
             ui.rect(x, y, w, 44 * ui.k, RED);
@@ -201,9 +201,114 @@ namespace rats::client {
                                 : s.contract.stars == 0 ? "BUILDING TECHNICALLY STANDING STOP DO NOT LEAN ON IT STOP"
                                                         : "ACCEPTABLE STOP FAMILY WILL MOVE IN MONDAY STOP BRING OWN DOORKNOB STOP";
             ui.text(x + 18 * ui.k, y + 165 * ui.k, 0.5f, INK, wrap(verdict, 56));
+            ui.centred(ui.w / 2, y + h - 50 * ui.k, 0.45f, INK, format("Back to the bureau in %d", int(std::ceil(s.contract.home))));
             ui.centred(ui.w / 2, y + h - 28 * ui.k, 0.45f, RED,
-                       s.contract.deaths ? format("Funeral costs for %d rat%s deducted.  ", s.contract.deaths, s.contract.deaths > 1 ? "s" : "") + "Esc: next order" :
-                       c.deadline > 0 ? "Esc: back to the menu for the next order" : "");
+                       s.contract.deaths ? format("Funeral costs for %d rat%s deducted.  ", s.contract.deaths, s.contract.deaths > 1 ? "s" : "") : std::string());
+        }
+
+        const glm::vec4 PHOSPHOR{0.45f, 1.0f, 0.55f, 1}, DIM{0.25f, 0.62f, 0.33f, 1}, TUBE{0.02f, 0.09f, 0.04f, 1};
+
+        std::string star_text(uint8_t stars) { return stars == 0 ? "-" : format("%d/3", stars - 1); }
+
+        std::string plan_text(const Contract& c) {
+            int n[4] = {};
+            for (const Slot& slot : c.slots) n[int(slot.kind) - int(Kind::PanelWall)]++;
+            std::string out;
+            const char* names[4] = {"wall", "window", "door", "slab"};
+            for (int i = 0; i < 4; i++)
+                if (n[i]) out += format("%s%d %s%s", out.empty() ? "" : ", ", n[i], names[i], n[i] > 1 ? "s" : "");
+            return out;
+        }
+
+        // BUR-02: the picture on the tube, laid over the screen of the model. Scales with it.
+        void computer(Ui& ui, const GameState& s) {
+            float x0, y0, x1, y1;
+            const glm::vec3 half(0.0f, SCREEN_H / 2, -SCREEN_W / 2);      // seen from +X, -Z is on the right
+            if (!renderer::renderer_project(ui.r, BUREAU_SCREEN + glm::vec3(0, half.y, -half.z), &x0, &y0)) return;
+            if (!renderer::renderer_project(ui.r, BUREAU_SCREEN + glm::vec3(0, -half.y, half.z), &x1, &y1)) return;
+            const float w = x1 - x0, h = y1 - y0;
+            if (w < 200.0f) return;                                         // still walking up to it
+            const float u = h / 100.0f, t = h / 720.0f / ui.k * 1.3f;       // a hundredth of the height; text scale
+            ui.rect(x0, y0, w, h, TUBE);
+            const float left = x0 + 4 * u, right = x1 - 4 * u;
+            ui.text(left, y0 + 3 * u, 0.62f * t, PHOSPHOR, "ONION-86   MINISTRY OF HOUSING");
+            const std::string purse = format("%d bulbles", s.ledger.bulbles);
+            ui.text(right - ui.width(0.55f * t, purse), y0 + 3.4f * u, 0.55f * t, DIM, purse);
+
+            // CON-07: categories
+            const Contract& c = contracts()[s.desk.contract];
+            const char* tabs[] = {"1 SMALL", "2 MEDIUM", "3 GIANT", "HOLIDAY"};
+            const float tab = (right - left) / 4;
+            for (int i = 0; i < 4; i++) {
+                const bool on = int(c.category) == i;
+                if (on) ui.rect(left + tab * float(i), y0 + 11 * u, tab - u, 8 * u, PHOSPHOR);
+                ui.centred(left + tab * (float(i) + 0.5f) - u / 2, y0 + 12.4f * u, 0.55f * t, on ? TUBE : DIM, tabs[i]);
+            }
+            ui.rect(left, y0 + 19 * u, right - left, 0.4f * u, PHOSPHOR);
+
+            float y = y0 + 22 * u;
+            for (int id : contracts_in(c.category)) {
+                const Contract& k = contracts()[size_t(id)];
+                const bool on = id == s.desk.contract;
+                if (on) ui.rect(left, y - 0.8f * u, right - left, 7.4f * u, {0.1f, 0.34f, 0.16f, 1});
+                ui.text(left + u, y, 0.52f * t, on ? PHOSPHOR : DIM, (on ? "> " : "  ") + std::string(k.name));
+                const std::string best = star_text(s.ledger.stars[id]);
+                ui.text(right - u - ui.width(0.52f * t, best), y, 0.52f * t, on ? PHOSPHOR : DIM, best);
+                y += 7.8f * u;
+            }
+
+            ui.rect(left, y0 + 61 * u, right - left, 0.4f * u, DIM);
+            float line_y = y0 + 63 * u;
+            const auto fact = [&](const char* key, const std::string& value) {
+                ui.text(left, line_y, 0.5f * t, DIM, key);
+                ui.text(left + 16 * u, line_y, 0.5f * t, PHOSPHOR, value);
+                line_y += 6 * u;
+            };
+            fact("Place", land_info(c.land).name);
+            fact("Building", format("%d floor%s, %d panels: %s", c.storeys, c.storeys > 1 ? "s" : "", int(c.slots.size()), plan_text(c).c_str()));
+            fact("Pay", c.deadline > 0 ? format("%d bulbles in %d minutes", c.base_pay, int(c.deadline / 60)) : std::string("none, but no deadline either"));
+            fact("Supplied", format("%d molds, 1 truck of each kind, hope", c.molds));
+            ui.rect(left, y0 + 90 * u, right - left, 0.4f * u, DIM);
+            ui.text(left, y0 + 92 * u, 0.46f * t, DIM, "W/S contract   A/D category   [E] take the paper   [RMB] stand up");
+            for (float line = 0; line < 100; line += 2.0f) ui.rect(x0, y0 + line * u, w, 0.5f * u, {0, 0, 0, 0.16f});     // scan lines
+        }
+
+        // BUR-03: the contract itself, on paper, to be signed.
+        void contract_paper(Ui& ui, const GameState& s) {
+            const Contract& c = contracts()[s.desk.contract];
+            const float w = 560 * ui.k, h = 520 * ui.k, x = ui.w / 2 - w / 2, y = ui.h / 2 - h / 2, m = 28 * ui.k;
+            ui.rect(x + 8 * ui.k, y + 10 * ui.k, w, h, {0, 0, 0, 0.45f});
+            ui.rect(x, y, w, h, {0.95f, 0.92f, 0.83f, 1});
+            ui.rect(x, y, w, 46 * ui.k, RED);
+            ui.centred(ui.w / 2, y + 10 * ui.k, 0.72f, WHITE, "MINISTRY OF HOUSING OF THE SOVIET ONION");
+            ui.centred(ui.w / 2, y + 60 * ui.k, 0.5f, INK, format("CONTRACT No. %d   -   category %s", int(s.desk.contract) + 1, category_name(c.category)));
+            ui.centred(ui.w / 2, y + 86 * ui.k, 0.72f, RED, c.name);
+            ui.text(x + m, y + 128 * ui.k, 0.52f, INK, wrap(c.order, 58));
+            float line = y + 200 * ui.k;
+            const auto row = [&](const char* key, const std::string& value) {
+                ui.text(x + m, line, 0.52f, {0.45f, 0.38f, 0.32f, 1}, key);
+                ui.text(x + m + 130 * ui.k, line, 0.52f, INK, value);
+                line += 27 * ui.k;
+            };
+            row("Place", land_info(c.land).name);
+            row("Building", format("%d floor%s", c.storeys, c.storeys > 1 ? "s" : ""));
+            row("Panels", plan_text(c));
+            row("Concrete", format("%d buckets", int(c.slots.size()) * tune::BUCKETS_PER_PANEL));
+            row("Deadline", c.deadline > 0 ? clock_text(c.deadline) + " minutes" : std::string("none"));
+            row("Quality", c.deadline > 0 ? format("at least %d%%", int(std::lround(c.min_quality * 100))) : std::string("as you like"));
+            row("Pay", c.deadline > 0 ? format("%d bulbles", c.base_pay) : std::string("fresh air"));
+            const float foot = y + h - 74 * ui.k;
+            ui.rect(x + w - 240 * ui.k, foot + 24 * ui.k, 210 * ui.k, 2 * ui.k, INK);
+            ui.text(x + w - 240 * ui.k, foot + 30 * ui.k, 0.42f, INK, "signed, the rats");
+            if (s.desk.signing > 0.0f) {
+                ui.text(x + w - 215 * ui.k, foot - 8 * ui.k, 0.75f, {0.15f, 0.25f, 0.6f, 1}, s.players[std::min<int>(s.desk.user, tune::MAX_PLAYERS - 1)].name);
+                const float sw = 230 * ui.k, sx = x + m, sy = foot - 16 * ui.k;
+                ui.rect(sx, sy, sw, 60 * ui.k, RED);
+                ui.rect(sx + 4 * ui.k, sy + 4 * ui.k, sw - 8 * ui.k, 52 * ui.k, {0.95f, 0.92f, 0.83f, 1});
+                ui.centred(sx + sw / 2, sy + 14 * ui.k, 0.9f, RED, "APPROVED");
+            } else {
+                ui.text(x + m, foot + 10 * ui.k, 0.6f, RED, "[E] sign    [RMB] put it back");
+            }
         }
 
         struct Menu {
@@ -213,10 +318,9 @@ namespace rats::client {
 
         Menu layout_menu(Ui& ui, const App& app) {
             Menu m;
-            const Contract& c = contracts()[size_t(app.options.contract)];
             const bool blink = (SDL_GetTicks() / 500) % 2 == 0;
             const auto caret = [&](int row) { return app.menu_row == row && blink ? "_" : ""; };
-            m.rows.push_back(format("Host:  < %s >", c.name));
+            m.rows.push_back("Go to the bureau  (host)");
             m.rows.push_back(format("Join a yard at:  %s%s", app.options.address.c_str(), caret(1)));
             m.rows.push_back(format("Your name:  %s%s", app.options.name.c_str(), caret(2)));
             m.rows.push_back("Quit");
@@ -272,8 +376,21 @@ namespace rats::client {
             if (i == app->local || !s.players[i].active) continue;
             ui.world_label(s.players[i].pos + glm::vec3(0, 1.05f, 0), 0.42f, WHITE, s.players[i].name);
         }
-        station_signs(ui, *app, s);
-        order_slip(ui, s);
+        if (s.bureau) {
+            if (s.desk.user == app->local) {
+                computer(ui, s);
+                if (s.desk.paper) contract_paper(ui, s);
+                return;
+            }
+            if (s.desk.user != NOBODY)                 // everybody hears what is being decided
+                ui.world_label(BUREAU_SCREEN + glm::vec3(0, 0.35f, 0), 0.45f, GREEN,
+                               std::string(contracts()[s.desk.contract].name) + (s.desk.signing > 0.0f ? "\nSIGNED. Get your hats." : s.desk.paper ? "\nreading the contract" : ""));
+            else
+                ui.label(ui.w / 2, 20 * ui.k, 0.55f, WHITE, "Choose the next contract at the computer.");
+        } else {
+            station_signs(ui, *app, s);
+            order_slip(ui, s);
+        }
         if (s.contract.done) results(ui, s);
 
         // prompts
@@ -305,7 +422,7 @@ namespace rats::client {
         } else if (watching) {
             obituary(ui, me);
         }
-        if (app->camera.y < tune::WATER_LEVEL && ground_height(app->camera.x, app->camera.z) < tune::WATER_LEVEL)
+        if (app->camera.y < tune::WATER_LEVEL && ground_height(land_of(s), app->camera.x, app->camera.z) < tune::WATER_LEVEL)
             ui.rect(0, 0, ui.w, ui.h, {0.1f, 0.35f, 0.5f, 0.5f});
         if (me.breath < 0.98f && !watching) {
             const float w = 240 * ui.k;
@@ -315,14 +432,14 @@ namespace rats::client {
         }
         if (me.knocked > 0) ui.label(ui.w / 2, ui.h * 0.4f, 0.8f, MUSTARD, "Flattened!");
 
-        if (app->show_help) {
+        if (app->show_help && !s.bureau) {
             const char* help = "1. Cement truck, hopper at the back: 1 cement, 2 sand, 2 gravel, 1 water\n"
                                "2. Start the drum, then pour from the chute or fill buckets there\n"
                                "3. Mold: drop in rebar, then 2 buckets of concrete\n"
                                "4. Jump on it, open the steam, demold\n"
                                "5. Haul or crane it into a blue ghost. Molds roll, hang and ride along\n"
                                "6. Mortar it with a trowel\n"
-                               "The quarry and the dacha plot are over the bridge in the east.\n"
+                               "Loads that crash into the building knock parts out, mortar or not.\n"
                                "Heavy things kill. F1 hides this   F5 respawn   Esc menu";
             const float w = ui.width(0.45f, "1. Cement truck, hopper at the back: 1 cement, 2 sand, 2 gravel, 1 water") + 20 * ui.k;
             ui.rect(ui.w - w - 14 * ui.k, 14 * ui.k, w, 148 * ui.k, SHADE);
@@ -351,11 +468,6 @@ namespace rats::client {
                 && in->mouse_y < m.y + float(i + 1) * m.row_h) hover = i;
         if (moved && hover >= 0) app->menu_row = hover;
 
-        const int count = int(contracts().size());
-        if (app->menu_row == 0) {
-            if (input::action_pressed(in, ActLeft)) app->options.contract = (app->options.contract + count - 1) % count;
-            if (input::action_pressed(in, ActRight)) app->options.contract = (app->options.contract + 1) % count;
-        }
         std::string* field = app->menu_row == 1 ? &app->options.address : app->menu_row == 2 ? &app->options.name : nullptr;
         if (field) {
             const size_t limit = app->menu_row == 1 ? 40 : 15;
@@ -373,8 +485,7 @@ namespace rats::client {
         }
 
         const bool click = in->mouse_clicked && hover >= 0;
-        if (click && hover == 0 && in->mouse_x < m.x + 90 * ui.k) app->options.contract = (app->options.contract + 1) % count;
-        else if (input::action_pressed(in, ActAccept) || click) {
+        if (input::action_pressed(in, ActAccept) || click) {
             if (app->menu_row == 0) { start_hosting(app, e); return; }
             if (app->menu_row == 1) { start_joining(app, e, app->options.address); return; }
             if (app->menu_row == 3) { spaghetti::engine::engine_quit(e); return; }
@@ -395,10 +506,8 @@ namespace rats::client {
             if (app->menu_row == i) ui.rect(now.x, y, now.w, now.row_h - 4 * ui.k, RED);
             ui.text(now.x + 16 * ui.k, y + 10 * ui.k, 0.65f, app->menu_row == i ? WHITE : INK, now.rows[size_t(i)]);
         }
-        const Contract& c = contracts()[size_t(app->options.contract)];
-        ui.label(ui.w / 2, now.y + float(ROWS) * now.row_h + 30 * ui.k, 0.48f, WHITE, wrap(c.order, 60));
         ui.label(ui.w / 2, ui.h - 50 * ui.k, 0.45f, WHITE,
-                 "Up/Down choose   Left/Right change contract   Enter confirm   type or Ctrl+V to edit address and name");
+                 "Up/Down choose   Enter confirm   type or Ctrl+V to edit address and name");
         if (!app->message.empty()) ui.label(ui.w / 2, ui.h * 0.33f, 0.6f, RED, app->message);
     }
 
@@ -409,11 +518,12 @@ namespace rats::client {
         ui.centred(ui.w / 2, ui.h * 0.32f, 1.4f, WHITE, "TEA BREAK");
         ui.centred(ui.w / 2, ui.h * 0.32f + 64 * ui.k, 0.5f, MUSTARD,
                    app->mode == Mode::Hosting ? "(the others keep working)" : "(the work goes on without you)");
-        enum Choice { Back, CopyInternet, CopyLocal, Leave };
+        enum Choice { Back, Bureau, CopyInternet, CopyLocal, Leave };
         std::vector<std::pair<Choice, std::string>> rows{{Back, "Back to work"}};
         Invite v;
         if (app->mode == Mode::Hosting) {
             v = invite(*app);
+            if (!app->current.bureau) rows.push_back({Bureau, app->current.contract.done ? "Back to the bureau" : "Give up this contract: back to the bureau"});
             if (!v.internet.empty()) rows.push_back({CopyInternet, "Copy internet address:  " + v.internet});
             if (!v.local.empty()) rows.push_back({CopyLocal, "Copy same-network address:  " + v.local});
         }
@@ -441,7 +551,8 @@ namespace rats::client {
             if (choice == CopyInternet || choice == CopyLocal) {
                 app->notice = SDL_SetClipboardText((choice == CopyInternet ? v.internet : v.local).c_str())
                             ? "Copied. Friends paste it into \"Join a yard at\" with Ctrl+V." : "Could not copy it.";
-            } else if (choice == Back) {
+            } else if (choice == Back || choice == Bureau) {
+                if (choice == Bureau) sim_load(app->sim.get(), BUREAU);
                 app->paused = false;
                 SDL_SetWindowRelativeMouseMode(renderer::renderer_window(&e->renderer), true);
             } else {

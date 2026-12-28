@@ -95,6 +95,64 @@ namespace {
         CHECK(!g.sim.state.players[1].active);
     }
 
+    // CON-08, BUR-02: guests see the computer at work and follow the host from level to level.
+    void test_guests_follow_to_the_site() {
+        Game g;
+        CHECK(sim_load(&g.sim, BUREAU));
+        g.sim.state.ledger.stars[2] = 3;
+        g.sim.state.ledger.bulbles = 1234;
+        CHECK(g.join(0));
+        g.run(30);
+        const Client& c = g.clients[0];
+        CHECK(c.state.bureau && c.state.slots.empty() && c.state.ledger.stars[2] == 3 && c.state.ledger.bulbles == 1234);
+        Predictor p;
+        CHECK(predictor_create(&p, c.state.players[1].pos, level_of(c.state)));
+        const auto play = [&](int ticks) {
+            for (int t = 0; t < ticks; t++) {
+                const uint32_t seen = c.tick;
+                g.run(1);
+                if (c.tick != seen) {
+                    predictor_sync(&p, c.state);
+                    predictor_correct(&p, c.state, 1, c.ack);
+                }
+                predictor_step(&p, c.state, 1, g.input[0], g.seq);
+            }
+        };
+        // the guest signs, not the host
+        sim_teleport_player(&g.sim, 1, {-1.1f, 0.5f, 0.0f}, 0.0f);
+        g.input[0].yaw = -glm::half_pi<float>();
+        play(20);
+        g.input[0].presses[PressUse]++;
+        play(10);
+        CHECK(c.state.desk.user == 1);
+        g.input[0].move_x = 1.0f;
+        play(10);
+        g.input[0].move_x = 0.0f;
+        play(10);
+        const int chosen = c.state.desk.contract;
+        CHECK(contracts()[size_t(chosen)].category == Category::Medium);
+        for (int i = 0; i < 2; i++) { g.input[0].presses[PressUse]++; play(10); }
+        CHECK(c.state.desk.signing > 0.0f);
+        play(int(tune::SIGN_SECONDS * 60) + 60);
+        CHECK(!c.state.bureau && c.state.contract.id == chosen && c.state.slots.size() == contracts()[size_t(chosen)].slots.size());
+        CHECK(p.level == chosen);
+        CHECK(glm::distance(p.position, g.sim.state.players[1].pos) < 0.3f);
+        g.input[0].move_y = 1.0f;
+        g.input[0].yaw = 0.0f;
+        play(40);
+        CHECK(glm::distance(p.position, g.sim.state.players[1].pos) < 0.6f);
+        predictor_destroy(&p);
+
+        // the largest building, all of it, in one snapshot
+        CHECK(sim_load(&g.sim, 12));
+        const Contract& big = contracts()[12];
+        for (size_t i = 0; i < big.slots.size(); i++)
+            CHECK(sim_place_panel(&g.sim, sim_spawn_prop(&g.sim, big.slots[i].kind, big.slots[i].pos), int(i)));
+        g.input[0].move_y = 0.0f;
+        g.run(20);
+        CHECK(c.state.contract.id == 12 && c.state.props.size() == g.sim.state.props.size());
+    }
+
     void test_wire_rejects_damage() {
         Sim sim;
         sim_create(&sim, 3);
@@ -127,7 +185,7 @@ namespace {
         CHECK(g.join(0));
         g.run(30);
         Predictor p;
-        CHECK(predictor_create(&p, g.clients[0].state.players[1].pos));
+        CHECK(predictor_create(&p, g.clients[0].state.players[1].pos, 1));
         g.input[0].move_y = 1.0f;
         uint32_t seen = g.clients[0].tick;
         for (int t = 0; t < 90; t++) {
@@ -389,6 +447,7 @@ namespace {
 int main() {
     rats::set_assets(RATS_ASSETS);
     test_join_play_leave();
+    test_guests_follow_to_the_site();
     test_wire_rejects_damage();
     test_prediction_follows_the_host();
     test_addresses();

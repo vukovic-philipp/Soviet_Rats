@@ -137,6 +137,16 @@ namespace spaghetti::physics {
     struct Contact { uint32_t a, b; };
     void world_take_contacts(World* w, std::vector<Contact>* out);
 
+    // A dynamic body that ran into a static one during the last world_step, as it was before the solver
+    // stopped it. Only touches that begin with at least the speed set below. Drained by this call.
+    struct Impact {
+        uint32_t body, other;       // handles: the moving one and the static one
+        glm::vec3 at, velocity;     // where, and how fast that point of `body` moved
+        glm::vec3 normal;           // from body to other; dot(velocity, normal) is the closing speed
+    };
+    void world_take_impacts(World* w, std::vector<Impact>* out);
+    void world_set_impact_speed(World* w, float min_closing_speed);   // default: none are reported
+
     // User value reported in Contact events for contacts a character takes part in (0 = none, like a body
     // without an owner). The player uses PLAYER_USER; it is not a valid entity handle.
     constexpr uint32_t PLAYER_USER = 0xFFFFFFFEu;

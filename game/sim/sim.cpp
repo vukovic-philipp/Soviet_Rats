@@ -12,7 +12,6 @@ namespace rats {
     using namespace detail;
 
     namespace detail {
-        constexpr float UNSEAT_SPEED = 3.5f;
         const glm::vec3 Y_AXIS{0.0f, 1.0f, 0.0f};
 
         void emit(Sim* sim, Sound sound, glm::vec3 pos) {
@@ -151,7 +150,7 @@ namespace rats {
                     pull.at = prop.pos + prop.rot * rt.grip;
                     glm::vec3 target = eye_of(p) + look_dir(p.yaw, p.pitch) * rt.hold;
                     if (!is_heavy(prop.kind)) target.y -= 0.18f;      // below the line of sight
-                    target.y = std::max(target.y, ground_height(target.x, target.z) + 0.1f);
+                    target.y = std::max(target.y, ground_at(sim, target.x, target.z) + 0.1f);
                     const glm::vec3 d = target - pull.at;
                     const float gap = glm::length(d);
                     // a quick turn may leave it behind for a moment
@@ -226,26 +225,16 @@ namespace rats {
             return slot >= 0 && sim_place_panel(sim, prop.id, slot);
         }
 
-        bool supports_something(const Sim* sim, int slot) {
-            const Contract& c = contracts()[sim->state.contract.id];
-            for (int i = 0; i < int(c.slots.size()); i++) {
-                if (!sim->state.slots[size_t(i)].prop) continue;
-                for (int s : c.slots[size_t(i)].supports)
-                    if (s == slot) return true;
-            }
-            return false;
-        }
-
         // Lets go of everything: paws, levers, steering wheels.
         void drop_all(Sim* sim, int player) {
             release(sim, player, false);
             if (sim->state.players[player].vehicle != NOBODY) vehicle_leave(sim, player);
+            if (sim->state.desk.user == player && sim->state.desk.signing <= 0.0f) sim->state.desk = {NOBODY, sim->state.desk.contract, false, 0.0f};
         }
 
         void respawn(Sim* sim, int player) {
             drop_all(sim, player);
-            const glm::vec3 at = yard::SPAWN + glm::vec3(float(player) * 1.0f - 1.5f, 0.0f, 0.0f);
-            sim_teleport_player(sim, player, at, 0.0f);
+            sim_teleport_player(sim, player, spawn_point(sim->state, player), 0.0f);
             Player& p = sim->state.players[player];
             p.knocked = 0.0f;
             p.dead = 0.0f;
@@ -351,7 +340,7 @@ namespace rats {
         void demold(Sim* sim, int index) {
             Mold& m = sim->state.molds[index];
             int panels = 0;
-            for (const Prop& p : sim->state.props) panels += is_panel(p.kind);
+            for (const Prop& p : sim->state.props) panels += is_panel(p.kind) && !(p.flags & PropSlotted);
             if (panels >= MAX_PANELS) { emit(sim, Sound::Buzzer, mold_at(sim, index)); return; }
 
             const Kind kind = m.type;
@@ -360,7 +349,7 @@ namespace rats {
             // (the mold is on a truck, or something is in the way), come out lying flat above it.
             const Prop base = *find_prop(sim->state, m.prop);
             const glm::vec3 beside = base.pos + base.rot * glm::vec3(1.75f, 0.0f, 0.0f);
-            const float ground = ground_height(beside.x, beside.z);
+            const float ground = ground_at(sim, beside.x, beside.z);
             bool room = kind != Kind::PanelSlab && std::fabs(base.pos.y - ground) < 0.4f && (base.rot * Y_AXIS).y > 0.95f;
             for (int k = 0; k < VEHICLES; k++) {
                 const glm::vec3 near = vehicle_closest(sim->state.vehicles[k], k, beside + glm::vec3(0, 1, 0));
@@ -392,7 +381,7 @@ namespace rats {
                 case Act::TakeRebar: dispense(sim, player, Kind::Rebar); break;
                 case Act::FillWater:
                     set_content(sim, *find_prop(sim->state, p.held), Content::Water, 0.0f);
-                    emit(sim, Sound::Splash, yard::TAP);
+                    emit(sim, Sound::Splash, base_of(sim->state).tap);
                     break;
                 case Act::StartMixer: {
                     Mixer& m = truck(sim->state).mixer;
@@ -411,6 +400,8 @@ namespace rats {
                     emit(sim, Sound::Click, mold_at(sim, it.index));
                     break;
                 }
+                case Act::Computer: desk_sit(sim, player); break;
+                case Act::LockedDoor: emit(sim, Sound::Buzzer, BUREAU_DOOR); break;
                 case Act::Demold: demold(sim, it.index); break;
                 case Act::Mortar:
                     sim->state.slots[size_t(it.index)].mortared = true;
@@ -431,6 +422,7 @@ namespace rats {
         // Things that end up in a drum, a mold or the scrap bin, or that leave the yard.
         void zones(Sim* sim) {
             std::vector<uint16_t> gone;
+            const glm::vec3 scrap = base_of(sim->state).scrap;
             for (size_t i = 0; i < sim->state.props.size(); i++) {
                 Prop& prop = sim->state.props[i];
                 if (prop.flags & PropSlotted) continue;
@@ -438,15 +430,15 @@ namespace rats {
                 const Body& b = sim->bodies[prop.id];
 
                 // out of the world or at the bottom of the river
-                const float ground = ground_height(prop.pos.x, prop.pos.z);
+                const float ground = ground_at(sim, prop.pos.x, prop.pos.z);
                 const bool sunk = prop.pos.y < WATER_LEVEL - 0.4f && ground < WATER_LEVEL;
                 if (std::fabs(prop.pos.x) > WORLD_HALF || std::fabs(prop.pos.z) > WORLD_HALF || prop.pos.y < ground - 1.0f || (sunk && !held)) {
                     if (comes_home(prop.kind)) sim_move_prop(sim, prop.id, b.home);
                     else gone.push_back(prop.id);
                     continue;
                 }
-                if (!held && prop.kind != Kind::Mold && in_zone(prop, yard::SCRAP, is_panel(prop.kind) ? 1.5f : 0.75f, -0.5f, is_panel(prop.kind) ? 2.3f : 1.0f)) {
-                    emit(sim, Sound::Clunk, yard::SCRAP);
+                if (!held && prop.kind != Kind::Mold && in_zone(prop, scrap, is_panel(prop.kind) ? 1.5f : 0.75f, -0.5f, is_panel(prop.kind) ? 2.3f : 1.0f)) {
+                    emit(sim, Sound::Clunk, scrap);
                     if (is_tool(prop.kind)) {
                         if (prop.content != Content::Empty) set_content(sim, prop, Content::Empty, 0.0f);
                         sim_move_prop(sim, prop.id, b.home);
@@ -464,7 +456,7 @@ namespace rats {
                     continue;
                 }
                 // PRD-07 / PRD-08 molds
-                for (int m = 0; m < 2; m++) {
+                for (int m = 0; m < MOLDS; m++) {
                     Mold& mold = sim->state.molds[m];
                     const Prop* tray = find_prop(sim->state, mold.prop);
                     if (!tray || mold.cure >= 1.0f || !over_mold(*tray, prop.pos, 1.3f)) continue;
@@ -501,10 +493,8 @@ namespace rats {
             return d < RAT_RADIUS ? std::max(towards, 0.85f * speed) : towards;
         }
 
-        // Heavy things kill (DTH-01/02), light ones flatten rats (MOV-06) and shake loose panels out (ASM-05).
+        // Heavy things kill (DTH-01/02), light ones flatten rats (MOV-06).
         void impacts(Sim* sim) {
-            struct Missile { uint16_t id; glm::vec3 vel; };
-            std::vector<Missile> missiles;
             GameState& s = sim->state;
             for (const Prop& prop : s.props) {
                 if (prop.flags & PropSlotted) continue;
@@ -514,7 +504,6 @@ namespace rats {
                 physics::body_get_velocity(&sim->world, b.handle, &v, &w);
                 const float speed = glm::length(v);
                 if (b.mass < 4.0f || speed + glm::length(w) * 1.5f < KILL_SPEED) continue;
-                if (speed > UNSEAT_SPEED && !(prop.flags & PropHeld)) missiles.push_back({prop.id, v});
                 for (int i = 0; i < MAX_PLAYERS; i++) {
                     Player& p = s.players[i];
                     if (!p.active || p.dead > 0.0f || p.vehicle != NOBODY || p.held == prop.id) continue;
@@ -541,27 +530,11 @@ namespace rats {
                     }
                 }
             }
-            for (const Missile& m : missiles) {
-                const Prop* missile = find_prop(sim->state, m.id);
-                if (!missile) continue;
-                const glm::vec3 nose = missile->pos;
-                for (int i = 0; i < int(sim->state.slots.size()); i++) {
-                    SlotState& slot = sim->state.slots[size_t(i)];
-                    Prop* panel = slot.mortared ? nullptr : find_prop(sim->state, slot.prop);
-                    if (!panel || supports_something(sim, i)) continue;
-                    if (glm::distance(closest_point(*panel, nose), nose) > 0.45f) continue;
-                    slot.prop = 0;
-                    panel->flags &= uint8_t(~PropSlotted);
-                    rebuild_body(sim, *panel);
-                    physics::body_set_velocity(&sim->world, sim->bodies[panel->id].handle, m.vel * 0.4f);
-                    emit(sim, Sound::Thud, panel->pos);
-                }
-            }
         }
 
         void stations(Sim* sim) {
             GameState& s = sim->state;
-            s.steam[0] = s.steam[1] = false;
+            std::fill(std::begin(s.steam), std::end(s.steam), false);
             for (int i = 0; i < MAX_PLAYERS; i++) {
                 Player& p = s.players[i];
                 p.flags &= uint8_t(~PlayerUsing);
@@ -570,7 +543,7 @@ namespace rats {
                 if (it.act == Act::Steam) { s.steam[it.index] = true; p.flags |= PlayerUsing; }
             }
 
-            for (int m = 0; m < 2; m++) {
+            for (int m = 0; m < MOLDS; m++) {
                 Mold& mold = s.molds[m];
                 const Prop* tray = find_prop(s, mold.prop);
                 if (tray && mold.buckets > 0 && mold.cure < 1.0f && (tray->rot * Y_AXIS).y < MOLD_SPILL) {
@@ -591,7 +564,7 @@ namespace rats {
         }
 
         void tamp(Sim* sim, glm::vec3 at) {
-            for (int m = 0; m < 2; m++) {
+            for (int m = 0; m < MOLDS; m++) {
                 Mold& mold = sim->state.molds[m];
                 const Prop* tray = find_prop(sim->state, mold.prop);
                 if (!tray || !over_mold(*tray, at, 1.35f)) continue;
@@ -606,7 +579,7 @@ namespace rats {
             for (int i = 0; i < MAX_PLAYERS; i++) {
                 Player& p = sim->state.players[i];
                 if (!p.active || p.dead > 0.0f || p.vehicle != NOBODY) continue;
-                const bool under = eye_of(p).y < WATER_LEVEL && ground_height(p.pos.x, p.pos.z) < WATER_LEVEL;
+                const bool under = eye_of(p).y < WATER_LEVEL && ground_at(sim, p.pos.x, p.pos.z) < WATER_LEVEL;
                 p.breath = glm::clamp(p.breath + (under ? -DT / DROWN_SECONDS : DT), 0.0f, 1.0f);
                 if (p.breath <= 0.0f) kill(sim, i, Death::Drowned);
                 const Vehicle& lorry = truck(sim->state);
@@ -618,8 +591,8 @@ namespace rats {
 
         void contract_tick(Sim* sim) {
             ContractState& st = sim->state.contract;
-            const Contract& c = contracts()[st.id];
-            if (st.done) return;
+            const Contract& c = contract_of(sim->state);
+            if (st.done) { st.home = std::max(0.0f, st.home - DT); return; }
             st.time += DT;
             int placed = 0;
             bool complete = !c.slots.empty();
@@ -633,7 +606,11 @@ namespace rats {
             if (complete && c.deadline > 0.0f) {
                 st.done = true;
                 score(c, &st);
-                emit(sim, Sound::Fanfare, yard::FOUNDATION);
+                st.home = RETURN_SECONDS;
+                Ledger& book = sim->state.ledger;
+                book.bulbles += st.pay;
+                book.stars[st.id] = std::max(book.stars[st.id], uint8_t(st.stars + 1));
+                emit(sim, Sound::Fanfare, c.site);
             }
         }
 
@@ -645,32 +622,89 @@ namespace rats {
         }
     }
 
-    bool sim_create(Sim* sim, int contract) {
-        if (!physics::world_create(&sim->world, physics::WorldConfig{{0.0f, -9.81f, 0.0f}, 4096})) return false;
-        build_level(&sim->world);
-        sim->hoist = HoistRuntime{};
-        sim->state = GameState{};
-        sim->state.contract.id = uint8_t(glm::clamp(contract, 0, int(contracts().size()) - 1));
-        sim->state.slots.assign(contracts()[sim->state.contract.id].slots.size(), SlotState{});
-        sim->state.molds[1].type = Kind::PanelSlab;
-        for (int i = 0; i < 2; i++) sim->state.molds[i].prop = sim_spawn_prop(sim, Kind::Mold, yard::MOLD_HOME[i] + glm::vec3(0, 0.02f, 0));
-        vehicles_create(sim);
+    namespace {
+        void place_player(Sim* sim, int i) {
+            PlayerRuntime& rt = sim->players[i];
+            Player& p = sim->state.players[i];
+            p.pos = spawn_point(sim->state, i);
+            physics::character_create(&sim->world, &rt.character, p.pos, RAT_RADIUS, RAT_HEIGHT);
+            physics::character_set_strength(&rt.character, 120.0f);
+        }
 
-        for (int i = 0; i < 4; i++)
-            sim_spawn_prop(sim, Kind::Bucket, yard::BUCKETS + glm::vec3(float(i) * 0.45f - 0.7f, 0.3f, 0.0f));
-        for (int i = 0; i < 2; i++)
-            sim_spawn_prop(sim, Kind::Trowel, yard::TROWELS + glm::vec3(float(i) * 0.6f, 0.2f, 0.0f));
-        return true;
+        bool level_open(Sim* sim, int level) {
+            if (!physics::world_create(&sim->world, physics::WorldConfig{{0.0f, -9.81f, 0.0f}, 4096})) return false;
+            GameState& s = sim->state;
+            level = std::min(level, int(contracts().size()) - 1);
+            s.bureau = level < 0;
+            s.contract.id = uint8_t(std::max(0, level));
+            build_level(&sim->world, level_of(s));
+            if (s.bureau) return true;
+
+            physics::world_set_impact_speed(&sim->world, BREAK_MIN_SPEED);
+            const Contract& c = contract_of(s);
+            const Base& base = base_of(s);
+            s.slots.assign(c.slots.size(), SlotState{});
+            const Kind types[MOLDS] = {Kind::PanelWall, Kind::PanelSlab, Kind::PanelWindow, Kind::PanelDoor};
+            for (int i = 0; i < c.molds; i++) {
+                s.molds[i].type = types[i];
+                s.molds[i].prop = sim_spawn_prop(sim, Kind::Mold, base.mold_home[i] + glm::vec3(0, 0.02f, 0));
+            }
+            vehicles_create(sim);
+            for (int i = 0; i < 4; i++)
+                sim_spawn_prop(sim, Kind::Bucket, base.buckets + glm::vec3(float(i) * 0.45f - 0.7f, 0.3f, 0.0f));
+            for (int i = 0; i < 2; i++)
+                sim_spawn_prop(sim, Kind::Trowel, base.trowels + glm::vec3(float(i) * 0.6f, 0.2f, 0.0f));
+            return true;
+        }
+
+        void level_close(Sim* sim) {
+            if (!sim->world.impl) return;
+            for (int i = 0; i < MAX_PLAYERS; i++) physics::character_destroy(&sim->world, &sim->players[i].character);
+            vehicles_destroy(sim);
+            physics::world_destroy(&sim->world);
+            sim->bodies.clear();
+            sim->hoist = HoistRuntime{};
+        }
+    }
+
+    bool sim_create(Sim* sim, int level) {
+        sim->state = GameState{};
+        sim->hoist = HoistRuntime{};
+        return level_open(sim, level);
     }
 
     void sim_destroy(Sim* sim) {
-        if (!sim->world.impl) return;
-        for (int i = 0; i < MAX_PLAYERS; i++) physics::character_destroy(&sim->world, &sim->players[i].character);
-        vehicles_destroy(sim);
-        physics::world_destroy(&sim->world);
-        sim->bodies.clear();
+        level_close(sim);
         sim->state = GameState{};
         sim->next_id = 1;
+    }
+
+    bool sim_load(Sim* sim, int level) {
+        level_close(sim);
+        GameState fresh;
+        fresh.ledger = sim->state.ledger;
+        // sounds and thing numbers count on: clients tell old from new by them
+        fresh.event_seq = sim->state.event_seq;
+        std::copy(std::begin(sim->state.events), std::end(sim->state.events), fresh.events);
+        fresh.desk.contract = sim->state.bureau ? sim->state.desk.contract : sim->state.contract.id;
+        for (int i = 0; i < MAX_PLAYERS; i++) {
+            const Player& old = sim->state.players[i];
+            Player& p = fresh.players[i];
+            p.active = old.active;
+            std::copy(std::begin(old.name), std::end(old.name), p.name);
+            p.yaw = old.yaw;
+        }
+        sim->state = std::move(fresh);
+        if (!level_open(sim, level)) return false;
+        for (int i = 0; i < MAX_PLAYERS; i++) {
+            PlayerRuntime& rt = sim->players[i];
+            PlayerRuntime kept;
+            kept.input = rt.input;
+            std::copy(std::begin(rt.seen), std::end(rt.seen), kept.seen);
+            rt = kept;
+            if (sim->state.players[i].active) place_player(sim, i);
+        }
+        return true;
     }
 
     int sim_add_player(Sim* sim, const char* name) {
@@ -680,11 +714,8 @@ namespace rats {
             p = Player{};
             p.active = true;
             std::snprintf(p.name, sizeof(p.name), "%s", name && name[0] ? name : "Comrade");
-            PlayerRuntime& rt = sim->players[i];
-            rt = PlayerRuntime{};
-            p.pos = yard::SPAWN + glm::vec3(float(i) * 1.0f - 1.5f, 0.0f, 0.0f);
-            physics::character_create(&sim->world, &rt.character, p.pos, RAT_RADIUS, RAT_HEIGHT);
-            physics::character_set_strength(&rt.character, 120.0f);
+            sim->players[i] = PlayerRuntime{};
+            place_player(sim, i);
             return i;
         }
         return -1;
@@ -731,6 +762,8 @@ namespace rats {
             if (p.knocked <= 0.0f && p.dead <= 0.0f) {
                 if (p.vehicle != NOBODY) {
                     vehicle_operate(sim, i, in, pressed);
+                } else if (s.desk.user == i) {
+                    desk_operate(sim, i, in, pressed);
                 } else {
                     if (pressed[PressGrab]) {
                         if (p.held) {
@@ -752,7 +785,7 @@ namespace rats {
             if (p.vehicle != NOBODY) continue;                     // sits in a cab
             const Prop* held = find_prop(s, p.held);
             const float speed = carry_speed(p);
-            const bool frozen = p.dead > 0.0f || p.knocked > 0.0f;
+            const bool frozen = p.dead > 0.0f || p.knocked > 0.0f || s.desk.user == i;
             const uint32_t ignore = held ? sim->bodies[held->id].handle : physics::INVALID_BODY;
             const bool landed = rat_move(&sim->world, &rt.character, &rt.motion, in, frozen, speed, DT, ignore, &p.vel);
             p.pos = physics::character_position(&sim->world, &rt.character);
@@ -765,6 +798,15 @@ namespace rats {
             }
         }
 
+        if (s.bureau) {
+            for (int i = 0; i < MAX_PLAYERS; i++) {
+                if (s.desk.user == i) s.players[i].flags |= PlayerUsing;       // types
+                else s.players[i].flags &= uint8_t(~PlayerUsing);
+            }
+            if (const int next = bureau_tick(sim); next != NO_LEVEL) sim_load(sim, next);
+            return;
+        }
+
         vehicles_before_step(sim);
         hoist_before_step(sim);
         apply_pulls(sim);
@@ -775,16 +817,18 @@ namespace rats {
 
         stations(sim);
         zones(sim);
+        damage(sim);
         impacts(sim);
         hazards(sim);
         // panels that come to rest inside their slot seat themselves
         for (Prop& prop : s.props) {
-            if (!is_panel(prop.kind) || (prop.flags & (PropSlotted | PropHeld | PropOnCrane))) continue;
+            if (!is_panel(prop.kind) || (prop.flags & (PropSlotted | PropHeld | PropOnCrane)) || sim->bodies[prop.id].fallen) continue;
             glm::vec3 v;
             physics::body_get_velocity(&sim->world, sim->bodies[prop.id].handle, &v, nullptr);
             if (glm::length(v) < 0.4f) try_snap(sim, prop);
         }
         contract_tick(sim);
+        if (s.contract.done && s.contract.home <= 0.0f) sim_load(sim, BUREAU);      // CON-08
     }
 
     uint16_t sim_spawn_prop(Sim* sim, Kind kind, glm::vec3 pos, glm::quat rot) {
@@ -839,7 +883,7 @@ namespace rats {
 
     bool sim_place_panel(Sim* sim, uint16_t id, int slot) {
         Prop* prop = find_prop(sim->state, id);
-        const Contract& c = contracts()[sim->state.contract.id];
+        const Contract& c = contract_of(sim->state);
         if (!prop || slot < 0 || slot >= int(c.slots.size()) || sim->state.slots[size_t(slot)].prop) return false;
         if (c.slots[size_t(slot)].kind != prop->kind) return false;
         for (int i = 0; i < MAX_PLAYERS; i++)

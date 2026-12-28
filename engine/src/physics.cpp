@@ -76,10 +76,25 @@ namespace spaghetti::physics {
     struct Contacts final : JPH::ContactListener {
         std::mutex mtx;
         std::vector<Contact> events;
-        void OnContactAdded(const JPH::Body& a, const JPH::Body& b, const JPH::ContactManifold&,
+        std::vector<Impact> impacts;
+        float impact_speed = 1e9f;
+        void OnContactAdded(const JPH::Body& a, const JPH::Body& b, const JPH::ContactManifold& m,
                             JPH::ContactSettings&) override {
             std::lock_guard<std::mutex> lock(mtx);
             events.push_back({uint32_t(a.GetUserData()), uint32_t(b.GetUserData())});
+            if (!(a.IsDynamic() && b.IsStatic()) && !(b.IsDynamic() && a.IsStatic())) return;
+            const JPH::Body& mover = a.IsDynamic() ? a : b;
+            const JPH::Vec3 n = a.IsDynamic() ? m.mWorldSpaceNormal : -m.mWorldSpaceNormal;   // points from a to b
+            // the point of the manifold that comes in fastest
+            JPH::RVec3 at = m.GetWorldSpaceContactPointOn1(0);
+            for (JPH::uint i = 1; i < m.mRelativeContactPointsOn1.size(); i++) {
+                const JPH::RVec3 p = m.GetWorldSpaceContactPointOn1(i);
+                if (mover.GetPointVelocity(p).Dot(n) > mover.GetPointVelocity(at).Dot(n)) at = p;
+            }
+            const JPH::Vec3 v = mover.GetPointVelocity(at);
+            if (v.Dot(n) < impact_speed) return;
+            impacts.push_back({mover.GetID().GetIndexAndSequenceNumber(), (a.IsDynamic() ? b : a).GetID().GetIndexAndSequenceNumber(),
+                               {float(at.GetX()), float(at.GetY()), float(at.GetZ())}, {v.GetX(), v.GetY(), v.GetZ()}, {n.GetX(), n.GetY(), n.GetZ()}});
         }
     };
 
@@ -298,6 +313,14 @@ namespace spaghetti::physics {
         out->insert(out->end(), w->impl->contacts.events.begin(), w->impl->contacts.events.end());
         w->impl->contacts.events.clear();
     }
+
+    void world_take_impacts(World* w, std::vector<Impact>* out) {
+        std::lock_guard<std::mutex> lock(w->impl->contacts.mtx);
+        out->insert(out->end(), w->impl->contacts.impacts.begin(), w->impl->contacts.impacts.end());
+        w->impl->contacts.impacts.clear();
+    }
+
+    void world_set_impact_speed(World* w, float min_closing_speed) { w->impl->contacts.impact_speed = min_closing_speed; }
 
     void body_set_velocity(World* w, uint32_t handle, glm::vec3 v) {
         JPH::BodyID id(handle);

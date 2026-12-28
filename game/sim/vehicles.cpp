@@ -75,7 +75,7 @@ namespace rats::detail {
                 h.hook = fixed;
                 rt.hook_vel = clamp_length(rt.hook_vel, 12.0f);
             }
-            const float floor = ground_height(h.hook.x, h.hook.z) + 0.15f;
+            const float floor = ground_at(sim, h.hook.x, h.hook.z) + 0.15f;
             if (h.hook.y < floor) { h.hook.y = floor; rt.hook_vel *= 0.8f; }
             return;
         }
@@ -108,8 +108,6 @@ namespace rats::detail {
 
     // --- vehicles ---------------------------------------------------------------------------------
     namespace {
-        glm::quat parked() { return yaw_quat(yard::PARKING_YAW); }
-
         void reset_arm(Vehicle& v, int i) {
             v.swing = 0.0f;
             v.working = false;
@@ -119,13 +117,14 @@ namespace rats::detail {
     }
 
     void vehicles_create(Sim* sim) {
+        const Base& base = base_of(sim->state);
         for (int i = 0; i < VEHICLES; i++) {
             Vehicle& v = sim->state.vehicles[i];
             VehicleRuntime& rt = sim->vehicles[i];
             rt = VehicleRuntime{};
             v = Vehicle{};
-            v.pos = yard::PARKING[i] + glm::vec3(0, 0.1f, 0);
-            v.rot = parked();
+            v.pos = base.parking[i] + glm::vec3(0, 0.1f, 0);
+            v.rot = yaw_quat(base.parking_yaw[i]);
             reset_arm(v, i);
             const std::vector<physics::BoxPart> parts = vehicle_shape(i);
             const std::vector<physics::WheelDesc> wheels = vehicle_wheels(i);
@@ -191,8 +190,8 @@ namespace rats::detail {
         glm::vec3 out = eye - right * 1.7f;
         physics::RayHit hit{};
         if (physics::world_raycast(&sim->world, eye, -right, 2.1f, &hit, rt.body.body)) out = eye + right * 2.6f;
-        const float ground = out.y > BRIDGE_TOP && std::fabs(out.z - ROAD_Z) < BRIDGE_WIDTH && std::fabs(out.x - bridge_centre().x) < BRIDGE_HALF
-                           ? std::max(BRIDGE_TOP, ground_height(out.x, out.z)) : ground_height(out.x, out.z);
+        const float ground = land_info(land_of(sim->state)).river && out.y > BRIDGE_TOP && std::fabs(out.z - ROAD_Z) < BRIDGE_WIDTH && std::fabs(out.x - bridge_centre().x) < BRIDGE_HALF
+                           ? std::max(BRIDGE_TOP, ground_at(sim, out.x, out.z)) : ground_at(sim, out.x, out.z);
         sim_teleport_player(sim, player, {out.x, ground + 0.55f, out.z}, p.yaw);
     }
 
@@ -202,8 +201,9 @@ namespace rats::detail {
         if (VehicleKind(k) == VehicleKind::Crane && v.hoist.attached) hoist_detach(sim);
         reset_arm(v, k);
         rt.lost = 0.0f;
-        v.pos = yard::PARKING[k] + glm::vec3(0, 0.2f, 0);
-        v.rot = parked();
+        const Base& base = base_of(sim->state);
+        v.pos = base.parking[k] + glm::vec3(0, 0.2f, 0);
+        v.rot = yaw_quat(base.parking_yaw[k]);
         v.vel = glm::vec3(0.0f);
         physics::body_set_transform(&sim->world, rt.body.body, v.pos, v.rot);
         physics::body_set_velocity(&sim->world, rt.body.body, glm::vec3(0.0f));
@@ -221,7 +221,7 @@ namespace rats::detail {
             GameState& s = sim->state;
             const glm::vec3 at = bucket_at(v);
             if (v.loads == 0) {
-                for (const Heap& heap : HEAPS) {
+                for (const Heap& heap : base_of(s).heaps) {
                     if (glm::length(glm::vec2(at.x - heap.pos.x, at.z - heap.pos.z)) > 1.6f || at.y - heap.pos.y > 1.3f) continue;
                     v.load = heap.kind;
                     v.loads = DIG_SCOOPS;
@@ -252,7 +252,7 @@ namespace rats::detail {
             rt.pour = POUR_SECONDS;
             const glm::vec3 tip = chute_tip(v);
             if (v.mixer.state != MixerState::Ready) { emit(sim, Sound::Buzzer, tip); return; }
-            for (int m = 0; m < 2; m++) {
+            for (int m = 0; m < MOLDS; m++) {
                 const Prop* tray = find_prop(sim->state, sim->state.molds[m].prop);
                 if (!tray || !over_mold(*tray, tip, 1.5f)) continue;
                 if (mold_pour(sim, m, v.mixer.quality)) { mixer_pour(sim, v.mixer, tip); return; }
@@ -291,7 +291,7 @@ namespace rats::detail {
 
         switch (VehicleKind(k)) {
             case VehicleKind::Crane:
-                rt.slew += glm::clamp((v.working ? in.move_x * BOOM_SLEW : 0.0f) - rt.slew, -BOOM_SLEW_ACCEL * DT, BOOM_SLEW_ACCEL * DT);
+                rt.slew += glm::clamp((v.working ? in.move_x * std::min(BOOM_SLEW, BOOM_TIP_SPEED / v.reach) : 0.0f) - rt.slew, -BOOM_SLEW_ACCEL * DT, BOOM_SLEW_ACCEL * DT);
                 v.swing += rt.slew * DT;
                 if (v.working) {
                     const bool telescope = in.buttons & BtnSprint;
@@ -359,7 +359,7 @@ namespace rats::detail {
             if (VehicleKind(k) == VehicleKind::Truck) mixer_turn(sim, v.mixer, glm::length(v.vel) > 1.0f ? 1.5f : 1.0f, v.pos);
 
             // VEH-06: sunk or overturned vehicles are towed home, so a contract cannot get stuck
-            const bool sunk = v.pos.y < WATER_LEVEL - 0.7f && ground_height(v.pos.x, v.pos.z) < WATER_LEVEL;
+            const bool sunk = v.pos.y < WATER_LEVEL - 0.7f && ground_at(sim, v.pos.x, v.pos.z) < WATER_LEVEL;
             const bool over = (v.rot * glm::vec3(0, 1, 0)).y < 0.3f;
             rt.lost = sunk || over || v.pos.y < -20.0f ? rt.lost + DT : 0.0f;
             if (rt.lost > VEHICLE_LOST_SECONDS) {

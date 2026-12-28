@@ -43,14 +43,23 @@ namespace rats::tune {
     constexpr float SNAP_DIST = 0.6f, SNAP_ANGLE_DEG = 20.0f;
     constexpr float LATE_PENALTY_PER_MIN = 0.1f;
 
+    // ASM-07: energy (J) of a blow that shakes a standing part out of its slot. A panel at 1.35 / 2.4 / 3.2 m/s.
+    constexpr float BREAK_LOOSE = 110.0f, BREAK_LOADED = 350.0f, BREAK_MORTARED = 600.0f;
+    constexpr float BREAK_FROM_ABOVE = 0.35f;         // of the speed counts when something comes down on a part
+    constexpr float BREAK_MIN_SPEED = 0.8f;           // slower touches are never looked at
+
+    constexpr float SIGN_SECONDS = 2.0f;              // from the signature to the site
+    constexpr float RETURN_SECONDS = 25.0f;           // from the inspection back to the bureau
+
     constexpr float CRANE_LIFT_SPEED = 1.8f;
-    constexpr float ROPE_MIN = 0.6f, ROPE_MAX = 11.0f;
+    constexpr float ROPE_MIN = 0.6f, ROPE_MAX = 18.0f;
     constexpr float CABLE_FORCE = 6000.0f;
     constexpr float CRANE_GRAB_RADIUS = 1.4f;
 
     constexpr float DRIVE_SPEED = 9.0f, DIGGER_SPEED = 3.5f;
-    constexpr float BOOM_MIN = 4.5f, BOOM_MAX = 9.0f, BOOM_LOW = 0.12f, BOOM_HIGH = 1.25f;
+    constexpr float BOOM_MIN = 4.5f, BOOM_MAX = 16.0f, BOOM_LOW = 0.12f, BOOM_HIGH = 1.25f;
     constexpr float BOOM_SLEW = 0.55f, BOOM_LUFF = 0.35f, BOOM_TELESCOPE = 1.2f, BOOM_SLEW_ACCEL = 0.6f;
+    constexpr float BOOM_TIP_SPEED = 5.0f;            // m/s: a long boom swings slower
     constexpr float DIG_REACH_MIN = 2.1f, DIG_REACH_MAX = 4.0f, DIG_LOW = -0.3f, DIG_HIGH = 3.2f;
     constexpr float DIG_SPEED = 1.6f, DIG_SWING = 0.9f;
     constexpr int   DIG_SCOOPS = 4;
@@ -61,9 +70,11 @@ namespace rats::tune {
 
     constexpr int   MAX_PLAYERS = 4;
     constexpr int   VEHICLES = 4;
+    constexpr int   MOLDS = 4;                        // at most; a contract says how many it gets
+    constexpr int   MAX_CONTRACTS = 32;
     constexpr int   ITEMS_PER_KIND = 12;
-    constexpr int   MAX_PANELS = 20;
-    constexpr float YARD_HALF = 24.0f;                // the fence
+    constexpr int   MAX_PANELS = 20;                  // lying around; built-in ones do not count
+    constexpr float YARD_HALF = 24.0f, OUTPOST_HALF = 22.5f;   // the fence: meadow, other lands
     constexpr float WORLD_HALF = 100.0f;
     constexpr float WATER_LEVEL = -0.8f;
 

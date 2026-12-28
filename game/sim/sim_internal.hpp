@@ -13,6 +13,18 @@ namespace rats::detail {
     void kill(Sim* sim, int player, Death cause);
     void knock(Sim* sim, int player);
     glm::vec3 clamp_length(glm::vec3 v, float limit);
+    void rebuild_body(Sim* sim, Prop& prop);
+    inline float ground_at(const Sim* sim, float x, float z) { return ground_height(land_of(sim->state), x, z); }
+
+    // --- bureau.cpp -------------------------------------------------------------------------------
+    constexpr int NO_LEVEL = -2;
+    void desk_sit(Sim* sim, int player);
+    void desk_operate(Sim* sim, int player, const PlayerInput& in, const bool* pressed);
+    int  bureau_tick(Sim* sim);
+
+    // --- damage.cpp -------------------------------------------------------------------------------
+    void damage(Sim* sim);                               // things that ran into the building this step
+    void collapse(Sim* sim);                             // parts without support
 
     bool mixer_add(Sim* sim, Mixer& m, int capacity, Kind kind, glm::vec3 at);       // one ingredient; false if refused
     bool mixer_take(Sim* sim, Mixer& m, int capacity, Prop& prop, glm::vec3 at, bool* consumed);

@@ -6,6 +6,7 @@
 
 #include <spaghetti/physics.hpp>
 
+#include "lands.hpp"
 #include "state.hpp"
 #include "terrain.hpp"
 
@@ -13,6 +14,7 @@ namespace rats {
     namespace physics = spaghetti::physics;
 
     // --- the yard ---------------------------------------------------------------------------------
+    // Coordinates of the meadow. Rules ask base_of(state) instead, which knows the other lands as well.
     namespace yard {
         inline const glm::vec3 CEMENT{-13.0f, 0.0f, -5.0f};
         inline const glm::vec3 SAND{-14.0f, 0.0f, 0.0f};
@@ -20,7 +22,7 @@ namespace rats {
         inline const glm::vec3 REBAR{-7.0f, 0.0f, -7.0f};
         inline const glm::vec3 TAP{-9.0f, 0.0f, 7.0f};
         inline const glm::vec3 BUCKETS{-6.0f, 0.0f, 5.5f};
-        inline const glm::vec3 MOLD_HOME[2] = {{-1.5f, 0.0f, -4.6f}, {-1.5f, 0.0f, 4.6f}};
+        inline const glm::vec3 MOLD_HOME[tune::MOLDS] = {{-1.5f, 0.0f, -4.6f}, {-1.5f, 0.0f, 4.6f}, {-1.5f, 0.0f, -9.0f}, {7.0f, 0.0f, 8.0f}};
         inline const glm::vec3 FOUNDATION{6.5f, 0.0f, 0.0f};
         constexpr float FOUNDATION_TOP = 0.2f;
         inline const glm::vec3 SCRAP{2.0f, 0.0f, 11.0f};
@@ -34,18 +36,33 @@ namespace rats {
 
     constexpr uint32_t STATIC_USER = 1;   // body user value of everything that never moves
 
-    // Piles a digger can fill its bucket from.
-    struct Heap { glm::vec3 pos; Kind kind; };
-    inline const Heap HEAPS[] = {{yard::SAND, Kind::Sand}, {yard::GRAVEL, Kind::Gravel},
-                                 {{78.0f, 0.0f, 6.0f}, Kind::Sand}, {{78.0f, 0.0f, 18.0f}, Kind::Gravel}};
+    // --- levels -----------------------------------------------------------------------------------
+    // A level is the number of a contract, or the bureau where contracts are signed (BUR-01).
+    constexpr int BUREAU = -1;
+    struct Contract;
+    int level_of(const GameState& s);
+    Land land_of(const GameState& s);
+    const Contract& contract_of(const GameState& s);
+    const Base& base_of(const GameState& s);
+    glm::vec3 spawn_point(const GameState& s, int player);
+
+    // The inside of the container, floor at y = 0, the desk at its west end. Matches bureau() in make_assets.py.
+    inline const glm::vec3 BUREAU_HALF{3.0f, 1.15f, 1.3f};
+    inline const glm::vec3 BUREAU_SCREEN{-2.27f, 0.84f, 0.0f}, BUREAU_DOOR{2.9f, 0.7f, 0.0f};   // the screen faces +X
+    inline const glm::vec3 BUREAU_STOOL{-1.6f, 0.0f, 0.0f};         // its seat is 0.33 high
+    constexpr float SCREEN_W = 0.44f, SCREEN_H = 0.33f;
+
+    // Everything that stands on a level and is not scenery: collision and drawing use the same list.
+    struct StaticThing { const char* model; glm::vec3 pos; float scale = 1.0f; float yaw = 0.0f; };
+    std::vector<StaticThing> level_things(int level);
 
     // Hitboxes of things that do not move by themselves come from their models (PHY-01). Set once before the
     // first world is built; host and clients use the same files.
     void set_assets(const std::string& dir);
     const physics::CollisionMesh* model_mesh(const char* model);   // nullptr (and a log line) if missing
 
-    // Static collision of the yard. The same call builds the host world and a client's prediction world.
-    void build_level(physics::World* w);
+    // Static collision of a level. The same call builds the host world and a client's prediction world.
+    void build_level(physics::World* w, int level);
 
     // --- things -----------------------------------------------------------------------------------
     std::vector<physics::BoxPart> prop_shape(Kind k);
@@ -98,18 +115,35 @@ namespace rats {
         std::vector<int> supports;  // slots that must be filled first
     };
 
+    constexpr float STOREY = tune::PANEL_H + tune::SLAB_T;
+    constexpr float SCAFFOLD_GAP = 0.2f;        // between the wall and the scaffold
+
+    enum class Category : uint8_t { Small, Medium, Giant, Holiday, Count };   // CON-07
+
     struct Contract {
-        const char* name;
-        const char* order;          // the Ministry's telegram
-        float deadline;             // seconds, 0 = none
-        float min_quality;
-        int base_pay;
-        glm::vec3 site;             // middle of the foundation
+        const char* name = "";
+        const char* order = "";     // the Ministry's telegram
+        Category category = Category::Small;
+        Land land = Land::Meadow;
+        float deadline = 0.0f;      // seconds, 0 = none
+        float min_quality = 0.0f;
+        int base_pay = 0;
+        glm::vec3 site{0.0f};       // middle of the foundation
+        int molds = 2;
+        int rooms = 1;              // in a row, decides foundation and scaffold
+        int storeys = 1;
         std::vector<Slot> slots;
     };
 
     const std::vector<Contract>& contracts();
+    std::vector<int> contracts_in(Category category);
+    const char* category_name(Category c);
+    const char* foundation_model(const Contract& c);
+    // ASM-09: one module per storey rats have to climb, at the east end of the building.
+    std::vector<glm::vec3> scaffold_modules(const Contract& c);
     bool slot_open(const Contract& c, const std::vector<SlotState>& slots, int index);
+    std::vector<int> carriers(const Contract& c, int index);   // the slots this one physically rests on
+    bool slot_stands(const Contract& c, const std::vector<SlotState>& slots, int index);   // enough of them left?
     // Index of the open, empty slot this panel is close enough to snap into, or -1.
     int snap_slot(const GameState& s, const Prop& panel);
     void score(const Contract& c, ContractState* state);
@@ -117,7 +151,7 @@ namespace rats {
     // --- interaction ------------------------------------------------------------------------------
     enum class Act : uint8_t {
         None, TakeCement, TakeSand, TakeGravel, TakeRebar, FillWater, StartMixer, FillConcrete,
-        MoldType, Demold, Steam, Mortar, Drive
+        MoldType, Demold, Steam, Mortar, Drive, Computer, LockedDoor
     };
 
     struct Interaction {

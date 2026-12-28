@@ -1,0 +1,220 @@
+// CON: the orders of the Ministry and the plans that belong to them.
+#include <cmath>
+
+#include <glm/gtc/constants.hpp>
+
+#include "rules.hpp"
+
+namespace rats {
+    using namespace tune;
+
+    namespace {
+        constexpr float PITCH = PANEL_W + PANEL_T;            // distance between room centres
+        constexpr float SIDE = glm::half_pi<float>();
+
+        int add(Contract& c, Kind kind, float x, float z, float yaw, int storey, std::vector<int> supports = {}) {
+            const float base = c.site.y + yard::FOUNDATION_TOP + float(storey) * STOREY;
+            const float y = kind == Kind::PanelSlab ? base + PANEL_H + SLAB_T / 2 : base + PANEL_H / 2;
+            c.slots.push_back({kind, {c.site.x + x, y, c.site.z + z}, yaw, storey, std::move(supports)});
+            c.storeys = std::max(c.storeys, storey + 1);
+            return int(c.slots.size()) - 1;
+        }
+
+        // Rooms first..last of a row of `total`, sharing the walls between them, one slab on each.
+        // tall: rats climb the scaffold at the east end and walk through, so those walls have doors.
+        std::vector<int> add_floor(Contract& c, int storey, int total, int first, int last, bool tall, const std::vector<int>& below) {
+            const float h = PITCH / 2;
+            const auto x = [&](int room) { return (float(room) - float(total - 1) / 2.0f) * PITCH; };
+            std::vector<int> north, south, cross, roofs;
+            for (int r = first; r <= last; r++) north.push_back(add(c, Kind::PanelWindow, x(r), -h, 0, storey, below));
+            for (int r = first; r <= last; r++) south.push_back(add(c, storey ? Kind::PanelWindow : Kind::PanelDoor, x(r), h, 0, storey, below));
+            for (int r = first; r <= last + 1; r++)
+                cross.push_back(add(c, tall && r > first ? Kind::PanelDoor : Kind::PanelWall, x(r) - h, 0, SIDE, storey, below));
+            for (int r = first; r <= last; r++) {
+                const size_t k = size_t(r - first);
+                roofs.push_back(add(c, Kind::PanelSlab, x(r), 0, 0, storey, {north[k], south[k], cross[k], cross[k + 1]}));
+            }
+            return roofs;
+        }
+
+        void add_block(Contract& c, int storeys, int rooms) {
+            std::vector<int> roofs;
+            for (int s = 0; s < storeys; s++) roofs = add_floor(c, s, rooms, 0, rooms - 1, storeys > 1, roofs);
+            c.rooms = rooms;
+        }
+
+        // One room; the walls clockwise from the north.
+        void add_room(Contract& c, Kind north, Kind east, Kind south, Kind west) {
+            const float h = PITCH / 2;
+            const int n = add(c, north, 0, -h, 0, 0), s = add(c, south, 0, h, 0, 0);
+            const int w = add(c, west, -h, 0, SIDE, 0), e = add(c, east, h, 0, SIDE, 0);
+            add(c, Kind::PanelSlab, 0, 0, 0, 0, {n, s, w, e});
+        }
+
+        Contract order(const char* name, const char* telegram, Category category, Land land, float minutes, float quality, int pay, glm::vec3 site) {
+            Contract c;
+            c.name = name;
+            c.order = telegram;
+            c.category = category;
+            c.land = land;
+            c.deadline = minutes * 60.0f;
+            c.min_quality = quality;
+            c.base_pay = pay;
+            c.site = site;
+            c.molds = category == Category::Small ? 2 : category == Category::Medium ? 3 : 4;
+            return c;
+        }
+
+        // The index is the contract's number on the wire and in the ledger: only ever add at the end.
+        std::vector<Contract> make_contracts() {
+            const glm::vec3 meadow = yard::FOUNDATION, tundra{-8.0f, 0.0f, 0.0f}, steppe{0.0f, 0.0f, 8.0f};
+            constexpr float h = PITCH / 2;
+            std::vector<Contract> list;
+
+            Contract shelter = order("Norm No. 1: The Bus Shelter of the People",
+                "COMRADES WAIT IN RAIN STOP BUILD SHELTER STOP THREE WALLS ONE ROOF STOP",
+                Category::Small, Land::Meadow, 10, 0.30f, 800, meadow);
+            {
+                const int back = add(shelter, Kind::PanelWall, 0, -h, 0, 0);
+                const int left = add(shelter, Kind::PanelWall, -h, 0, SIDE, 0);
+                const int right = add(shelter, Kind::PanelWall, h, 0, SIDE, 0);
+                add(shelter, Kind::PanelSlab, 0, 0, 0, 0, {back, left, right});
+            }
+            list.push_back(shelter);
+
+            Contract bulb = order("Housing Unit \"Little Bulb\"",
+                "FAMILY OF SIX DELIGHTED TO RECEIVE ONE ROOM STOP INCLUDE DOOR STOP WINDOW ALSO STOP",
+                Category::Small, Land::Meadow, 14, 0.40f, 1500, meadow);
+            add_room(bulb, Kind::PanelWindow, Kind::PanelWall, Kind::PanelDoor, Kind::PanelWall);
+            list.push_back(bulb);
+
+            Contract stair = order("Communal Stairwell Block A",
+                "STAIRS NOT YET APPROVED STOP BUILD TWO ROOMS ANYWAY STOP ONIONS MUST STAY DRY STOP",
+                Category::Medium, Land::Meadow, 20, 0.50f, 2800, meadow);
+            add_block(stair, 1, 2);
+            list.push_back(stair);
+
+            Contract plan = order("Five-Year Plan in One Afternoon",
+                "TWO FLOORS STOP FOUR ROOMS STOP MINISTER VISITS AT SUPPER STOP NO EXCUSES STOP",
+                Category::Medium, Land::Meadow, 30, 0.55f, 6000, meadow);
+            add_block(plan, 2, 2);
+            list.push_back(plan);
+
+            Contract dacha = order("Dacha for the Deputy Onion",
+                "DEPUTY REQUIRES PEACE AND QUIET STOP PLOT IS ACROSS THE RIVER STOP ROOF BY SUNSET STOP BRING THE CRANE STOP",
+                Category::Small, Land::Meadow, 30, 0.45f, 5000, yard::DACHA);
+            add_room(dacha, Kind::PanelWindow, Kind::PanelWall, Kind::PanelDoor, Kind::PanelWindow);
+            list.push_back(dacha);
+
+            Contract freeplay = order("Free Yard", "NO ORDERS TODAY STOP THE MINISTRY IS ON HOLIDAY STOP BUILD WHAT YOU LIKE STOP",
+                Category::Holiday, Land::Meadow, 0, 0.0f, 0, meadow);
+            add_block(freeplay, 2, 2);
+            list.push_back(freeplay);
+
+            Contract warming = order("Warming Hut No. 7",
+                "METEOROLOGIST REPORTS IT IS COLD STOP MINISTRY CONFIRMS STOP BUILD HIM A ROOM STOP",
+                Category::Small, Land::Tundra, 14, 0.40f, 1800, tundra);
+            add_room(warming, Kind::PanelWall, Kind::PanelWindow, Kind::PanelDoor, Kind::PanelWall);
+            list.push_back(warming);
+
+            Contract nowhere = order("Bus Stop Where No Bus Goes",
+                "ROAD ARRIVES NEXT DECADE STOP PASSENGERS ALREADY QUEUEING STOP BUILD WIDE SHELTER STOP",
+                Category::Small, Land::Steppe, 16, 0.40f, 2000, steppe);
+            {
+                const int b0 = add(nowhere, Kind::PanelWall, -h, -h, 0, 0), b1 = add(nowhere, Kind::PanelWindow, h, -h, 0, 0);
+                const int w = add(nowhere, Kind::PanelWall, -PITCH, 0, SIDE, 0);
+                const int m = add(nowhere, Kind::PanelDoor, 0, 0, SIDE, 0);
+                const int e = add(nowhere, Kind::PanelWall, PITCH, 0, SIDE, 0);
+                add(nowhere, Kind::PanelSlab, -h, 0, 0, 0, {b0, w, m});
+                add(nowhere, Kind::PanelSlab, h, 0, 0, 0, {b1, m, e});
+            }
+            list.push_back(nowhere);
+
+            Contract polar = order("Polar Station Onion-4",
+                "THREE ROOMS BELOW STOP ONE ROOM ABOVE FOR LOOKING AT SNOW STOP SNOW WILL BE PROVIDED STOP",
+                Category::Medium, Land::Tundra, 32, 0.50f, 6500, tundra);
+            {
+                const std::vector<int> roofs = add_floor(polar, 0, 3, 0, 2, true, {});
+                add_floor(polar, 1, 3, 2, 2, true, {roofs[2]});
+                polar.rooms = 3;
+            }
+            list.push_back(polar);
+
+            Contract canteen = order("Canteen of the Cosmonaut Onions",
+                "COSMONAUTS LAND HUNGRY STOP THREE ROOMS ONE KITCHEN STOP SOUP IS ONION STOP",
+                Category::Medium, Land::Steppe, 26, 0.50f, 4200, steppe);
+            add_block(canteen, 1, 3);
+            list.push_back(canteen);
+
+            Contract block = order("Microdistrict Block K-4",
+                "FOUR FLOORS STOP EIGHT FLATS STOP EIGHTY FAMILIES ALREADY HAVE THE KEYS STOP HURRY STOP",
+                Category::Giant, Land::Meadow, 60, 0.50f, 16000, meadow);
+            add_block(block, 4, 2);
+            list.push_back(block);
+
+            Contract thousand = order("House of a Thousand Onions",
+                "FIVE FLOORS IN THE STEPPE STOP VISIBLE FROM SPACE IF SPACE LOOKS CLOSELY STOP",
+                Category::Giant, Land::Steppe, 75, 0.55f, 22000, steppe);
+            add_block(thousand, 5, 2);
+            list.push_back(thousand);
+
+            Contract colossus = order("The Northern Colossus",
+                "FIVE FLOORS FIFTEEN ROOMS STOP BEARS HAVE BEEN INFORMED STOP HISTORY IS WATCHING STOP BRING GLOVES STOP",
+                Category::Giant, Land::Tundra, 100, 0.55f, 34000, tundra);
+            add_block(colossus, 5, 3);
+            list.push_back(colossus);
+            return list;
+        }
+    }
+
+    const std::vector<Contract>& contracts() {
+        static const std::vector<Contract> list = make_contracts();
+        return list;
+    }
+
+    std::vector<int> contracts_in(Category category) {
+        std::vector<int> out;
+        for (size_t i = 0; i < contracts().size(); i++)
+            if (contracts()[i].category == category) out.push_back(int(i));
+        return out;
+    }
+
+    const char* category_name(Category c) {
+        static const char* const names[] = {"small", "medium", "giant", "holiday"};
+        return names[int(c)];
+    }
+
+    const char* foundation_model(const Contract& c) { return c.rooms > 2 ? "foundation_long" : "foundation"; }
+
+    std::vector<glm::vec3> scaffold_modules(const Contract& c) {
+        std::vector<glm::vec3> out;
+        const float x = c.site.x + float(c.rooms) * PITCH / 2 + PANEL_T / 2 + SCAFFOLD_GAP;
+        for (int s = 0; s + 1 < c.storeys; s++) out.push_back({x, c.site.y + yard::FOUNDATION_TOP + float(s) * STOREY, c.site.z});
+        return out;
+    }
+
+    bool slot_open(const Contract& c, const std::vector<SlotState>& slots, int index) {
+        if (index < 0 || index >= int(c.slots.size()) || size_t(index) >= slots.size()) return false;
+        for (int s : c.slots[size_t(index)].supports)
+            if (!slots[size_t(s)].prop) return false;
+        return true;
+    }
+
+    std::vector<int> carriers(const Contract& c, int index) {
+        const Slot& slot = c.slots[size_t(index)];
+        std::vector<int> out;
+        for (int s : slot.supports) {
+            const glm::vec3 d = glm::abs(c.slots[size_t(s)].pos - slot.pos);
+            if (std::max(d.x, d.z) < PITCH * 0.75f) out.push_back(s);      // walls wait for the whole floor, but stand on one or two slabs
+        }
+        return out;
+    }
+
+    bool slot_stands(const Contract& c, const std::vector<SlotState>& slots, int index) {
+        const std::vector<int> on = carriers(c, index);
+        size_t left = 0;
+        for (int s : on) left += slots[size_t(s)].prop != 0;
+        // a slab needs more than half of its walls, a wall any slab at all
+        return on.empty() || (c.slots[size_t(index)].kind == Kind::PanelSlab ? left * 2 > on.size() : left > 0);
+    }
+}
