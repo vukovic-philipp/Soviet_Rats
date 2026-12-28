@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
+#include <random>
 
 #include "wire.hpp"
 
@@ -11,6 +13,10 @@ namespace rats {
 
     namespace {
         constexpr size_t MAX_PACKET = 16 * 1024;
+        constexpr size_t PART_HEADER = 4 + 1 + 4 + 1 + 1;             // magic, type, tick, index, count
+        constexpr size_t PART_SIZE = size_t(tune::NET_DATAGRAM) - PART_HEADER;
+        constexpr double QUERY_SECONDS = 1.0, YARD_SECONDS = 3.5;     // how often to ask, how long to believe
+        constexpr size_t MAX_YARDS = 3;
         constexpr int EVENTS_SENT = 10;
 
         Writer message(Msg type) {
@@ -258,6 +264,7 @@ namespace rats {
     bool host_start(Host* h, Sim* sim, uint16_t port) {
         *h = Host{};
         h->sim = sim;
+        h->id = std::random_device{}();
         return net::udp_open(&h->socket, port);
     }
 
@@ -286,6 +293,16 @@ namespace rats {
                 welcome(h, *peer);
                 continue;
             }
+            if (type == Msg::Query) {
+                Writer w = message(Msg::Yard);
+                w.u16(PROTOCOL_VERSION);
+                w.u32(h->id);
+                const Player* players = h->sim->state.players;
+                w.str(players[0].name);
+                w.u8(uint8_t(std::count_if(players, players + tune::MAX_PLAYERS, [](const Player& p) { return p.active; })));
+                send(&h->socket, from, w);
+                continue;
+            }
             if (peer == h->peers.end()) continue;
             peer->last_heard = now;
 
@@ -299,6 +316,9 @@ namespace rats {
                 in.buttons = r.u8();
                 for (uint8_t& c : in.presses) c = r.u8();
                 if (!r.ok() || seq <= peer->last_input) continue;
+                // presses count up: whoever rejoins carries on counting, those were not pressed just now
+                if (peer->last_input == 0)
+                    std::copy(std::begin(in.presses), std::end(in.presses), h->sim->players[peer->player].seen);
                 peer->last_input = seq;
                 sim_set_input(h->sim, peer->player, in);
             } else if (type == Msg::Bye) {
@@ -318,7 +338,20 @@ namespace rats {
         std::vector<uint8_t> packet;
         for (const Peer& p : h->peers) {
             write_state(&packet, h->sim->state, h->tick, p.last_input);
-            net::udp_send(&h->socket, p.address, packet.data(), packet.size());
+            if (packet.size() <= size_t(tune::NET_DATAGRAM)) {
+                net::udp_send(&h->socket, p.address, packet.data(), packet.size());
+                continue;
+            }
+            const size_t count = (packet.size() + PART_SIZE - 1) / PART_SIZE;
+            for (size_t i = 0; i < count; i++) {
+                Writer w = message(Msg::Part);
+                w.u32(h->tick);
+                w.u8(uint8_t(i));
+                w.u8(uint8_t(count));
+                const auto from = packet.begin() + long(i * PART_SIZE);
+                w.data.insert(w.data.end(), from, i + 1 < count ? from + long(PART_SIZE) : packet.end());
+                send(&h->socket, p.address, w);
+            }
         }
     }
 
@@ -337,13 +370,57 @@ namespace rats {
             send(&c->socket, c->server, w);
             c->last_hello = now;
         }
+
+        bool take_snapshot(Client* c, const uint8_t* data, size_t size) {
+            GameState s;
+            uint32_t tick = 0, ack = 0;
+            if (!read_state(data, size, &s, &tick, &ack) || tick <= c->tick) return false;
+            c->state = std::move(s);
+            c->tick = tick;
+            c->ack = ack;
+            return true;
+        }
+
+        // Collects the parts of the newest snapshot; true when it is complete and good.
+        bool take_part(Client* c, Reader& r) {
+            const uint32_t tick = r.u32();
+            const size_t index = r.u8(), count = r.u8();
+            if (!r.ok() || count == 0 || count * PART_SIZE > MAX_PACKET || index >= count) return false;
+            if (index + 1 < count ? r.left != PART_SIZE : r.left > PART_SIZE) return false;
+            if (tick <= c->tick || tick < c->part_tick) return false;
+            if (tick != c->part_tick || c->parts.size() != count * PART_SIZE) {
+                c->part_tick = tick;
+                c->parts_here = 0;
+                c->parts.assign(count * PART_SIZE, 0);
+            }
+            std::copy(r.p, r.p + r.left, c->parts.begin() + long(index * PART_SIZE));
+            c->parts_here |= 1u << index;
+            if (index + 1 == count) c->parts_size = index * PART_SIZE + r.left;
+            return c->parts_here == (1u << count) - 1 && take_snapshot(c, c->parts.data(), c->parts_size);
+        }
+    }
+
+    bool split_address(const std::string& text, std::string* host, uint16_t* port) {
+        const size_t from = text.find_first_not_of(' ');
+        if (from == std::string::npos) return false;
+        *host = text.substr(from, text.find_last_not_of(' ') + 1 - from);
+        const size_t colon = host->find(':');
+        if (colon == std::string::npos) return true;
+        const std::string digits = host->substr(colon + 1);
+        if (digits.empty() || digits.size() > 5 || digits.find_first_not_of("0123456789") != std::string::npos) return false;
+        const int number = std::atoi(digits.c_str());
+        if (number < 1 || number > 65535) return false;
+        *port = uint16_t(number);
+        host->resize(colon);
+        return !host->empty();
     }
 
     bool client_connect(Client* c, const char* host, uint16_t port, const char* name, double now) {
         client_close(c);
         *c = Client{};
         c->name = name;
-        if (!net::resolve(host, port, &c->server)) { c->link = Link::Refused; c->problem = "unknown address"; return false; }
+        std::string where;
+        if (!split_address(host, &where, &port) || !net::resolve(where.c_str(), port, &c->server)) { c->link = Link::Refused; c->problem = "unknown address"; return false; }
         if (!net::udp_open(&c->socket, 0)) { c->link = Link::Refused; c->problem = "could not open a socket"; return false; }
         c->link = Link::Connecting;
         c->last_heard = now;
@@ -365,7 +442,13 @@ namespace rats {
             c->last_heard = now;
             if (type == Msg::Welcome) {
                 const int player = r.u8();
-                if (r.ok() && player < tune::MAX_PLAYERS) { c->player = player; c->link = Link::Connected; }
+                if (r.ok() && player < tune::MAX_PLAYERS) {
+                    // the host may have been restarted and count from the start again
+                    if (c->rejoining) c->tick = c->part_tick = 0;
+                    c->rejoining = false;
+                    c->player = player;
+                    c->link = Link::Connected;
+                }
             } else if (type == Msg::Reject) {
                 c->problem = r.str();
                 c->link = Link::Refused;
@@ -375,18 +458,18 @@ namespace rats {
                 c->link = Link::Lost;
                 return false;
             } else if (type == Msg::Snapshot && c->link == Link::Connected) {
-                GameState s;
-                uint32_t tick = 0, ack = 0;
-                if (read_state(buffer, size_t(n), &s, &tick, &ack) && tick > c->tick) {
-                    c->state = std::move(s);
-                    c->tick = tick;
-                    c->ack = ack;
-                    fresh = true;
-                }
+                fresh |= take_snapshot(c, buffer, size_t(n));
+            } else if (type == Msg::Part && c->link == Link::Connected) {
+                fresh |= take_part(c, r);
             }
         }
-        if (now - c->last_heard > tune::NET_TIMEOUT) {
-            c->problem = c->link == Link::Connecting ? "nobody answered" : "connection lost";
+        const double silence = now - c->last_heard;
+        if (c->link == Link::Connected && silence > tune::NET_TIMEOUT) {
+            c->link = Link::Connecting;                  // NET-09
+            c->rejoining = true;
+            hello(c, now);
+        } else if (c->link == Link::Connecting && silence > tune::NET_TIMEOUT + (c->rejoining ? tune::NET_REJOIN : 0.0f)) {
+            c->problem = c->rejoining ? "connection lost" : "nobody answered: is the address right and the host's port open?";
             c->link = Link::Lost;
         } else if (c->link == Link::Connecting && now - c->last_hello > 0.5) {
             hello(c, now);
@@ -408,9 +491,51 @@ namespace rats {
     }
 
     void client_close(Client* c) {
-        if (c->link == Link::Connected) send(&c->socket, c->server, message(Msg::Bye));
+        if (c->link == Link::Connected || c->link == Link::Connecting) send(&c->socket, c->server, message(Msg::Bye));
         net::udp_close(&c->socket);
         c->link = Link::Idle;
+    }
+
+    // --- finding yards ----------------------------------------------------------------------------
+    void finder_update(Finder* f, uint16_t port, double now) {
+        if (f->socket.handle == -1 && !net::udp_open(&f->socket, 0)) return;
+        if (now - f->last_query > QUERY_SECONDS) {
+            f->last_query = now;
+            const Writer w = message(Msg::Query);
+            net::Address to;
+            net::resolve("127.0.0.1", port, &to);        // a second game on this computer
+            send(&f->socket, to, w);
+            for (const net::Network& n : net::local_networks()) send(&f->socket, {n.broadcast, port}, w);
+        }
+        uint8_t buffer[512];
+        net::Address from;
+        int n;
+        while ((n = net::udp_receive(&f->socket, &from, buffer, sizeof(buffer))) >= 0) {
+            Reader r(buffer, size_t(n));
+            if (r.u32() != PROTOCOL_MAGIC || Msg(r.u8()) != Msg::Yard) continue;
+            Yard y;
+            y.compatible = r.u16() == PROTOCOL_VERSION;
+            y.id = r.u32();
+            y.host = r.str().substr(0, sizeof(Player::name) - 1);
+            for (char& c : y.host) if (c < 32 || c > 126) c = '?';
+            y.players = r.u8();
+            if (!r.ok()) continue;
+            y.address = from;
+            y.heard = now;
+            const auto known = std::find_if(f->yards.begin(), f->yards.end(), [&](const Yard& o) { return o.id == y.id; });
+            if (known != f->yards.end()) {
+                y.address = known->address;              // one yard, several networks: the first will do
+                *known = y;
+            } else if (f->yards.size() < MAX_YARDS) {
+                f->yards.push_back(y);
+            }
+        }
+        std::erase_if(f->yards, [&](const Yard& y) { return now - y.heard > YARD_SECONDS; });
+    }
+
+    void finder_close(Finder* f) {
+        net::udp_close(&f->socket);
+        *f = Finder{};
     }
 
     // --- prediction -------------------------------------------------------------------------------

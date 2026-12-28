@@ -221,6 +221,9 @@ if (BUILD_TESTING)
         add_executable(net_test tests/net_test.cpp)
         target_link_libraries(net_test PRIVATE rats_net)
         target_compile_definitions(net_test PRIVATE RATS_ASSETS="${CMAKE_SOURCE_DIR}/assets")
+        if (WIN32)
+            target_link_libraries(net_test PRIVATE ws2_32)   # it plays a router
+        endif ()
         add_test(NAME net_test COMMAND net_test)
     endif ()
     # physics_test builds a mesh by hand, which needs the engine's private mesh type.

@@ -1,6 +1,6 @@
 # Soviet Rats - Game Design Document
 
-Version 0.3 · 2026-12-28
+Version 0.4 · 2026-12-28
 
 This document is the single source of truth for what the game is. It is written to be worked from by AI agents
 as well as people. `AGENTS.md` says how to build and test. This file says what to build.
@@ -25,10 +25,10 @@ Everything else is your problem: mix the concrete, reinforce it, pour it, cure i
 yard and set it into place. Everything is physical, so everything can go wrong.
 
 - Genre: physics co-op construction comedy
-- Players: 2-4 online (host + join by IP). Solo is allowed for practice and testing.
+- Players: 2-4 online (host + join by address, or pick a yard on the same network). Solo is allowed for practice and testing.
 - Platform: Windows 10/11 first. Linux keeps building.
 - View: first person, from the rat's eyes, on foot; third person at the wheel.
-- Session: one contract, 10-25 minutes.
+- Session: one contract, 10-30 minutes.
 
 **The Soviet Onion is not the USSR.** It is an invented cartoon state. Its emblem is an onion with a
 wrench and a trowel. No real flags, emblems, parties, leaders, people or historical events appear anywhere.
@@ -41,8 +41,8 @@ The only borrowed idea is the architecture: mass-produced five-storey panel hous
 | P1 | Everything is a thing | Ingredients, tools and panels are physical bodies you can grab, drop, throw and fall under. No inventory. |
 | P2 | Two rats beat one rat | Heavy work is faster or only possible together. |
 | P3 | Sloppy is funny, never final | Bad work and dead rats lower pay and quality. They never soft-lock a contract. |
-| P5 | Weight is real | Things hang, drag, swing and topple from where they are held. |
 | P4 | Read it from across the yard | Chunky shapes, flat colours, big state changes. |
+| P5 | Weight is real | Things hang, drag, swing and topple from where they are held. |
 
 ## 3. Core loop
 
@@ -77,10 +77,11 @@ what gives four rats four jobs.
 | Cement sack | Cement pallet | box, medium |
 | Sand scoop | Sand heap | small cube of sand |
 | Gravel scoop | Gravel heap | small cube of gravel |
-| Water bucket | Water tap (fill an empty bucket) | cylinder |
+| Water bucket | Water tap (fill an empty bucket from the bucket stand) | box, small |
 | Rebar bundle | Rebar rack | long thin box |
 
-Sources are dispensers: interacting with empty paws spawns one item. A cap per item type prevents floods.
+The pallet, the heaps and the rack are dispensers: interacting with empty paws spawns one item, at most `ITEMS_PER_KIND` of
+a kind at a time. Buckets (4) and trowels (2) are tools: there is a fixed number of them and they are never used up.
 
 ### 5.2 Stations
 
@@ -89,15 +90,15 @@ Sources are dispensers: interacting with empty paws spawns one item. A cap per i
 | PRD-01 | **Mixing** happens in the drum of the cement truck (VEH-03); there is no fixed mixer. Throwing or dropping an ingredient into the hopper adds it to the batch and removes the body. | MUST | H |
 | PRD-02 | The sign over the truck shows the current batch against the recipe `1 cement : 2 sand : 2 gravel : 1 water`. | MUST | P |
 | PRD-03 | Starting the drum (Use at the hopper, or Rotate at the wheel) mixes for `MIX_SECONDS`, faster while the truck drives. | MUST | H |
-| PRD-04 | Mix quality = 1 minus the ratio error against the recipe, clamped to [0, 1]. Below `MIX_MIN_QUALITY` the batch is slop: still usable, caps panel quality. | MUST | H |
+| PRD-04 | Mix quality = 1 - 0.75 x error, clamped to [0, 1]. The error is the sum over the ingredients of the difference between their share of the batch and their share in the recipe. Below `MIX_MIN_QUALITY` the batch is slop: still usable, caps panel quality. | MUST | H |
 | PRD-05 | A finished batch gives `BUCKETS_PER_BATCH` buckets per `RECIPE_ITEMS` ingredients, at least 1. It leaves through the chute, into a mold (VEH-04) or into an empty bucket (Use at the chute). | MUST | H |
 | PRD-06 | **Mold.** A thing on casters, not a station: rats push and turn it, its casters brake when let go, cranes lift it, the cargo truck hauls it. Its lever chooses the panel type while it is empty. | MUST | H |
 | PRD-07 | Drop a rebar bundle into an empty mold to reinforce it. Missing rebar costs `REBAR_PENALTY` quality. | MUST | H |
-| PRD-08 | Pouring: drop a full concrete bucket into the mold (or use it on the mold). The fill level rises visibly. The empty bucket comes back. | MUST | H |
+| PRD-08 | Pouring: drop a full concrete bucket into the mold, or hold it over the mold. The fill level rises visibly. The empty bucket comes back. | MUST | H |
 | PRD-09 | **Tamping.** While the concrete is wet, rats jumping on it remove air bubbles: `TAMP_PER_JUMP` quality each, up to `TAMP_MAX`. Slop (below `MIX_MIN_QUALITY`) cannot be tamped. Panel quality = 0.8 x mix + tamping - rebar penalty. | MUST | H |
 | PRD-10 | **Curing** takes `CURE_SECONDS` after the mold is full, wherever the mold is. The steam valve on the mold speeds it up while held. | MUST | H |
 | PRD-11 | **Demold.** Using the lever of a cured mold ejects the panel as a heavy dynamic body and empties the mold. Walls stand up beside it; without room there (on a truck, or something in the way) they come out lying flat. | MUST | H |
-| PRD-12 | Use the scrap bin to destroy a panel or item that is stuck or wrong. Tools and molds lost in the river return to their place. Guarantees P3. | MUST | H |
+| PRD-12 | Drop a panel or item that is stuck or wrong into the scrap bin to destroy it; tools go back to their place instead. Tools and molds lost in the river or off the world return too. Guarantees P3. | MUST | H |
 | PRD-13 | A mold tipped past `MOLD_SPILL` loses its wet concrete. | SHOULD | H |
 
 ### 5.3 Panel types
@@ -109,18 +110,18 @@ Module size: width `PANEL_W`, height `PANEL_H`, thickness `PANEL_T`.
 | Solid wall | `WALL` | 2 | |
 | Window wall | `WINDOW` | 2 | hole for a window |
 | Door wall | `DOOR` | 2 | rats can walk through |
-| Floor / roof slab | `SLAB` | 2 | `PANEL_W` x `PANEL_W`, lies flat |
+| Floor / roof slab | `SLAB` | 2 | `SLAB_W` x `SLAB_W` x `SLAB_T`, lies flat, reaches the middle of the walls below |
 
 ### 5.4 Assembly
 
 | ID | Requirement | Pri | Check |
 |---|---|---|---|
 | ASM-01 | The building plan is a list of slots (type, position, yaw, storey). Unfilled slots show a translucent ghost. | MUST | H |
-| ASM-02 | A panel of the right type, released within `SNAP_DIST` and `SNAP_ANGLE` of its slot, snaps in and becomes static. | MUST | H |
+| ASM-02 | A panel of the right type, released within `SNAP_DIST` and `SNAP_ANGLE_DEG` of its slot, snaps in and becomes static. | MUST | H |
 | ASM-03 | A slot is only open when the slots supporting it are filled (slab needs the walls below; upper walls need the slab). | MUST | H |
-| ASM-04 | **Cable and hook** of the mobile crane (VEH-02), the only crane. Grab hooks or releases, Rotate steers the load by quarter turns. Loads swing. Every thing has lifting points: the middle one carries it level, the ones at the edges lift only that side. Rats can guide a hanging load by paw. | MUST | H |
-| ASM-05 | A placed panel is **loose** until mortared: use a mortar trowel (or filled mortar bucket) on it. A loose panel hit hard enough falls out of its slot. | SHOULD | H |
-| ASM-06 | Mortared panels are permanent. The contract completes when every slot is filled and mortared. | MUST | H |
+| ASM-04 | **Cable and hook** of the mobile crane (VEH-02), the only crane. Grab hooks or releases, Rotate steers the load by quarter turns. Loads swing. Everything but hand tools has lifting points: the middle one carries it level, the ones at the edges lift only that side. Rats can guide a hanging load by paw. | MUST | H |
+| ASM-05 | A placed panel is **loose** until mortared: use a trowel on it. A loose panel hit hard enough falls out of its slot, unless it carries another one. | SHOULD | H |
+| ASM-06 | Mortared panels are permanent. The contract completes when every slot is filled and mortared (the free yard never does). | MUST | H |
 
 ## 6. Contract mode
 
@@ -149,10 +150,10 @@ Module size: width `PANEL_W`, height `PANEL_H`, thickness `PANEL_T`.
 A levelled, fenced construction yard, `YARD_HALF` metres each way, origin at the centre, +Y up, in the middle of a
 hilly landscape of `WORLD_HALF` metres each way.
 
-- West: raw materials (cement pallet, sand, gravel, water tap, rebar rack)
+- West: raw materials (cement pallet, sand, gravel, water tap, rebar rack) and the bucket stand
 - Centre-west: the cement truck starts here, hopper towards the raw materials
 - Centre: the two molds start here
-- East: foundation with ghost slots
+- East: foundation with ghost slots, trowels beside it
 - South: rat spawn, contract board hut, scrap bin
 - North: parking for the crane, the excavator and the cargo truck
 - Gates: east (road), west, south
@@ -180,7 +181,7 @@ hilly landscape of `WORLD_HALF` metres each way.
 
 | ID | Requirement | Pri | Check |
 |---|---|---|---|
-| DTH-01 | Things of `KILL_MASS` or more that hit a rat at `KILL_SPEED` crush it; lighter ones need `KILL_LIGHT_SPEED`. Openings are real: a door panel can fall around you. | MUST | H |
+| DTH-01 | Things of `KILL_MASS` or more that hit a rat at `KILL_SPEED` crush it; lighter ones, down to `KILL_LIGHT_MASS`, need `KILL_LIGHT_SPEED`. Openings are real: a door panel can fall around you. | MUST | H |
 | DTH-02 | A vehicle or the excavator bucket hitting a rat at `KILL_SPEED` kills it. Riding along does not. | MUST | H |
 | DTH-03 | Landing faster than `FALL_KNOCK` flattens, faster than `FALL_KILL` kills. | MUST | H |
 | DTH-04 | Under water breath lasts `DROWN_SECONDS`. | MUST | H |
@@ -203,8 +204,8 @@ hilly landscape of `WORLD_HALF` metres each way.
 
 ## 9. Audio
 
-Synthesised by `tools/make_sounds.py`, original only: grab, drop/thud, splash, mixer running, pour, ding
-(cured), clunk (snap), squeak, fanfare, buzzer, splat, dig, engine.
+Synthesised by `tools/make_sounds.py`, original only: grab, throw, drop/thud, splash, pour, ding (cured, mixed),
+clunk (snap), squeak, click, jump, tamp, buzzer, fanfare, splat, dig, engine start, horn. Loops: mixer, steam, crane, motor.
 
 ## 10. Controls
 
@@ -213,15 +214,15 @@ Synthesised by `tools/make_sounds.py`, original only: grab, drop/thud, splash, m
 | Move | WASD | left stick |
 | Help on/off | F1 | - |
 | Camera | mouse | right stick |
-| Jump | Space | A |
+| Jump; brake or hook / bucket up in a vehicle; pour from the chute | Space | A |
 | Sprint | Shift | left stick press |
-| Grab / release | left mouse | right trigger |
+| Grab / release; hook, dig, horn in a vehicle | left mouse | right trigger |
 | Throw | right mouse | left trigger |
 | Use | E | X |
-| Rotate held | R | right shoulder |
+| Rotate held or hanging load; start the drum in the cement truck | R | right shoulder |
 | Hook / bucket down | Ctrl or C | B |
 | Vehicle tool on/off | right mouse | left trigger |
-| Respawn | F5 | back |
+| Respawn; tow the vehicle home | F5 | back |
 | Menu | Esc | start |
 
 ## 11. Multiplayer
@@ -229,19 +230,24 @@ Synthesised by `tools/make_sounds.py`, original only: grab, drop/thud, splash, m
 | ID | Requirement | Pri | Check |
 |---|---|---|---|
 | NET-01 | Listen server: the host simulates all physics and game rules. Clients send input, never state. | MUST | H |
-| NET-02 | UDP, default port `NET_PORT`. Join by IPv4 address. No third-party service. | MUST | H |
+| NET-02 | UDP, default port `NET_PORT`. Join by IPv4 address or host name, with `:port` if it is not the usual one. No third-party service. | MUST | H |
 | NET-03 | 2-4 players. A fifth is refused with a reason. A version mismatch is refused. | MUST | H |
 | NET-04 | Host sends snapshots at `SNAPSHOT_HZ`: rats, bodies, stations, slots, contract. Lost packets are harmless: a snapshot is complete for what it lists. | MUST | H |
 | NET-05 | Clients interpolate remote state. The local rat responds immediately (client-side prediction, smoothed correction). | SHOULD | H |
 | NET-06 | A disconnect drops whatever that rat held; the game carries on. Timeout `NET_TIMEOUT`. | MUST | H |
-| NET-07 | NAT traversal, lobby browser, host migration. | LATER | - |
+| NET-07 | Hole punching, IPv6, internet lobby browser, host migration. | LATER | - |
+| NET-08 | The menu lists up to 3 yards found by broadcast on the same network. | SHOULD | H |
+| NET-09 | A client that hears nothing for `NET_TIMEOUT` keeps knocking for `NET_REJOIN` and gets back in by itself. | SHOULD | H |
+| NET-10 | Snapshots larger than `NET_DATAGRAM` are sent in parts, because VPNs and some routers drop fragmented packets. | MUST | H |
+| NET-11 | The host asks the home router (UPnP) to forward the port while the yard is open, and closes it again. The pause screen shows the addresses to send to friends, copies them, and says what to do when the router will not help. `--no-upnp` turns it off. | SHOULD | H (router dialogue), P (real routers) |
 
-Internet play needs the host to forward the UDP port or use a virtual LAN.
+Internet play needs a router that opens the port (NET-11), a port forwarded by hand, or a virtual LAN. Behind a provider
+that shares one IPv4 address among customers (carrier NAT, DS-Lite) only the virtual LAN works.
 
 ## 12. Architecture
 
 ```
-engine/            forked SpaghettiEngine: window, GPU rendering, physics (Jolt), input, assets, audio, sockets
+engine/            forked SpaghettiEngine: window, GPU rendering, physics (Jolt), input, assets, audio, sockets, router ports
 game/sim/          the whole game as a simulation: no window, no GPU, no SDL video. Testable headlessly.
 game/net/          wire format, host and client
 game/client/       rendering of sim state, camera, HUD, menus, audio cues
@@ -272,11 +278,13 @@ Invariants (do not break):
 |---|---|---|
 | PANEL_W / PANEL_H / PANEL_T | 2.4 / 2.0 / 0.24 | m |
 | SLAB_T | 0.2 | m |
+| SLAB_W | PANEL_W + PANEL_T = 2.64 | m |
 | PANEL_MASS / MOLD_MASS | 120 / 160 | kg |
 | MOLD_ROLLING / MOLD_BRAKED | 0.05 / 1.0 | friction |
 | MOLD_SPILL | 0.7 | y of its up axis |
 | RAT_CARRY_FORCE | 700 | N |
 | RAT_WRIST / RAT_WRIST_PANEL | 30 / 150 | Nm |
+| RAT_RADIUS / RAT_HEIGHT / RAT_FEET | 0.28 / 1.0 / 0.45 | m |
 | RAT_EYE | 0.35 | m above the character position |
 | RAT_WALK / RAT_SPRINT | 3.8 / 6.0 | m/s |
 | RAT_JUMP | 5.0 | m/s |
@@ -300,7 +308,7 @@ Invariants (do not break):
 | REBAR_PENALTY | 0.25 | - |
 | TAMP_PER_JUMP / TAMP_MAX | 0.05 / 0.2 | quality |
 | CURE_SECONDS / STEAM_MULTIPLIER | 25 / 2.5 | s / x |
-| SNAP_DIST / SNAP_ANGLE | 0.6 / 20 | m / deg |
+| SNAP_DIST / SNAP_ANGLE_DEG | 0.6 / 20 | m / deg |
 | LATE_PENALTY_PER_MIN | 0.1 | of base pay |
 | CRANE_LIFT_SPEED | 1.8 | m/s |
 | CRANE_GRAB_RADIUS | 1.4 | m |
@@ -315,7 +323,9 @@ Invariants (do not break):
 | VEHICLE_LOST_SECONDS | 5 | s |
 | NET_PORT | 27015 | UDP |
 | SNAPSHOT_HZ | 30 | Hz |
-| NET_TIMEOUT | 5 | s |
+| NET_TIMEOUT / NET_REJOIN | 5 / 20 | s |
+| NET_DATAGRAM | 1200 | bytes |
+| MAX_PLAYERS / VEHICLES | 4 / 4 | - |
 | YARD_HALF / WORLD_HALF | 24 / 100 | m |
 | WATER_LEVEL | -0.8 | m |
 

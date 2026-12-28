@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <fstream>
 
 #include <glm/gtc/constants.hpp>
 
@@ -42,6 +43,7 @@ namespace rats::client {
             both(ActMenuDown, SDL_SCANCODE_DOWN, SDL_GAMEPAD_BUTTON_DPAD_DOWN);
             both(ActLeft, SDL_SCANCODE_LEFT, SDL_GAMEPAD_BUTTON_DPAD_LEFT);
             both(ActRight, SDL_SCANCODE_RIGHT, SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+            input_bind_action(in, ActPaste, key(SDL_SCANCODE_V));
             input_bind_action(in, ActAccept, key(SDL_SCANCODE_RETURN));
             input_bind_action(in, ActAccept, pad_button(SDL_GAMEPAD_BUTTON_SOUTH));
         }
@@ -59,6 +61,10 @@ namespace rats::client {
             app->paused = false;
             app->heard = 0;
             app->message.clear();
+            app->notice.clear();
+            app->menu_row = 0;
+            finder_close(&app->finder);
+            if (!app->options.hidden()) save_settings(app->options);
             for (RatAnim& a : app->anim) a = RatAnim{};
             if (!app->options.hidden()) {
                 mouse_capture(e, true);
@@ -160,11 +166,18 @@ namespace rats::client {
 
             if (app->options.staged()) {
                 app->show_help = false;
+                if (app->options.view == "menu") {
+                    Yard y;
+                    y.host = "Olga";
+                    y.players = 2;
+                    app->finder.yards = {y};
+                }
                 if (app->options.view != "menu" && start_hosting(app, e)) stage_scene(app);
+                app->paused = app->options.view == "invite";
                 return;
             }
             if (app->options.host) start_hosting(app, e);
-            else if (app->options.join) start_joining(app, e);
+            else if (app->options.join) start_joining(app, e, app->options.address);
         }
 
         // Turns the frame's button presses into the input the simulation consumes.
@@ -372,11 +385,14 @@ namespace rats::client {
             app->scene.used = 0;
 
             if (app->mode == Mode::Menu) {
+                if (!app->options.hidden()) finder_update(&app->finder, app->options.port, app->clock);
                 menu_update(app, e);
             } else {
                 gather_input(app, e, dt);
                 if (input::action_pressed(&e->input, ActMenu)) {
                     app->paused = !app->paused;
+                    app->menu_row = 0;
+                    app->notice.clear();
                     mouse_capture(e, !app->paused);
                 }
                 if (input::action_pressed(&e->input, ActHelp)) app->show_help = !app->show_help;
@@ -433,7 +449,8 @@ namespace rats::client {
                 } else {
                     float w, h;
                     renderer::renderer_ui_size(&e->renderer, &w, &h);
-                    renderer::renderer_ui_text(&e->renderer, w / 2 - 110, h / 2, 1.0f, {1, 1, 1, 1}, "Knocking on the gate...");
+                    const char* text = app->net.rejoining ? "Lost the host. Knocking again..." : "Knocking on the gate...";
+                    renderer::renderer_ui_text(&e->renderer, w / 2 - renderer::renderer_ui_text_width(&e->renderer, 1.0f, text) / 2, h / 2, 1.0f, {1, 1, 1, 1}, text);
                 }
                 if (app->paused) pause_update(app, e);
             }
@@ -462,6 +479,7 @@ namespace rats::client {
         void shutdown(engine::Engine* e, void* user) {
             App* app = static_cast<App*>(user);
             leave_session(app, e, "");
+            finder_close(&app->finder);
             for (auto& r : app->scene.pool) renderer::renderer_remove_renderable(&e->renderer, r.get());
             app->scene.pool.clear();
             audio::audio_destroy(&app->audio);
@@ -479,13 +497,15 @@ namespace rats::client {
         }
         app->host.sim = app->sim.get();
         app->previous = app->current = app->sim->state;
+        app->own_host = net::primary_host();
+        if (app->options.upnp && !app->options.hidden()) net::portmap_start(&app->portmap, app->options.port, "Soviet Rats");
         enter_session(app, e, Mode::Hosting);
         return true;
     }
 
-    void start_joining(App* app, engine::Engine* e) {
+    void start_joining(App* app, engine::Engine* e, const std::string& address) {
         app->previous = app->current = GameState{};
-        if (!client_connect(&app->net, app->options.address.c_str(), app->options.port, app->options.name.c_str(), app->clock)) {
+        if (!client_connect(&app->net, address.c_str(), app->options.port, app->options.name.c_str(), app->clock)) {
             app->message = app->net.problem;
             return;
         }
@@ -496,6 +516,7 @@ namespace rats::client {
         stop_loops(app);
         host_stop(&app->host);
         client_close(&app->net);
+        net::portmap_stop(&app->portmap);
         predictor_destroy(&app->predictor);
         if (app->sim) sim_destroy(app->sim.get());
         app->sim.reset();
@@ -505,6 +526,26 @@ namespace rats::client {
         app->menu_row = 0;
         mouse_capture(e, false);
         SDL_StartTextInput(renderer::renderer_window(&e->renderer));
+    }
+
+    namespace {
+        std::string settings_path() {
+            char* dir = SDL_GetPrefPath("SovietRats", "SovietRats");
+            const std::string path = dir ? std::string(dir) + "settings.txt" : std::string{};
+            SDL_free(dir);
+            return path;
+        }
+    }
+
+    void load_settings(Options* o) {
+        std::ifstream in(settings_path());
+        std::string line;
+        if (std::getline(in, line) && !line.empty()) o->name = line.substr(0, 15);
+        if (std::getline(in, line) && !line.empty()) o->address = line.substr(0, 40);
+    }
+
+    void save_settings(const Options& o) {
+        std::ofstream(settings_path()) << o.name << "\n" << o.address << "\n";
     }
 
     engine::GameHooks app_hooks(App* app) {

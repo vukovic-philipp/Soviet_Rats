@@ -9,6 +9,7 @@ add_library(spaghetti_engine STATIC
         src/body_link.cpp
         src/audio.cpp
         src/net.cpp
+        src/portmap.cpp
         src/renderer/renderer.cpp
         src/renderer/assets.cpp
         src/renderer/gpu.cpp

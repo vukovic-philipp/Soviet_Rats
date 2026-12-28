@@ -1,9 +1,25 @@
 // Loopback checks for NET-01..06.
+#include <atomic>
 #include <chrono>
 #include <cstring>
 #include <thread>
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#undef near
+#undef far
+#else
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/select.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#define closesocket close
+#endif
 
 #include <glm/gtc/constants.hpp>
+
+#include <spaghetti/portmap.hpp>
 
 #include "test.hpp"
 #include "session.hpp"
@@ -144,6 +160,228 @@ namespace {
         CHECK(glm::distance(p.position + glm::vec3(0, tune::RAT_EYE, 0), vehicle_eye(g.clients[0].state, lorry)) < 0.05f);
         predictor_destroy(&p);
     }
+
+    void test_addresses() {   // NET-02
+        std::string host;
+        uint16_t port = 27015;
+        CHECK(split_address(" 10.0.0.7 ", &host, &port) && host == "10.0.0.7" && port == 27015);
+        CHECK(split_address("rats.example:27016", &host, &port) && host == "rats.example" && port == 27016);
+        for (const char* bad : {"", "  ", ":5", "a:", "a:0", "a:70000", "a:1x", "a:1:2"}) CHECK(!split_address(bad, &host, &port));
+        CHECK(net::to_text({htonl(0x0A000007), 27015}, 27015) == "10.0.0.7");
+        CHECK(net::to_text({htonl(0x0A000007), 5}, 27015) == "10.0.0.7:5");
+        CHECK(net::is_public(htonl(0x08080808)));
+        for (uint32_t h : {0x00000000u, 0x0A010203u, 0x64400001u, 0x7F000001u, 0xA9FE0101u, 0xAC1F0001u, 0xC0A80001u}) CHECK(!net::is_public(htonl(h)));
+    }
+
+    void test_big_snapshots_arrive_in_parts() {   // NET-10
+        Game g;
+        for (int i = 0; i < 60; i++) sim_spawn_prop(&g.sim, Kind::Sand, {-10.0f + float(i % 10), 0.3f + 0.4f * float(i / 10), -12.0f});
+        CHECK(g.join(0));
+        g.run(40);
+        std::vector<uint8_t> packet;
+        write_state(&packet, g.sim.state, 1, 1);
+        CHECK(packet.size() > size_t(tune::NET_DATAGRAM));
+        CHECK(g.clients[0].link == Link::Connected);
+        CHECK(g.clients[0].tick > 10);
+        CHECK(g.clients[0].state.props.size() == g.sim.state.props.size());
+
+        // parts of any shape must be survivable
+        net::Socket liar;
+        CHECK(net::udp_open(&liar, 0));
+        Client c;
+        CHECK(client_connect(&c, "127.0.0.1", net::udp_port(&liar), "x", 0.0));
+        c.link = Link::Connected;
+        net::Address to;
+        net::resolve("127.0.0.1", net::udp_port(&c.socket), &to);
+        for (int count : {0, 1, 2, 13, 14, 32, 255})
+            for (int index : {0, 1, 12, 254})
+                for (size_t size : {size_t(0), size_t(5), size_t(1189), size_t(1300)}) {
+                    std::vector<uint8_t> d(11 + size, 0xFF);
+                    std::memcpy(d.data(), &PROTOCOL_MAGIC, 4);
+                    d[4] = uint8_t(Msg::Part);
+                    d[9] = uint8_t(index);
+                    d[10] = uint8_t(count);
+                    net::udp_send(&liar, to, d.data(), d.size());
+                    CHECK(!client_receive(&c, 0.0));
+                }
+        client_close(&c);
+        net::udp_close(&liar);
+    }
+
+    void test_rejoin() {   // NET-09
+        Game g;
+        CHECK(g.join(0));
+        g.input[0].presses[PressRespawn] = 3;
+        g.run(30);
+        const int player = g.clients[0].player;
+        // the host says nothing for a while, the client keeps trying
+        for (int t = 0; t < int((tune::NET_TIMEOUT + 2) * 60); t++) {
+            g.now += physics::DPTS;
+            client_receive(&g.clients[0], g.now);
+        }
+        CHECK(g.clients[0].link == Link::Connecting && g.clients[0].rejoining);
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        g.run(30);
+        CHECK(g.clients[0].link == Link::Connected && !g.clients[0].rejoining);
+        CHECK(g.clients[0].player == player);
+        sim_teleport_player(&g.sim, player, {3.0f, 0.5f, 9.0f}, 0.0f);
+
+        // thrown out by the host: comes back as a new rat, and old presses do not count again
+        sim_remove_player(&g.sim, player);
+        g.host.peers.clear();
+        for (int t = 0; t < int((tune::NET_TIMEOUT + 1) * 60); t++) {
+            g.now += physics::DPTS;
+            client_receive(&g.clients[0], g.now);
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        host_receive(&g.host, g.now);
+        CHECK(g.host.peers.size() == 1);
+        sim_teleport_player(&g.sim, player, {3.0f, 0.5f, 9.0f}, 0.0f);
+        g.run(20);
+        CHECK(g.clients[0].link == Link::Connected);
+        CHECK(g.sim.state.players[player].pos.x > 2.0f);
+
+        for (int t = 0; t < int((tune::NET_TIMEOUT + tune::NET_REJOIN + 1) * 60); t++) {
+            g.now += physics::DPTS;
+            client_receive(&g.clients[0], g.now);
+        }
+        CHECK(g.clients[0].link == Link::Lost);
+    }
+
+    void test_find_yards() {   // NET-08
+        Game g;
+        const uint16_t port = net::udp_port(&g.host.socket);
+        Finder f;
+        const auto look = [&](int ms) {
+            for (int i = 0; i < ms / 5; i++) {
+                g.now += 0.05;
+                finder_update(&f, port, g.now);
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+                if (g.host.socket.handle != -1) host_receive(&g.host, g.now);
+            }
+        };
+        look(200);
+        CHECK(f.yards.size() == 1);
+        if (f.yards.size() == 1) {
+            CHECK(f.yards[0].host == "host" && f.yards[0].players == 1 && f.yards[0].compatible);
+            CHECK(f.yards[0].address.port == port);
+        }
+        host_stop(&g.host);
+        look(500);
+        CHECK(f.yards.empty());
+        finder_close(&f);
+    }
+
+    // A pretend home router on the loopback address.
+    struct Router {
+        net::Socket ssdp;
+        intptr_t listener = -1;
+        uint16_t http_port = 0;
+        std::atomic<bool> stop{false}, open{false};
+        std::atomic<int> external_port{0};
+        bool refuse = false;
+        std::string external = "203.0.113.10";
+        std::thread thread;
+
+        void start() {
+            CHECK(net::udp_open(&ssdp, 0));
+            const auto s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+            sockaddr_in a{};
+            a.sin_family = AF_INET;
+            a.sin_addr.s_addr = htonl(0x7F000001);
+            CHECK(bind(s, reinterpret_cast<const sockaddr*>(&a), sizeof(a)) == 0);
+            listen(s, 8);
+            socklen_t len = sizeof(a);
+            getsockname(s, reinterpret_cast<sockaddr*>(&a), &len);
+            http_port = ntohs(a.sin_port);
+            listener = intptr_t(s);
+            thread = std::thread([this] { while (!stop) step(); });
+        }
+        ~Router() {
+            stop = true;
+            if (thread.joinable()) thread.join();
+            closesocket(listener);
+            net::udp_close(&ssdp);
+        }
+        void step() {
+            char buffer[8192];
+            net::Address from;
+            while (net::udp_receive(&ssdp, &from, buffer, sizeof(buffer)) >= 0) {
+                const std::string r = "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=120\r\nLocation: http://127.0.0.1:" + std::to_string(http_port) + "/desc.xml\r\n\r\n";
+                net::udp_send(&ssdp, from, r.data(), r.size());
+            }
+            fd_set set;
+            FD_ZERO(&set);
+            FD_SET(listener, &set);
+            timeval t{0, 10000};
+            if (select(int(listener) + 1, &set, nullptr, nullptr, &t) <= 0) return;
+            const auto c = accept(listener, nullptr, nullptr);
+            std::string request;
+            while (request.find("\r\n\r\n") == std::string::npos || (request[0] == 'P' && request.find("Envelope>") == std::string::npos)) {
+                const int n = int(recv(c, buffer, sizeof(buffer), 0));
+                if (n <= 0) break;
+                request.append(buffer, size_t(n));
+            }
+            const auto has = [&](const std::string& s) { return request.find(s) != std::string::npos; };
+            std::string body = "<s:Envelope/>", status = "200 OK";
+            if (request.starts_with("GET /desc.xml "))
+                body = "<root><service><serviceType>urn:schemas-upnp-org:service:Layer3Forwarding:1</serviceType><controlURL>/no</controlURL></service>"
+                       "<service><serviceType>urn:schemas-upnp-org:service:WANIPConnection:1</serviceType><controlURL>/ctl</controlURL></service></root>";
+            else if (!has("POST /ctl ")) status = "404 Not Found";
+            else if (has("#AddPortMapping\"")) {
+                CHECK(has("<NewInternalClient>127.0.0.1</NewInternalClient>") && has("<NewInternalPort>4000</NewInternalPort>") && has("<NewProtocol>UDP<"));
+                const char* error = refuse ? "606" : has("<NewExternalPort>4000<") ? "718" : !has("<NewLeaseDuration>0<") ? "725" : nullptr;
+                if (error) { status = "500 Internal Server Error"; body = std::string("<errorCode>") + error + "</errorCode>"; }
+                else { open = true; external_port = std::atoi(request.c_str() + request.find("<NewExternalPort>") + 17); }
+            } else if (has("#GetExternalIPAddress\"")) body = "<NewExternalIPAddress>" + external + "</NewExternalIPAddress>";
+            else if (has("#DeletePortMapping\"") && has("<NewExternalPort>" + std::to_string(external_port) + "<")) open = false;
+            char size[16];
+            std::snprintf(size, sizeof(size), "%x", unsigned(body.size()));
+            const std::string reply = "HTTP/1.1 " + status + "\r\nTransfer-Encoding: chunked\r\n\r\n" + size + "\r\n" + body + "\r\n0\r\n\r\n";
+            send(c, reply.data(), int(reply.size()), 0);
+            closesocket(c);
+        }
+    };
+
+    net::PortMapStatus settle(const net::PortMap& m) {
+        for (int i = 0; i < 600 && net::portmap_status(&m).state == net::PortMapState::Searching; i++)
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        return net::portmap_status(&m);
+    }
+
+    void test_router_opens_the_port() {   // NET-11
+        net::PortMap m;
+        net::Address at;
+        net::resolve("127.0.0.1", 0, &at);
+        {
+            Router r;
+            r.start();
+            at.port = net::udp_port(&r.ssdp);
+            net::portmap_start(&m, 4000, "test", &at);
+            const net::PortMapStatus s = settle(m);
+            CHECK(s.state == net::PortMapState::Open);
+            CHECK(net::to_text(s.external, 0) == "203.0.113.10:4001");   // 4000 was taken
+            CHECK(r.open);
+            net::portmap_stop(&m);
+            CHECK(!r.open);
+        }
+        {
+            Router r;
+            r.refuse = true;
+            r.start();
+            at.port = net::udp_port(&r.ssdp);
+            net::portmap_start(&m, 4000, "test", &at);
+            CHECK(settle(m).state == net::PortMapState::Refused);
+            net::portmap_stop(&m);
+        }
+        net::Socket silent;
+        CHECK(net::udp_open(&silent, 0));
+        at.port = net::udp_port(&silent);
+        net::portmap_start(&m, 4000, "test", &at);
+        CHECK(settle(m).state == net::PortMapState::NoRouter);
+        net::portmap_stop(&m);
+        net::udp_close(&silent);
+    }
 }
 
 int main() {
@@ -151,5 +389,10 @@ int main() {
     test_join_play_leave();
     test_wire_rejects_damage();
     test_prediction_follows_the_host();
+    test_addresses();
+    test_big_snapshots_arrive_in_parts();
+    test_rejoin();
+    test_find_yards();
+    test_router_opens_the_port();
     return TEST_RESULT();
 }

@@ -12,7 +12,7 @@ Read `docs/GDD.md` first: requirement IDs, constants and invariants live there.
 
 Automated checks without a visible window:
 
-    build\bin\SovietRats.exe --screenshot shot.bmp --view site         # menu | yard | site | crane | eyes | cab | seat | haul | truck | cargo | mold | river | hill | dacha | grave
+    build\bin\SovietRats.exe --screenshot shot.bmp --view site         # menu | yard | site | crane | eyes | cab | seat | haul | truck | cargo | mold | river | hill | dacha | grave | invite
     build\bin\SovietRats.exe --host 2 --seconds 10
     build\bin\SovietRats.exe --join 127.0.0.1 --seconds 5 --screenshot join.bmp
 
@@ -29,7 +29,8 @@ Look at a screenshot after any change to rendering, HUD or assets.
 | `game/sim/sim.cpp` | authoritative simulation: rats, pulls (paws and cables), stations, deaths |
 | `game/sim/vehicles.cpp` | cable, mobile crane, cement truck, excavator, cargo truck |
 | `game/sim/tuning.hpp` | every tunable number |
-| `game/net/` | wire format, host, client, prediction |
+| `game/net/` | wire format, host, client, finding yards, prediction |
+| `engine/src/portmap.cpp` | asks the router to open the port (UPnP); tested against a pretend router in `net_test` |
 | `game/client/` | menu, camera, drawing, HUD, sound |
 | `tools/make_assets.py`, `tools/make_sounds.py` | generate everything in `assets/` |
 

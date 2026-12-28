@@ -207,7 +207,7 @@ namespace rats::client {
         }
 
         struct Menu {
-            std::string rows[5];
+            std::vector<std::string> rows;
             float x, y, w, row_h;
         };
 
@@ -216,15 +216,51 @@ namespace rats::client {
             const Contract& c = contracts()[size_t(app.options.contract)];
             const bool blink = (SDL_GetTicks() / 500) % 2 == 0;
             const auto caret = [&](int row) { return app.menu_row == row && blink ? "_" : ""; };
-            m.rows[0] = format("Host:  < %s >", c.name);
-            m.rows[1] = format("Join a yard at:  %s%s", app.options.address.c_str(), caret(1));
-            m.rows[2] = format("Your name:  %s%s", app.options.name.c_str(), caret(2));
-            m.rows[3] = "Quit";
+            m.rows.push_back(format("Host:  < %s >", c.name));
+            m.rows.push_back(format("Join a yard at:  %s%s", app.options.address.c_str(), caret(1)));
+            m.rows.push_back(format("Your name:  %s%s", app.options.name.c_str(), caret(2)));
+            m.rows.push_back("Quit");
+            for (const Yard& y : app.finder.yards)       // NET-08
+                m.rows.push_back(format("Join %s's yard nearby  (%d of %d rats%s)", y.host.c_str(), y.players, tune::MAX_PLAYERS,
+                                        y.compatible ? "" : ", other version"));
             m.w = 620 * ui.k;
             m.x = ui.w / 2 - m.w / 2;
             m.y = ui.h * 0.42f;
-            m.row_h = 48 * ui.k;
+            m.row_h = (app.finder.yards.empty() ? 48 : 40) * ui.k;
             return m;
+        }
+    }
+
+    namespace {
+        // What a host has to tell friends (NET-11). internet is empty when nobody can come in that way.
+        struct Invite {
+            std::string internet, local, advice;
+        };
+        Invite invite(const App& app) {
+            const uint16_t port = app.options.port;
+            Invite v;
+            if (app.own_host) v.local = net::to_text({app.own_host, port}, tune::NET_PORT);
+            net::PortMapStatus s = net::portmap_status(&app.portmap);
+            if (app.options.staged()) s = {net::PortMapState::Open, {0x0A7100CBu, port}};     // 203.0.113.10, an example address
+            const std::string forward = format("Forward UDP port %d to %s in the router, or share a virtual LAN.", port,
+                                               v.local.empty() ? "this computer" : net::to_text({app.own_host, 0}, 0).c_str());
+            switch (s.state) {
+                case net::PortMapState::Idle: v.advice = "The router was not asked. " + forward; break;
+                case net::PortMapState::Searching: v.advice = "Asking the router to let friends in..."; break;
+                case net::PortMapState::NoRouter: v.advice = "No router offered to open the port (UPnP may be off). " + forward; break;
+                case net::PortMapState::Refused: v.advice = "The router refused to open the port. " + forward; break;
+                case net::PortMapState::Open:
+                    if (net::is_public(s.external.host)) {
+                        v.internet = net::to_text(s.external, tune::NET_PORT);
+                        v.advice = "The router lets friends in. Send them the internet address.";
+                    } else if (s.external.host) {
+                        v.advice = "Your provider shares one internet address among customers: friends cannot reach you directly. Share a virtual LAN.";
+                    } else {
+                        v.advice = format("The router opened UDP port %d but did not tell your internet address. Look it up and send it to friends.", s.external.port);
+                    }
+                    break;
+            }
+            return v;
         }
     }
 
@@ -294,13 +330,14 @@ namespace rats::client {
         }
         if (app->mode == Mode::Hosting && !app->options.staged())
             ui.text(14 * ui.k, ui.h - 24 * ui.k, 0.42f, WHITE,
-                    format("Hosting on UDP port %d: friends join with your IP address", app->options.port));
+                    net::portmap_status(&app->portmap).state == net::PortMapState::Searching ? "Asking the router to let friends in..." : "Esc: how friends join");
     }
 
     void menu_update(App* app, engine::Engine* e) {
         Ui ui(e);
         input::Input* in = &e->input;
-        constexpr int ROWS = 4;
+        const int ROWS = 4 + int(app->finder.yards.size());
+        app->menu_row = std::min(app->menu_row, ROWS - 1);
         if (input::action_pressed(in, ActUp)) app->menu_row = (app->menu_row + ROWS - 1) % ROWS;
         if (input::action_pressed(in, ActMenuDown)) app->menu_row = (app->menu_row + 1) % ROWS;
 
@@ -324,6 +361,14 @@ namespace rats::client {
             const size_t limit = app->menu_row == 1 ? 40 : 15;
             for (const char* c = in->text; *c; c++)
                 if (*c >= 32 && *c < 127 && field->size() < limit) field->push_back(*c);
+            if (input::action_pressed(in, ActPaste) && (SDL_GetModState() & SDL_KMOD_CTRL)) {
+                char* pasted = SDL_GetClipboardText();
+                std::string text;
+                for (const char* c = pasted; c && *c && text.size() < limit; c++)
+                    if (*c > 32 && *c < 127) text += *c;
+                SDL_free(pasted);
+                if (!text.empty()) *field = text;
+            }
             for (int i = 0; i < in->backspaces && !field->empty(); i++) field->pop_back();
         }
 
@@ -331,8 +376,13 @@ namespace rats::client {
         if (click && hover == 0 && in->mouse_x < m.x + 90 * ui.k) app->options.contract = (app->options.contract + 1) % count;
         else if (input::action_pressed(in, ActAccept) || click) {
             if (app->menu_row == 0) { start_hosting(app, e); return; }
-            if (app->menu_row == 1) { start_joining(app, e); return; }
+            if (app->menu_row == 1) { start_joining(app, e, app->options.address); return; }
             if (app->menu_row == 3) { spaghetti::engine::engine_quit(e); return; }
+            if (app->menu_row >= 4) {
+                const net::Address at = app->finder.yards[size_t(app->menu_row - 4)].address;
+                start_joining(app, e, net::to_text(at, app->options.port));
+                return;
+            }
         }
 
         ui.centred(ui.w / 2, ui.h * 0.08f + 4 * ui.k, 2.6f, INK, "SOVIET RATS");
@@ -343,12 +393,12 @@ namespace rats::client {
         for (int i = 0; i < ROWS; i++) {
             const float y = now.y + float(i) * now.row_h;
             if (app->menu_row == i) ui.rect(now.x, y, now.w, now.row_h - 4 * ui.k, RED);
-            ui.text(now.x + 16 * ui.k, y + 10 * ui.k, 0.65f, app->menu_row == i ? WHITE : INK, now.rows[i]);
+            ui.text(now.x + 16 * ui.k, y + 10 * ui.k, 0.65f, app->menu_row == i ? WHITE : INK, now.rows[size_t(i)]);
         }
         const Contract& c = contracts()[size_t(app->options.contract)];
         ui.label(ui.w / 2, now.y + float(ROWS) * now.row_h + 30 * ui.k, 0.48f, WHITE, wrap(c.order, 60));
         ui.label(ui.w / 2, ui.h - 50 * ui.k, 0.45f, WHITE,
-                 "Up/Down choose   Left/Right change contract   Enter confirm   type to edit address and name");
+                 "Up/Down choose   Left/Right change contract   Enter confirm   type or Ctrl+V to edit address and name");
         if (!app->message.empty()) ui.label(ui.w / 2, ui.h * 0.33f, 0.6f, RED, app->message);
     }
 
@@ -359,21 +409,39 @@ namespace rats::client {
         ui.centred(ui.w / 2, ui.h * 0.32f, 1.4f, WHITE, "TEA BREAK");
         ui.centred(ui.w / 2, ui.h * 0.32f + 64 * ui.k, 0.5f, MUSTARD,
                    app->mode == Mode::Hosting ? "(the others keep working)" : "(the work goes on without you)");
-        const char* rows[2] = {"Back to work", "Leave the yard"};
-        if (input::action_pressed(in, ActUp) || input::action_pressed(in, ActMenuDown)) app->menu_row ^= 1;
-        const float w = 300 * ui.k, h = 46 * ui.k, x = ui.w / 2 - w / 2;
+        enum Choice { Back, CopyInternet, CopyLocal, Leave };
+        std::vector<std::pair<Choice, std::string>> rows{{Back, "Back to work"}};
+        Invite v;
+        if (app->mode == Mode::Hosting) {
+            v = invite(*app);
+            if (!v.internet.empty()) rows.push_back({CopyInternet, "Copy internet address:  " + v.internet});
+            if (!v.local.empty()) rows.push_back({CopyLocal, "Copy same-network address:  " + v.local});
+        }
+        rows.push_back({Leave, "Leave the yard"});
+        const int count = int(rows.size());
+        if (input::action_pressed(in, ActUp)) app->menu_row = (app->menu_row + count - 1) % count;
+        if (input::action_pressed(in, ActMenuDown)) app->menu_row = (app->menu_row + 1) % count;
+        app->menu_row = std::min(app->menu_row, count - 1);
+        const float w = 560 * ui.k, h = 46 * ui.k, x = ui.w / 2 - w / 2;
         int hover = -1;
-        for (int i = 0; i < 2; i++) {
-            const float y = ui.h * 0.5f + float(i) * (h + 8 * ui.k);
+        for (int i = 0; i < count; i++) {
+            const float y = ui.h * 0.46f + float(i) * (h + 8 * ui.k);
             if (in->mouse_x >= x && in->mouse_x <= x + w && in->mouse_y >= y && in->mouse_y < y + h) {
                 hover = i;
                 app->menu_row = i;
             }
             ui.rect(x, y, w, h, app->menu_row == i ? RED : PAPER);
-            ui.centred(ui.w / 2, y + 10 * ui.k, 0.65f, app->menu_row == i ? WHITE : INK, rows[i]);
+            ui.centred(ui.w / 2, y + 10 * ui.k, 0.65f, app->menu_row == i ? WHITE : INK, rows[size_t(i)].second);
         }
+        const float below = ui.h * 0.46f + float(count) * (h + 8 * ui.k) + 14 * ui.k;
+        if (!v.advice.empty()) ui.label(ui.w / 2, below, 0.5f, WHITE, wrap(v.advice, 70));
+        if (!app->notice.empty()) ui.label(ui.w / 2, below + 70 * ui.k, 0.5f, GREEN, app->notice);
         if (input::action_pressed(in, ActAccept) || (in->mouse_clicked && hover >= 0)) {
-            if (app->menu_row == 0) {
+            const Choice choice = rows[size_t(app->menu_row)].first;
+            if (choice == CopyInternet || choice == CopyLocal) {
+                app->notice = SDL_SetClipboardText((choice == CopyInternet ? v.internet : v.local).c_str())
+                            ? "Copied. Friends paste it into \"Join a yard at\" with Ctrl+V." : "Could not copy it.";
+            } else if (choice == Back) {
                 app->paused = false;
                 SDL_SetWindowRelativeMouseMode(renderer::renderer_window(&e->renderer), true);
             } else {

@@ -22,9 +22,18 @@ To hand the game to friends, make a self-contained folder and zip it:
 
 ## Play together
 
-One player picks **Host a contract**. The others enter the host's IP address under **Join a yard**.
-The game uses **UDP port 27015**: allow it in the Windows firewall. Over the internet the host must
-forward that port, or everyone joins the same virtual LAN.
+One player picks a contract under **Host**. Everybody needs the same version of the game, and the host must allow it
+in the Windows firewall when asked.
+
+- **Same network:** the yard shows up at the bottom of the others' menu. Pick it.
+- **Over the internet:** the game asks the host's router to open the port (UPnP) for as long as the yard is open. The host
+  presses **Esc**, picks **Copy internet address** and sends it to the friends, who paste it under **Join a yard at** with Ctrl+V.
+- **If the router will not:** the Esc screen says why. Allow UPnP for this computer in the router's settings, forward
+  **UDP port 27015** by hand, or have everyone join the same virtual LAN. If the provider shares one internet address among
+  customers (common with cable and fibre), only the virtual LAN works.
+
+Whoever loses the connection is let back in automatically if it returns within about 25 seconds.
+`--no-upnp` leaves the router alone.
 
 ## How to build a wall
 

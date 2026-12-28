@@ -12,9 +12,9 @@ namespace rats {
     namespace net = spaghetti::net;
 
     constexpr uint32_t PROTOCOL_MAGIC = 0x53544152;   // "RATS"
-    constexpr uint16_t PROTOCOL_VERSION = 3;
+    constexpr uint16_t PROTOCOL_VERSION = 4;
 
-    enum class Msg : uint8_t { Hello = 1, Welcome, Reject, Input, Snapshot, Bye };
+    enum class Msg : uint8_t { Hello = 1, Welcome, Reject, Input, Snapshot, Bye, Part, Query, Yard };
 
     void write_state(std::vector<uint8_t>* out, const GameState& s, uint32_t tick, uint32_t ack);
     bool read_state(const uint8_t* data, size_t size, GameState* s, uint32_t* tick, uint32_t* ack);
@@ -31,6 +31,7 @@ namespace rats {
         Sim* sim = nullptr;
         std::vector<Peer> peers;
         uint32_t tick = 0;
+        uint32_t id = 0;                 // tells yards apart that answer from several addresses
     };
 
     bool host_start(Host* h, Sim* sim, uint16_t port);
@@ -50,12 +51,37 @@ namespace rats {
         uint32_t tick = 0;
         uint32_t ack = 0;                // newest input the host has applied
         double last_heard = 0.0, last_hello = 0.0;
+        bool rejoining = false;          // was in, lost the host, knocks again
+
+        // the snapshot being put together from parts
+        uint32_t part_tick = 0, parts_here = 0;     // a bit per part
+        std::vector<uint8_t> parts;
+        size_t parts_size = 0;
     };
 
+    // "address" or "address:port"; port is the one to use when none is given.
+    bool split_address(const std::string& text, std::string* host, uint16_t* port);
     bool client_connect(Client* c, const char* host, uint16_t port, const char* name, double now);
     bool client_receive(Client* c, double now);  // true when a newer snapshot arrived
     void client_send_input(Client* c, uint32_t seq, const PlayerInput& in);
     void client_close(Client* c);
+
+    // Yards on the same network (NET-08), found by broadcast.
+    struct Yard {
+        net::Address address;
+        uint32_t id = 0;
+        std::string host;                // name of the hosting rat
+        int players = 0;
+        bool compatible = true;
+        double heard = 0.0;
+    };
+    struct Finder {
+        net::Socket socket;
+        double last_query = -100.0;
+        std::vector<Yard> yards;
+    };
+    void finder_update(Finder* f, uint16_t port, double now);   // call every frame while looking
+    void finder_close(Finder* f);
 
     // Client-side prediction of the local rat (NET-05): a private physics world with the yard and
     // kinematic stand-ins for the things the host reports.

@@ -6,6 +6,7 @@
 
 #include <spaghetti/audio.hpp>
 #include <spaghetti/engine.hpp>
+#include <spaghetti/portmap.hpp>
 
 #include "session.hpp"
 
@@ -17,7 +18,7 @@ namespace rats::client {
 
     enum Action {
         ActJump, ActSprint, ActGrab, ActThrow, ActUse, ActRotate, ActDown, ActRespawn, ActMenu, ActHelp,
-        ActUp, ActLeft, ActRight, ActAccept, ActMenuDown
+        ActUp, ActLeft, ActRight, ActAccept, ActMenuDown, ActPaste
     };
     enum Axis { AxMoveX, AxMoveY, AxLookX, AxLookY };
 
@@ -28,8 +29,9 @@ namespace rats::client {
         uint16_t port = tune::NET_PORT;
         int contract = 0;
         bool host = false, join = false;
+        bool upnp = true;              // ask the router to let friends in
         std::string screenshot;        // render a staged scene to this BMP and quit
-        std::string view = "yard";     // menu | yard | site | crane | eyes | cab | seat | haul | truck | cargo | mold | river | hill | dacha | grave
+        std::string view = "yard";     // menu | yard | site | crane | eyes | cab | seat | haul | truck | cargo | mold | river | hill | dacha | grave | invite
         float seconds = 0.0f;          // > 0: hidden window, quit after this long (automated runs)
         bool hidden() const { return seconds > 0.0f || !screenshot.empty(); }
         bool staged() const { return !screenshot.empty() && seconds <= 0.0f; }
@@ -56,6 +58,9 @@ namespace rats::client {
         std::unique_ptr<Sim> sim;          // hosting
         Host host;
         Client net;                        // joined
+        net::PortMap portmap;              // hosting: the router's part (NET-11)
+        uint32_t own_host = 0;             // our address on the local network
+        Finder finder;                     // menu: yards on the same network
         Predictor predictor;
         int local = 0;                     // our player index
 
@@ -88,9 +93,14 @@ namespace rats::client {
         // menu
         int menu_row = 0;
         std::string message;               // why the last session ended
+        std::string notice;                // pause screen: what was copied
         float last_mouse_x = -1.0f, last_mouse_y = -1.0f;
         int frames = 0;
     };
+
+    // Name and last address, kept between runs.
+    void load_settings(Options* o);
+    void save_settings(const Options& o);
 
     bool app_load(App* app, engine::Engine* e);
     engine::GameHooks app_hooks(App* app);
@@ -104,6 +114,6 @@ namespace rats::client {
     void pause_update(App* app, engine::Engine* e);
     // app.cpp
     bool start_hosting(App* app, engine::Engine* e);
-    void start_joining(App* app, engine::Engine* e);
+    void start_joining(App* app, engine::Engine* e, const std::string& address);
     void leave_session(App* app, engine::Engine* e, const char* why);
 }

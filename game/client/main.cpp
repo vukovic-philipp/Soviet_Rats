@@ -8,11 +8,12 @@ namespace {
     const char* USAGE =
         "Soviet Rats\n"
         "  --host [contract 1-6]   start hosting at once\n"
-        "  --join <address>        join a host at once\n"
+        "  --join <address[:port]> join a host at once\n"
         "  --name <name>\n"
         "  --port <udp port>       default 27015\n"
+        "  --no-upnp               do not ask the router to open the port when hosting\n"
         "  --assets <folder>\n"
-        "  --screenshot <file.bmp> [--view menu|yard|site|crane|eyes|cab|seat|haul|truck|cargo|mold|river|hill|dacha|grave]   render a staged scene and quit\n"
+        "  --screenshot <file.bmp> [--view menu|yard|site|crane|eyes|cab|seat|haul|truck|cargo|mold|river|hill|dacha|grave|invite]   render a staged scene and quit\n"
         "  --seconds <n>           hidden window, quit after n seconds (automated checks)\n";
 
     bool exists(const std::string& path) { return SDL_GetPathInfo(path.c_str(), nullptr); }
@@ -31,6 +32,7 @@ namespace {
 int main(int argc, char** argv) {
     rats::client::App app;
     rats::client::Options& o = app.options;
+    rats::client::load_settings(&o);
     o.assets = find_assets();
     for (int i = 1; i < argc; i++) {
         const auto is = [&](const char* flag) { return std::strcmp(argv[i], flag) == 0; };
@@ -44,6 +46,7 @@ int main(int argc, char** argv) {
             o.address = v;
         } else if (is("--name") && (v = value())) o.name = v;
         else if (is("--port") && (v = value())) o.port = uint16_t(std::atoi(v));
+        else if (is("--no-upnp")) o.upnp = false;
         else if (is("--assets") && (v = value())) o.assets = v;
         else if (is("--screenshot") && (v = value())) o.screenshot = v;
         else if (is("--view") && (v = value())) o.view = v;

@@ -70,4 +70,6 @@ namespace rats::tune {
     constexpr unsigned short NET_PORT = 27015;
     constexpr int   SNAPSHOT_HZ = 30;
     constexpr float NET_TIMEOUT = 5.0f;
+    constexpr float NET_REJOIN = 20.0f;               // a client that lost the host keeps knocking this long
+    constexpr int   NET_DATAGRAM = 1200;              // larger snapshots travel in parts: VPNs and routers drop IP fragments
 }
