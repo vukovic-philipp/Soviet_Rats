@@ -3,6 +3,7 @@
 #include <cstring>
 
 #include "app.hpp"
+#include "lang.hpp"
 
 namespace {
     const char* USAGE =
@@ -12,10 +13,11 @@ namespace {
         "  --name <name>\n"
         "  --port <udp port>       default 27015\n"
         "  --no-upnp               do not ask the router to open the port when hosting\n"
-        "  --settings <file>       keep name, address and volumes there\n"
+        "  --settings <file>       keep name, address and all settings there\n"
+        "  --lang en|de|fr|ru|ro   language of the interface\n"
         "  --assets <folder>\n"
         "  --screenshot <file.bmp> [--view menu|yard|site|crane|eyes|cab|seat|haul|truck|cargo|mold|river|hill|dacha|grave|invite|beacon|road|\n"
-        "                          bureau|computer|paper|tundra|steppe|giant|climb|crash|container|sound|rack]   render a staged scene and quit\n"
+        "                          bureau|computer|paper|tundra|steppe|giant|climb|crash|container|sound|rack|settings|language|controls]   render a staged scene and quit\n"
         "  --seconds <n>           hidden window, quit after n seconds (automated checks)\n";
 
     bool exists(const std::string& path) { return SDL_GetPathInfo(path.c_str(), nullptr); }
@@ -52,6 +54,10 @@ int main(int argc, char** argv) {
         else if (is("--port") && (v = value())) o.port = uint16_t(std::atoi(v));
         else if (is("--no-upnp")) o.upnp = false;
         else if (is("--settings") && (v = value())) o.settings = v;
+        else if (is("--lang") && (v = value())) {
+            rats::client::Lang l;
+            if (rats::client::language_from(v, &l)) rats::client::set_language(l);
+        }
         else if (is("--assets") && (v = value())) o.assets = v;
         else if (is("--screenshot") && (v = value())) o.screenshot = v;
         else if (is("--view") && (v = value())) o.view = v;

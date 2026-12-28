@@ -106,7 +106,7 @@ namespace spaghetti::renderer {
     void renderer_clear_lights(Renderer* r);
     void renderer_keep_lights(Renderer* r, int count);     // forgets all but the first ones
 
-    // Loads a .ttf and registers it as `name` (Latin-1 glyphs, rasterised once at `bake_px` pixels; use a
+    // Loads a .ttf and registers it as `name` (Latin and Cyrillic glyphs, rasterised once at `bake_px` pixels; use a
     // value >= TEXT_BASE_PX * the largest scale you plan to draw at). Fonts live until renderer_destroy.
     // The first font loaded is the UI font. Returns false and logs on failure.
     bool renderer_load_font(Renderer* r, const char* path, const char* name, float bake_px = 64.0f);

@@ -112,8 +112,11 @@ the machine's tool, **L** switches the beacon lights, **F5** has it towed home.
 
 A gamepad works too.
 
-**Sound** in the menu and on the Esc screen sets the volume of engines, machines, signals, rats and things, and the
-surroundings separately. The game remembers it.
+**Settings** in the menu and on the Esc screen has three parts, and the game remembers all of them:
+
+- **Sound:** separate volumes for engines, machines, signals, rats and things, and the surroundings
+- **Language:** English, German, French, Russian, Romanian. Everybody in a yard can use their own.
+- **Controls and picture:** mouse speed, inverted view, full screen
 
 ## Status
 

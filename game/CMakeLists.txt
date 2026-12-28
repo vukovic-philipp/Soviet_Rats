@@ -20,13 +20,16 @@ if (NOT MSVC)
     target_compile_options(rats_net PRIVATE -Wall -Wextra)
 endif ()
 
+add_library(rats_text STATIC client/lang.cpp)       # translations: no dependencies, so tests can check them
+target_include_directories(rats_text PUBLIC client)
+
 add_executable(SovietRats
         client/main.cpp
         client/app.cpp
         client/scene.cpp
         client/hud.cpp
 )
-target_link_libraries(SovietRats PRIVATE rats_net)
+target_link_libraries(SovietRats PRIVATE rats_net rats_text)
 if (NOT MSVC)
     target_compile_options(SovietRats PRIVATE -Wall -Wextra)
 endif ()

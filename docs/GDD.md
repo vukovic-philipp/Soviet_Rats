@@ -1,6 +1,6 @@
 # Soviet Rats - Game Design Document
 
-Version 0.9 · 2026-12-28
+Version 0.10 · 2026-12-28
 
 This document is the single source of truth for what the game is. It is written to be worked from by AI agents
 as well as people. `AGENTS.md` says how to build and test. This file says what to build.
@@ -252,7 +252,9 @@ Loops: drum, steam, hydraulics, tyres, tracks, reversing alarm, and one engine p
 
 | ID | Requirement | Pri | Check |
 |---|---|---|---|
-| UI-01 | A sound screen, reached from the menu and the pause screen, sets the volume in steps of 10 % for everything and separately for engines, machines, signals, rats and things, and surroundings. Every sound belongs to one category. Changes are heard at once and kept between runs. | SHOULD | P |
+| UI-01 | A sound screen in the settings (UI-02) sets the volume in steps of 10 % for everything and separately for engines, machines, signals, rats and things, and surroundings. Every sound belongs to one category. Changes are heard at once and kept between runs. | SHOULD | P |
+| UI-02 | Settings, reached from the menu and the pause screen, with a screen for each subject: sound, language, controls and picture (mouse speed, inverted view, full screen). Kept between runs. | SHOULD | P |
+| UI-03 | The interface speaks English (default), German, French, Russian and Romanian, chosen by each player for themselves. Every text exists in every language, plurals follow its rules. | SHOULD | H (complete), P (reads well) |
 
 ## 10. Controls
 

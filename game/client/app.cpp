@@ -1,4 +1,5 @@
 #include "app.hpp"
+#include "lang.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -205,11 +206,14 @@ namespace rats::client {
         void init(engine::Engine* e, void* user) {
             App* app = static_cast<App*>(user);
             bind_inputs(&e->input);
+            if (app->options.fullscreen) apply_fullscreen(app, e);
             if (!app_load(app, e)) { engine::engine_quit(e); return; }
             SDL_StartTextInput(renderer::renderer_window(&e->renderer));
 
             if (app->options.staged()) {
-                app->show_help = false;
+                app->show_help = app->options.view == "seat";
+                const std::pair<const char*, Screen> screens[] = {{"settings", Screen::Settings}, {"sound", Screen::Sound}, {"language", Screen::Language}, {"controls", Screen::Controls}};
+                for (const auto& [name, screen] : screens) if (app->options.view == name) app->screen = screen;
                 if (app->options.view == "menu") {
                     Yard y;
                     y.host = "Olga";
@@ -217,8 +221,7 @@ namespace rats::client {
                     app->finder.yards = {y};
                 }
                 if (app->options.view != "menu" && start_hosting(app, e)) stage_scene(app);
-                app->paused = app->options.view == "invite" || app->options.view == "sound";
-                app->sound_open = app->options.view == "sound";
+                app->paused = app->options.view == "invite" || app->screen != Screen::None;
                 return;
             }
             if (app->options.host) start_hosting(app, e);
@@ -229,11 +232,12 @@ namespace rats::client {
         void gather_input(App* app, engine::Engine* e, float dt) {
             const input::Input* in = &e->input;
             const bool blocked = app->paused;
+            const float speed = float(app->options.mouse) / 5.0f, up = app->options.invert ? -1.0f : 1.0f;
             const bool at_desk = app->current.bureau && app->current.desk.user == app->local;
             if (!blocked && !at_desk) {
-                app->yaw += in->mouse_dx * MOUSE_SENSITIVITY + input::axis_value(in, AxLookX) * PAD_LOOK_SPEED * dt;
-                app->pitch = glm::clamp(app->pitch - in->mouse_dy * MOUSE_SENSITIVITY
-                                                   - input::axis_value(in, AxLookY) * PAD_LOOK_SPEED * dt, -1.5f, 1.5f);
+                app->yaw += in->mouse_dx * MOUSE_SENSITIVITY * speed + input::axis_value(in, AxLookX) * PAD_LOOK_SPEED * dt;
+                app->pitch = glm::clamp(app->pitch - up * in->mouse_dy * MOUSE_SENSITIVITY * speed
+                                                   - up * input::axis_value(in, AxLookY) * PAD_LOOK_SPEED * dt, -1.5f, 1.5f);
                 if (app->yaw > glm::pi<float>()) app->yaw -= glm::two_pi<float>();
                 if (app->yaw < -glm::pi<float>()) app->yaw += glm::two_pi<float>();
             }
@@ -546,14 +550,15 @@ namespace rats::client {
             app->frames++;
             app->scene.used = 0;
 
+            const bool in_settings = app->screen != Screen::None;    // what is opened below starts with the next frame
             if (app->mode == Mode::Menu) {
                 if (!app->options.hidden()) finder_update(&app->finder, app->options.port, app->clock);
-                if (app->sound_open && input::action_pressed(&e->input, ActMenu)) close_sound(app);
-                if (!app->sound_open) menu_update(app, e);
+                if (in_settings && input::action_pressed(&e->input, ActMenu)) settings_back(app);
+                if (!in_settings) menu_update(app, e);
             } else {
                 gather_input(app, e, dt);
-                if (input::action_pressed(&e->input, ActMenu) && app->sound_open) {
-                    close_sound(app);
+                if (input::action_pressed(&e->input, ActMenu) && in_settings) {
+                    settings_back(app);
                 } else if (input::action_pressed(&e->input, ActMenu)) {
                     app->paused = !app->paused;
                     app->menu_row = 0;
@@ -615,13 +620,13 @@ namespace rats::client {
                 } else {
                     float w, h;
                     renderer::renderer_ui_size(&e->renderer, &w, &h);
-                    const char* text = app->net.rejoining ? "Lost the host. Knocking again..." : "Knocking on the gate...";
+                    const char* text = app->net.rejoining ? tr("Lost the host. Knocking again...") : tr("Knocking on the gate...");
                     renderer::renderer_ui_text(&e->renderer, w / 2 - renderer::renderer_ui_text_width(&e->renderer, 1.0f, text) / 2, h / 2, 1.0f, {1, 1, 1, 1}, text);
                 }
-                if (app->paused && !app->sound_open) pause_update(app, e);
+                if (app->paused && !in_settings) pause_update(app, e);
             }
-            if (app->sound_open) sound_update(app, e);
-            loop(app, app->loop_ambient, VolSurroundings, app->mode != Mode::Menu || app->sound_open, 0.5f);
+            if (in_settings && app->screen != Screen::None) settings_update(app, e);
+            loop(app, app->loop_ambient, VolSurroundings, app->mode != Mode::Menu || app->screen == Screen::Sound, 0.5f);
 
             // hide whatever the pool did not hand out this frame
             for (size_t i = app->scene.used; i < app->scene.pool.size(); i++) app->scene.pool[i]->visible = false;
@@ -691,7 +696,7 @@ namespace rats::client {
         app->sim.reset();
         app->mode = Mode::Menu;
         app->paused = false;
-        app->sound_open = false;
+        app->screen = Screen::None;
         app->message = why;
         app->menu_row = 0;
         mouse_capture(e, false);
@@ -713,6 +718,14 @@ namespace rats::client {
         if (std::getline(in, line) && !line.empty()) o->name = line.substr(0, 15);
         if (std::getline(in, line) && !line.empty()) o->address = line.substr(0, 40);
         for (int step, i = 0; i < VolCount && in >> step; i++) o->volume[i] = glm::clamp(step, 0, 10);
+        in.clear();
+        for (std::string key, value; in >> key >> value;) {
+            Lang l;
+            if (key == "language" && language_from(value, &l)) set_language(l);
+            if (key == "mouse") o->mouse = glm::clamp(std::atoi(value.c_str()), 1, 10);
+            if (key == "invert") o->invert = value == "1";
+            if (key == "fullscreen") o->fullscreen = value == "1";
+        }
     }
 
     void save_settings(const Options& o) {
@@ -720,7 +733,7 @@ namespace rats::client {
         std::ofstream out(o.settings.empty() ? settings_path() : o.settings);
         out << o.name << "\n" << o.address << "\n";
         for (int step : o.volume) out << step << " ";
-        out << "\n";
+        out << "\nlanguage " << language_code(language()) << "\nmouse " << o.mouse << "\ninvert " << int(o.invert) << "\nfullscreen " << int(o.fullscreen) << "\n";
     }
 
     float volume_of(const App* app, Volume v) {
@@ -734,10 +747,16 @@ namespace rats::client {
         if (i < app->sounds.size()) play(app, app->sounds[i], v, 0.8f);
     }
 
-    void close_sound(App* app) {
-        app->sound_open = false;
-        app->sound_drag = -1;
+    void settings_back(App* app) {
+        const Screen from = app->screen;
+        app->screen = from == Screen::Settings ? Screen::None : Screen::Settings;
+        app->set_row = from == Screen::Settings ? 0 : int(from) - int(Screen::Sound);    // where we came from
+        app->set_drag = -1;
         save_settings(app->options);
+    }
+
+    void apply_fullscreen(App* app, engine::Engine* e) {
+        if (!app->options.hidden()) SDL_SetWindowFullscreen(renderer::renderer_window(&e->renderer), app->options.fullscreen);
     }
 
     void load_ledger(Ledger* l) {

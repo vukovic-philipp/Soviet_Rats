@@ -169,7 +169,6 @@ namespace rats {
     uint16_t find_grab_target(const GameState& s, int player, glm::vec3* grip = nullptr);
     // How fast a rat still walks with the load it is dragging.
     float carry_speed(const Player& p);
-    std::string interaction_prompt(const GameState& s, const Interaction& i);
 
     // --- movement (shared with client-side prediction) --------------------------------------------
     struct RatMotion {

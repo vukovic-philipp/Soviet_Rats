@@ -1,6 +1,8 @@
 #include "font.hpp"
 
 #include <cstring>
+#include <iterator>
+#include <vector>
 
 #define STB_TRUETYPE_IMPLEMENTATION
 #include <stb_truetype.h>
@@ -24,12 +26,22 @@ namespace spaghetti::font {
 
         // Grow the atlas until every glyph fits.
         std::vector<unsigned char> pixels;
-        stbtt_bakedchar baked[CHAR_COUNT];
-        uint32_t dim = 256;
+        std::vector<stbtt_packedchar> baked(CHAR_COUNT);
+        stbtt_pack_range ranges[std::size(RANGES)]{};
+        for (size_t i = 0, at = 0; i < std::size(RANGES); at += size_t(RANGES[i++].count)) {
+            ranges[i].font_size = bake_px;
+            ranges[i].first_unicode_codepoint_in_range = RANGES[i].first;
+            ranges[i].num_chars = RANGES[i].count;
+            ranges[i].chardata_for_range = baked.data() + at;
+        }
+        uint32_t dim = 512;
         for (;; dim *= 2) {
             pixels.assign(size_t(dim) * dim, 0);
-            const int used = stbtt_BakeFontBitmap(ttf, 0, bake_px, pixels.data(), int(dim), int(dim), FIRST_CHAR, CHAR_COUNT, baked);
-            if (used > 0 && used <= int(dim) - 3) break;   // the bottom rows hold the white patch
+            stbtt_pack_context pack;
+            if (!stbtt_PackBegin(&pack, pixels.data(), int(dim), int(dim) - 4, int(dim), 1, nullptr)) { SDL_free(file); return false; }
+            const bool fits = stbtt_PackFontRanges(&pack, ttf, 0, ranges, int(std::size(RANGES)));
+            stbtt_PackEnd(&pack);
+            if (fits) break;                               // the bottom rows hold the white patch
             if (dim >= 4096) { SDL_Log("Font %s does not fit a 4096 atlas at %.0f px", path, bake_px); SDL_free(file); return false; }
         }
 
@@ -47,7 +59,7 @@ namespace spaghetti::font {
         SDL_free(file);
 
         for (int i = 0; i < CHAR_COUNT; i++) {
-            const stbtt_bakedchar& b = baked[i];
+            const stbtt_packedchar& b = baked[size_t(i)];
             f->glyphs[i] = { float(b.x0), float(b.y0), float(b.x1), float(b.y1), b.xoff, b.yoff, b.xadvance };
         }
 
@@ -93,6 +105,16 @@ namespace spaghetti::font {
         SDL_SubmitGPUCommandBuffer(cmd);
         SDL_ReleaseGPUTransferBuffer(g->device, transfer);
         return true;
+    }
+
+    const Glyph& font_glyph(const Font* f, uint32_t cp) {
+        if (cp == 0x21A || cp == 0x21B) cp -= 0x21A - 0x162;     // T with comma: Roboto only has it under its cedilla number
+        int at = 0;
+        for (const Range& r : RANGES) {
+            if (cp >= uint32_t(r.first) && cp < uint32_t(r.first + r.count)) return f->glyphs[at + int(cp) - r.first];
+            at += r.count;
+        }
+        return f->glyphs['?' - RANGES[0].first];
     }
 
     void font_destroy(Font* f, gpu::GPU* g) {

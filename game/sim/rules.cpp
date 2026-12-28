@@ -483,26 +483,6 @@ namespace rats {
 
     float carry_speed(const Player& p) { return p.held ? 1.0f - 0.78f * glm::clamp(p.drag, 0.0f, 1.0f) : 1.0f; }
 
-    std::string interaction_prompt(const GameState& s, const Interaction& i) {
-        switch (i.act) {
-            case Act::TakeCement: return "take a cement sack";
-            case Act::TakeSand: return "shovel some sand";
-            case Act::TakeGravel: return "scoop some gravel";
-            case Act::TakeRebar: return "take rebar";
-            case Act::FillWater: return "fill the bucket with water";
-            case Act::StartMixer: return "start the drum";
-            case Act::FillConcrete: return "fill the bucket with concrete";
-            case Act::MoldType: return std::string("change mold (now: ") + kind_name(s.molds[i.index].type) + ")";
-            case Act::Demold: return std::string("demold the ") + kind_name(s.molds[i.index].type);
-            case Act::Steam: return "hold to open the steam valve";
-            case Act::Mortar: return "mortar the panel";
-            case Act::Computer: return "sit down at the computer";
-            case Act::LockedDoor: return "try the door";
-            case Act::Drive: return std::string("drive the ") + vehicle_name(i.index);
-            default: return "";
-        }
-    }
-
     // --- movement ---------------------------------------------------------------------------------
     bool rat_move(physics::World* w, physics::Character* c, RatMotion* m, const PlayerInput& in,
                   bool frozen, float speed_factor, float dt, uint32_t ignore_body, glm::vec3* out_vel) {

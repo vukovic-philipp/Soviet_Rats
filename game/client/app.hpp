@@ -25,6 +25,9 @@ namespace rats::client {
     // UI-01: what the player can turn down on its own. Everything scales the others.
     enum Volume { VolEverything, VolEngines, VolMachines, VolSignals, VolEffects, VolSurroundings, VolCount };
 
+    // UI-02: which settings screen lies over the menu or the pause screen.
+    enum class Screen { None, Settings, Sound, Language, Controls };
+
     struct Options {
         std::string assets = "assets";
         std::string name = "Comrade";
@@ -33,11 +36,14 @@ namespace rats::client {
         int level = BUREAU;            // where a hosted game starts: the bureau or a contract's site
         bool host = false, join = false;
         int volume[VolCount] = {10, 10, 10, 10, 10, 10};   // steps of ten percent
+        int mouse = 5;                 // speed in steps of 20 %
+        bool invert = false;           // mouse and stick: up is down
+        bool fullscreen = false;
         std::string settings;          // file to keep name, address and volumes in; empty = the usual one
         bool upnp = true;              // ask the router to let friends in
         std::string screenshot;        // render a staged scene to this BMP and quit
         std::string view = "yard";     // menu | yard | site | crane | eyes | cab | seat | haul | truck | cargo | mold | river | hill | dacha | grave | invite | beacon | road
-                                       // bureau | computer | paper | tundra | steppe | giant | climb | crash | container | sound
+                                       // bureau | computer | paper | tundra | steppe | giant | climb | crash | container | sound | rack | settings | language | controls
         float seconds = 0.0f;          // > 0: hidden window, quit after this long (automated runs)
         bool hidden() const { return seconds > 0.0f || !screenshot.empty(); }
         bool staged() const { return !screenshot.empty() && seconds <= 0.0f; }
@@ -112,8 +118,8 @@ namespace rats::client {
 
         // menu
         int menu_row = 0;
-        bool sound_open = false;           // the volume screen, over the menu or the pause screen
-        int sound_row = 0, sound_drag = -1;
+        Screen screen = Screen::None;
+        int set_row = 0, set_drag = -1;    // chosen row, and the bar being dragged
         std::string message;               // why the last session ended
         std::string notice;                // pause screen: what was copied
         float last_mouse_x = -1.0f, last_mouse_y = -1.0f;
@@ -137,11 +143,13 @@ namespace rats::client {
     void draw_hud(App* app, engine::Engine* e, const GameState& view);
     void menu_update(App* app, engine::Engine* e);
     void pause_update(App* app, engine::Engine* e);
-    void sound_update(App* app, engine::Engine* e);
+    void settings_update(App* app, engine::Engine* e);
+    void open_settings(App* app, input::Input* in, Screen screen);
     // app.cpp
     float volume_of(const App* app, Volume v);      // 0..1, as the ear hears it
     void preview_volume(App* app, Volume v);        // plays an example
-    void close_sound(App* app);
+    void settings_back(App* app);                   // to the screen before, saving everything
+    void apply_fullscreen(App* app, engine::Engine* e);
     bool start_hosting(App* app, engine::Engine* e);
     void start_joining(App* app, engine::Engine* e, const std::string& address);
     void leave_session(App* app, engine::Engine* e, const char* why);

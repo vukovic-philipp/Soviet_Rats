@@ -101,9 +101,8 @@ namespace spaghetti::renderer {
         const char* p = text;
         for (Uint32 cp; (cp = SDL_StepUTF8(&p, nullptr)) != 0;) {
             if (cp == '\n') { cx = x; baseline += f->line_height * k; continue; }
-            if (cp < font::FIRST_CHAR) continue;
-            if (cp >= font::FIRST_CHAR + font::CHAR_COUNT) cp = '?';
-            const font::Glyph& g = f->glyphs[cp - font::FIRST_CHAR];
+            if (cp < 32) continue;
+            const font::Glyph& g = font::font_glyph(f, cp);
             if (g.x1 > g.x0 && g.y1 > g.y0) {
                 const float x0 = cx + g.xoff * k, y0 = baseline + g.yoff * k;
                 quad(r->impl, f, x0, y0, x0 + (g.x1 - g.x0) * k, y0 + (g.y1 - g.y0) * k,
@@ -121,9 +120,8 @@ namespace spaghetti::renderer {
         const char* p = text;
         for (Uint32 cp; (cp = SDL_StepUTF8(&p, nullptr)) != 0;) {
             if (cp == '\n') { line = 0.0f; continue; }
-            if (cp < font::FIRST_CHAR) continue;
-            if (cp >= font::FIRST_CHAR + font::CHAR_COUNT) cp = '?';
-            line += f->glyphs[cp - font::FIRST_CHAR].xadvance * k;
+            if (cp < 32) continue;
+            line += font::font_glyph(f, cp).xadvance * k;
             widest = std::max(widest, line);
         }
         return widest;
