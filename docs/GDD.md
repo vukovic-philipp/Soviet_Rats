@@ -13,8 +13,7 @@ as well as people. `AGENTS.md` says how to build and test. This file says what t
    Never renumber. Retire a requirement by striking it through and keeping the ID.
 2. Every tunable number lives in section 13 and in `game/sim/tuning.hpp`. Change both together.
    Do not put magic numbers anywhere else.
-3. Each requirement has an acceptance check. **H** = verifiable headlessly (`sovietrats_tests` or
-   `--selftest`). **P** = needs a human playtest. Agents must not report a **P** item as verified.
+3. Each requirement has an acceptance check. **H** = verifiable headlessly (`sim_test`, `net_test`). **P** = needs a human playtest. Agents must not report a **P** item as verified.
 4. MUST = required for the first playable. SHOULD = expected, may slip. LATER = do not build yet.
 5. If code and document disagree, stop and reconcile them in the same change.
 
@@ -89,11 +88,11 @@ Sources are dispensers: interacting with empty paws spawns one item. A cap per i
 | PRD-02 | The mixer sign shows the current batch against the recipe `1 cement : 2 sand : 2 gravel : 1 water`. | MUST | P |
 | PRD-03 | Pulling the mixer lever runs the drum for `MIX_SECONDS`. A rat cranking (holding Use) halves the time. | MUST | H |
 | PRD-04 | Mix quality = 1 minus the ratio error against the recipe, clamped to [0, 1]. Below `MIX_MIN_QUALITY` the batch is slop: still usable, caps panel quality. | MUST | H |
-| PRD-05 | A finished batch fills concrete buckets: put an empty bucket at the spout and it fills. One batch = `BUCKETS_PER_BATCH` buckets. | MUST | H |
+| PRD-05 | A finished batch fills concrete buckets: put an empty bucket at the spout and it fills. A batch gives one bucket per `RECIPE_ITEMS / BUCKETS_PER_BATCH` ingredients, at least 1 and at most `BUCKETS_PER_BATCH`. | MUST | H |
 | PRD-06 | **Mold.** Choose the mold type by using the mold's selector while it is empty. | MUST | H |
 | PRD-07 | Drop a rebar bundle into an empty mold to reinforce it. Missing rebar costs `REBAR_PENALTY` quality. | MUST | H |
 | PRD-08 | Pouring: drop a full concrete bucket into the mold (or use it on the mold). The fill level rises visibly. The empty bucket comes back. | MUST | H |
-| PRD-09 | **Tamping.** While the concrete is wet, rats jumping on it remove air bubbles and raise quality up to the cap. | MUST | H |
+| PRD-09 | **Tamping.** While the concrete is wet, rats jumping on it remove air bubbles: `TAMP_PER_JUMP` quality each, up to `TAMP_MAX`. Slop (below `MIX_MIN_QUALITY`) cannot be tamped. Panel quality = 0.8 x mix + tamping - rebar penalty. | MUST | H |
 | PRD-10 | **Curing** takes `CURE_SECONDS` after the mold is full. The steam valve next to the mold speeds it up while held. | MUST | H |
 | PRD-11 | **Demold.** Using a cured mold ejects the panel as a heavy dynamic body and empties the mold. | MUST | H |
 | PRD-12 | Use the scrap bin to destroy a panel or item that is stuck or wrong. Guarantees P3. | MUST | H |
@@ -116,7 +115,7 @@ Module size: width `PANEL_W`, height `PANEL_H`, thickness `PANEL_T`.
 | ASM-01 | The building plan is a list of slots (type, position, yaw, storey). Unfilled slots show a translucent ghost. | MUST | H |
 | ASM-02 | A panel of the right type, released within `SNAP_DIST` and `SNAP_ANGLE` of its slot, snaps in and becomes static. | MUST | H |
 | ASM-03 | A slot is only open when the slots supporting it are filled (slab needs the walls below; upper walls need the slab). | MUST | H |
-| ASM-04 | **Crane.** A tower crane with a control box: the operator moves the trolley and hook with WASD and Space/Ctrl, and Use attaches or releases the panel under the hook. | MUST | H |
+| ASM-04 | **Crane.** A gantry crane over the molds and foundation with a control box: Use starts and stops operating, WASD and Space/Ctrl move the hook, Grab attaches or releases the panel under it, R turns it. | MUST | H |
 | ASM-05 | A placed panel is **loose** until mortared: use a mortar trowel (or filled mortar bucket) on it. A loose panel hit hard enough falls out of its slot. | SHOULD | H |
 | ASM-06 | Mortared panels are permanent. The contract completes when every slot is filled and mortared. | MUST | H |
 
@@ -147,7 +146,7 @@ One fenced construction yard, `YARD_HALF` metres each way, origin at the centre,
 - West: raw materials (cement pallet, sand, gravel, water tap, rebar rack)
 - Centre-west: mixer
 - Centre: two molds with steam valves
-- East: foundation with ghost slots, crane beside it
+- East: foundation with ghost slots, gantry crane spanning it and the molds
 - South: rat spawn, contract board hut, scrap bin
 - Around: fence, a few finished grey blocks and onion banners as backdrop
 
@@ -172,6 +171,7 @@ Synthesised by `tools/make_sounds.py`, original only: grab, drop/thud, splash, m
 | Action | Keyboard / mouse | Gamepad |
 |---|---|---|
 | Move | WASD | left stick |
+| Help on/off | F1 | - |
 | Camera | mouse | right stick |
 | Jump | Space | A |
 | Sprint | Shift | left stick press |
@@ -227,16 +227,25 @@ Invariants (do not break):
 | RAT_CARRY_FORCE | 900 | N |
 | RAT_WALK / RAT_SPRINT | 3.8 / 6.0 | m/s |
 | RAT_JUMP | 5.0 | m/s |
+| GRAB_REACH | 1.5 | m |
+| MORTAR_REACH | 2.8 | m |
 | REACH | 2.2 | m |
 | THROW_SPEED | 8 | m/s |
 | MIX_SECONDS | 8 | s |
 | MIX_MIN_QUALITY | 0.5 | - |
+| RECIPE_ITEMS | 6 | - |
+| MIXER_CAPACITY | 12 | items |
 | BUCKETS_PER_BATCH | 4 | - |
+| BUCKETS_PER_PANEL | 2 | - |
+| ITEMS_PER_KIND / MAX_PANELS | 8 / 20 | - |
 | REBAR_PENALTY | 0.25 | - |
-| TAMP_PER_JUMP | 0.05 | quality |
+| TAMP_PER_JUMP / TAMP_MAX | 0.05 / 0.2 | quality |
 | CURE_SECONDS / STEAM_MULTIPLIER | 25 / 2.5 | s / x |
 | SNAP_DIST / SNAP_ANGLE | 0.6 / 20 | m / deg |
 | LATE_PENALTY_PER_MIN | 0.1 | of base pay |
+| CRANE_SPEED / CRANE_LIFT_SPEED | 2.8 / 1.8 | m/s |
+| CRANE_HEIGHT / HOOK_MIN / HOOK_MAX | 7.2 / 0.5 / 6.8 | m |
+| CRANE_GRAB_RADIUS | 1.4 | m |
 | NET_PORT | 27015 | UDP |
 | SNAPSHOT_HZ | 30 | Hz |
 | NET_TIMEOUT | 5 | s |
@@ -259,7 +268,12 @@ Invariants (do not break):
 Character skinning, voice chat, matchmaking, destructible concrete fracture, interior furnishing,
 utilities (plumbing, wiring), console ports.
 
-## 16. Open questions for playtesting (P)
+## 16. Status (2026-12-28)
+
+Implemented: every MUST and SHOULD requirement above. CON-05 and NET-07 (LATER) are not.
+**H** checks live in `tests/sim_test.cpp` and `tests/net_test.cpp`. No **P** check has been done by a human.
+
+## 17. Open questions for playtesting (P)
 
 - Is `RAT_CARRY_FORCE` right: should one rat be able to drag a panel at all?
 - Is curing long enough to force parallel work, short enough not to bore?
