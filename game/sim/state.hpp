@@ -1,0 +1,131 @@
+#pragma once
+// The replicated game state: plain data, filled by the host's simulation and mirrored to clients.
+#include <cstdint>
+#include <vector>
+
+#include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
+
+#include "tuning.hpp"
+
+namespace rats {
+    constexpr uint8_t NOBODY = 0xFF;
+
+    enum class Kind : uint8_t {
+        Cement, Sand, Gravel, Rebar, Bucket, Trowel,
+        PanelWall, PanelWindow, PanelDoor, PanelSlab,
+        Count
+    };
+    inline bool is_panel(Kind k) { return k >= Kind::PanelWall && k <= Kind::PanelSlab; }
+    inline bool is_tool(Kind k) { return k == Kind::Bucket || k == Kind::Trowel; }
+
+    enum class Content : uint8_t { Empty, Water, Concrete };   // bucket
+
+    enum PropFlags : uint8_t { PropHeld = 1, PropSlotted = 2, PropOnCrane = 4 };
+
+    struct Prop {
+        uint16_t id = 0;
+        Kind kind = Kind::Cement;
+        glm::vec3 pos{0.0f};
+        glm::quat rot{1.0f, 0.0f, 0.0f, 0.0f};
+        Content content = Content::Empty;
+        float quality = 0.0f;      // concrete bucket: mix quality; panel: panel quality
+        uint8_t flags = 0;
+    };
+
+    enum PlayerFlags : uint8_t { PlayerGrounded = 1, PlayerCrane = 2, PlayerUsing = 4 };
+
+    struct Player {
+        bool active = false;
+        char name[16] = {};
+        glm::vec3 pos{0.0f};
+        glm::vec3 vel{0.0f};
+        float yaw = 0.0f, pitch = 0.0f;
+        uint16_t held = 0;         // prop id, 0 = empty paws
+        float knocked = 0.0f;      // seconds left flat on the back
+        uint8_t flags = 0;
+    };
+
+    struct Mold {
+        Kind type = Kind::PanelWall;
+        bool rebar = false;
+        uint8_t buckets = 0;
+        float mix = 0.0f;          // average quality of the poured buckets
+        float tamp = 0.0f;
+        float cure = 0.0f;         // 0..1
+    };
+
+    enum class MixerState : uint8_t { Loading, Mixing, Ready };
+    enum Ingredient { IngCement, IngSand, IngGravel, IngWater, IngCount };
+
+    struct Mixer {
+        MixerState state = MixerState::Loading;
+        uint8_t count[IngCount] = {};
+        float progress = 0.0f;
+        float quality = 0.0f;
+        uint8_t buckets_left = 0;
+    };
+
+    struct Crane {
+        glm::vec3 hook{4.0f, 4.0f, 0.0f};
+        uint8_t operator_player = NOBODY;
+        uint16_t attached = 0;
+        uint8_t turn = 0;          // quarter turns of the load
+    };
+
+    struct SlotState {
+        uint16_t prop = 0;         // 0 = empty
+        bool mortared = false;
+    };
+
+    struct ContractState {
+        uint8_t id = 0;            // index into contracts()
+        float time = 0.0f;
+        bool done = false;
+        uint8_t stars = 0;
+        int32_t pay = 0;
+        float quality = 0.0f;      // average over the placed panels
+    };
+
+    enum class Sound : uint8_t { Grab, Throw, Thud, Splash, Pour, Ding, Clunk, Squeak, Click, Jump, Tamp, Buzzer, Fanfare };
+
+    struct Event {
+        uint32_t seq = 0;
+        Sound sound = Sound::Click;
+        glm::vec3 pos{0.0f};
+    };
+    constexpr int EVENT_HISTORY = 16;
+
+    struct GameState {
+        Player players[tune::MAX_PLAYERS];
+        std::vector<Prop> props;
+        Mold molds[2];
+        bool steam[2] = {};
+        Mixer mixer;
+        Crane crane;
+        std::vector<SlotState> slots;
+        ContractState contract;
+        Event events[EVENT_HISTORY];
+        uint32_t event_seq = 0;
+    };
+
+    // What one player is pressing. "presses" count up so that a lost packet cannot lose a press.
+    enum Buttons : uint8_t { BtnJump = 1, BtnSprint = 2, BtnUse = 4, BtnDown = 8 };
+    enum Press { PressGrab, PressThrow, PressUse, PressRotate, PressRespawn, PressCount };
+
+    struct PlayerInput {
+        float move_x = 0.0f, move_y = 0.0f;   // right, forward
+        float yaw = 0.0f, pitch = 0.0f;
+        uint8_t buttons = 0;
+        uint8_t presses[PressCount] = {};
+    };
+
+    inline const Prop* find_prop(const GameState& s, uint16_t id) {
+        if (id) for (const Prop& p : s.props) if (p.id == id) return &p;
+        return nullptr;
+    }
+    inline Prop* find_prop(GameState& s, uint16_t id) {
+        if (id) for (Prop& p : s.props) if (p.id == id) return &p;
+        return nullptr;
+    }
+}
