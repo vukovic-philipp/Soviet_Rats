@@ -1,0 +1,7 @@
+/build/
+/.deps/
+/dist/
+__pycache__/
+*.blend1
+.idea/
+.vscode/
