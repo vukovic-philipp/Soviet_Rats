@@ -13,7 +13,7 @@ namespace {
         "  --port <udp port>       default 27015\n"
         "  --no-upnp               do not ask the router to open the port when hosting\n"
         "  --assets <folder>\n"
-        "  --screenshot <file.bmp> [--view menu|yard|site|crane|eyes|cab|seat|haul|truck|cargo|mold|river|hill|dacha|grave|invite|beacon|road]   render a staged scene and quit\n"
+        "  --screenshot <file.bmp> [--view menu|yard|site|crane|eyes|cab|seat|haul|truck|cargo|mold|river|hill|dacha|grave|invite|beacon|road|container]   render a staged scene and quit\n"
         "  --seconds <n>           hidden window, quit after n seconds (automated checks)\n";
 
     bool exists(const std::string& path) { return SDL_GetPathInfo(path.c_str(), nullptr); }

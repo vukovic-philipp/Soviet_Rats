@@ -151,7 +151,7 @@ namespace rats::client {
                 if (d.kind == Decor::Grass && glm::distance(d.pos, p.app->camera) > 55.0f) continue;
                 renderer::Renderable* r = p.draw(decor_model(d.kind), d.pos, decor_rotation(d));
                 r->scale = d.scale;
-                if (d.kind == Decor::Grass) r->outline = false;
+                if (d.kind == Decor::Grass || d.kind == Decor::Fence) r->outline = false;
             }
             p.draw("hut", yard::HUT);
             p.draw("bridge", bridge_centre());
@@ -514,7 +514,12 @@ namespace rats::client {
             app->loop_mixer = load("mixer_loop");
             app->loop_steam = load("steam_loop");
             app->loop_crane = load("crane_loop");
-            app->loop_motor = load("motor_loop");
+            app->loop_roll = load("roll_loop");
+            app->loop_tracks = load("tracks_loop");
+            app->loop_reverse = load("reverse_loop");
+            app->sound_airbrake = load("airbrake");
+            const char* const motors[tune::VEHICLES] = {"motor_crane", "motor_truck", "motor_digger", "motor_cargo"};   // as VehicleKind
+            for (int i = 0; i < tune::VEHICLES; i++) app->loop_motor[i] = load(motors[i]);
         }
         return true;
     }

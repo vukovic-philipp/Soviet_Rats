@@ -24,7 +24,7 @@ C = {
     "fur": "#9a8577", "fur_light": "#d9cbbb", "pink": "#e89a9a", "black": "#241d1d", "green": "#5b8c4a",
     "glass": "#9fd0e8", "pine": "#3f6b45", "pine_light": "#4f8052", "leaf": "#8fb04a", "bark": "#6e4a2f",
     "rubber": "#2f2d2e", "grass": "#7f9a48", "onion": "#d9a441", "onion_dark": "#b97f2c", "overall": "#4f6d8a",
-    "olive": "#6b7046", "olive_dark": "#4f5434", "lamp": "#f6e7b0", "orange": "#e07b2a",
+    "olive": "#6b7046", "olive_dark": "#4f5434", "lamp": "#f6e7b0", "orange": "#e07b2a", "zinc": "#c9d1d6",
 }
 
 
@@ -86,6 +86,19 @@ def cylinder(center, radius, height, color, rot=(0, 0, 0), sides=12, top=None):
     else:
         bpy.ops.mesh.primitive_cone_add(vertices=sides, radius1=radius, radius2=top, depth=height, location=to_bl(center))
     return finish(bpy.context.object, color, rot)
+
+
+def plate(outline, z, thickness, color):
+    """An upright sheet: outline in (x, y), counterclockwise seen from +Z."""
+    n = len(outline)
+    verts = [to_bl((x, y, z + s * thickness / 2)) for s in (-1, 1) for x, y in outline]
+    faces = [tuple(reversed(range(n))), tuple(range(n, 2 * n))]
+    faces += [(i, (i + 1) % n, n + (i + 1) % n, n + i) for i in range(n)]
+    mesh = bpy.data.meshes.new("plate")
+    mesh.from_pydata(verts, [], faces)
+    o = bpy.data.objects.new("plate", mesh)
+    bpy.context.collection.objects.link(o)
+    return finish(o, color)
 
 
 def ball(center, size, color, rot=(0, 0, 0), detail=2):
@@ -440,21 +453,62 @@ def scenery():
             box((x, 0.13, z), (0.28, 0.26, 0.28), "mustard")
     export("foundation")
 
-    # fence section between two shared posts; everything reaches into the ground
+    # construction site fence: a wire panel in a tube frame on heavy rubber feet, 2.5 m from post to post.
+    # Neighbours share posts and feet; everything reaches into the ground because the land is not flat.
+    for _ in range(5):
+        random.uniform(0, 1)                         # keeps the dice of the models below as they were
     for x in (-1.25, 1.25):
-        box((x, 0.45, 0.02), (0.14, 1.9, 0.14), "bark")
-    for i in range(5):
-        box((-0.99 + i * 0.495, 0.5 + 0.03 * (i % 2), -0.03), (0.44, 1.5, 0.07), "wood", (0, 0, random.uniform(-0.02, 0.02)))
-    for y in (0.3, 0.95):
-        box((0, y, 0.03), (2.5, 0.12, 0.08), "bark")
+        rod((x, -0.4, 0), (x, 1.72, 0), 0.028, "zinc", 8)
+        box((x, -0.06, 0), (0.24, 0.4, 0.72), "rubber")
+        box((x, 0.15, 0), (0.18, 0.05, 0.5), "rubber")
+        box((x, 1.42, 0), (0.09, 0.07, 0.09), "metal_dark")              # clamp between two panels
+    for y in (0.2, 1.7):
+        rod((-1.25, y, 0), (1.25, y, 0), 0.024, "zinc", 8)
+    for i in range(1, 16):
+        x = -1.25 + i * 2.5 / 16
+        rod((x, 0.2, 0), (x, 1.7, 0), 0.011, "zinc", 4)
+    for i in range(1, 6):
+        rod((-1.25, 0.2 + i * 0.25, 0.012), (1.25, 0.2 + i * 0.25, 0.012), 0.012, "zinc", 4)
+    box((-0.82, 1.45, -0.02), (0.56, 0.26, 0.03), "orange")
+    box((-0.75, 1.45, -0.037), (0.34, 0.16, 0.012), "white", bevel=False)
+    ball((-0.99, 1.45, -0.037), (0.13, 0.15, 0.03), "onion", detail=1)
     export("fence")
 
-    box((0, 0.05, 0), (1.6, 0.1, 1.2), "metal_dark")
-    for z in (-0.56, 0.56):
-        box((0, 0.3, z), (1.6, 0.6, 0.08), "green")
-    for x in (-0.76, 0.76):
-        box((x, 0.3, 0), (0.08, 0.6, 1.2), "green")
-    box((0, 0.34, -0.61), (0.6, 0.22, 0.02), "white")
+    # debris container (scrap_bin): 3.3 m long, low gate at -X, sloping end at +X. sim.cpp in_container knows its inside.
+    side = ((-1.55, 0.06), (1.05, 0.06), (1.75, 1.3), (-0.95, 1.3), (-1.55, 0.75))
+    for z in (-0.86, 0.86):
+        s = 1 if z > 0 else -1
+        plate(side, z, 0.05, "orange")
+        plate([(x * 0.985, y * 0.985 + 0.01) for x, y in side], z - s * 0.035, 0.03, "rust")    # worn inside
+        for p, q in zip(side, side[1:] + side[:1]):
+            rod((*p, z), (*q, z), 0.045, "orange", 6)
+        box((0.0, 0.62, z + s * 0.08), (2.65, 0.05, 0.16), "orange")                            # ledge with ribs above it
+        for x in (-0.75, 0.05, 0.85):
+            box((x, 0.96, z + s * 0.06), (0.09, 0.68, 0.1), "orange")
+        for x in (-0.35, 0.45):                                                                  # pins for the chains
+            cylinder((x, 1.02, z + s * 0.09), 0.05, 0.16, "metal_dark", (math.pi / 2, 0, 0), sides=10)
+        box((-0.35, 0.82, z + s * 0.03), (0.3, 0.18, 0.03), "white", bevel=False)
+        ball((-0.35, 0.82, z + s * 0.05), (0.13, 0.14, 0.04), "onion", detail=1)
+        rod((-1.55, 0.7, z), (-1.3, 0.66, z + s * 0.1), 0.025, "metal_dark", 6)                 # gate latch
+        rod((-1.3, 0.66, z + s * 0.1), (-1.02, 0.66, z + s * 0.05), 0.025, "metal_dark", 6)
+    box((-0.25, 0.06, 0), (2.65, 0.08, 1.7), "rust")
+    slope = math.atan2(0.7, 1.24)
+    box((1.4, 0.68, 0), (0.06, 1.42, 1.7), "orange", (0, 0, -slope))
+    box((1.365, 0.69, 0), (0.03, 1.36, 1.64), "rust", (0, 0, -slope))
+    rod((1.75, 1.3, -0.86), (1.75, 1.3, 0.86), 0.045, "orange", 6)
+    box((-1.55, 0.41, 0), (0.06, 0.7, 1.68), "orange")
+    box((-1.515, 0.41, 0), (0.03, 0.64, 1.6), "rust")
+    for y in (0.12, 0.75):
+        rod((-1.56, y, -0.86), (-1.56, y, 0.86), 0.045, "orange", 6)
+    for z in (-0.45, 0.45):
+        box((-1.6, 0.42, z), (0.07, 0.62, 0.08), "orange")
+    rubble = random.Random(11)
+    for _ in range(26):
+        x, z, k = rubble.uniform(-1.3, 0.95), rubble.uniform(-0.65, 0.65), rubble.uniform(0.2, 0.36)
+        ball((x, 0.13, z), (k, k * 0.8, k), rubble.choice(("gravel", "gravel2", "concrete", "concrete_dark")), detail=1)
+    box((0.35, 0.24, 0.2), (0.9, 0.1, 0.5), "concrete", (0.15, 0.5, 0.2))
+    box((-0.6, 0.25, -0.25), (0.7, 0.1, 0.4), "concrete_dark", (-0.2, -0.4, -0.15))
+    rod((-0.5, 0.15, 0.4), (0.8, 0.4, -0.35), 0.03, "rust", 6)
     export("scrap_bin")
 
     rod((0, -0.5, 0), (0, 3.2, 0), 0.06, "metal_dark")

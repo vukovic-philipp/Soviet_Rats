@@ -339,7 +339,8 @@ namespace rats::client {
                 {"crane", {16, 5, 4}, {4, 1.5f, -5}},
                 {"truck", {-12.8f, 1.7f, 4.4f}, {-8, 1.3f, 0}}, {"cargo", {8.6f, 1.9f, -18.6f}, {2.6f, 1.2f, -14.5f}}, {"mold", {-5.2f, 1.7f, 2.0f}, {-1.4f, 0.3f, 4.6f}},
                 {"river", {24, 6, 24}, {48, -1, 8}}, {"hill", {-40, 14, 20}, {-62, 6, -22}}, {"dacha", {58, 6, 2}, {66, 2.5f, -14}},
-                {"beacon", {-1.0f, 4.5f, -21.0f}, {1.5f, 1.5f, -12.0f}}, {"road", {52, 13, 25}, {68, 0, -2}}};
+                {"beacon", {-1.0f, 4.5f, -21.0f}, {1.5f, 1.5f, -12.0f}}, {"road", {52, 13, 25}, {68, 0, -2}},
+                {"container", {-1.5f, 2.3f, 7.0f}, {4.0f, 0.4f, 13.5f}}};
             for (const auto& shot : shots) {
                 if (app->options.view != shot.name) continue;
                 const glm::vec3 d = glm::normalize(shot.at - shot.eye);
@@ -362,25 +363,81 @@ namespace rats::client {
             app->heard = s.event_seq;
         }
 
+        // Engine speed for a road speed: through the gears, falling back at every change.
+        float revs_at(int vehicle, float speed) {
+            if (VehicleKind(vehicle) == VehicleKind::Digger) return speed > 0.2f ? 1.3f + 0.4f * std::min(1.0f, speed / tune::DIGGER_SPEED) : 1.0f;
+            const float gears[] = {0.0f, 2.4f, 5.2f, tune::DRIVE_SPEED * 1.1f};
+            for (int g = 0; g < 3; g++)
+                if (speed < gears[g + 1]) {
+                    const float t = (speed - gears[g]) / (gears[g + 1] - gears[g]);
+                    return g ? 1.3f + 0.6f * t : 1.0f + 0.85f * t;
+                }
+            return 1.9f;
+        }
+
+        // VEH-10: every vehicle has its own engine, heard from where it stands.
+        void vehicle_sounds(App* app, const GameState& s, float dt) {
+            if (dt <= 0.0f) return;
+            float roll = 0.0f, roll_speed = 0.0f, tracks = 0.0f, track_speed = 0.0f, pump = 0.0f, reverse = 0.0f;
+            for (int i = 0; i < tune::VEHICLES; i++) {
+                const Vehicle& v = s.vehicles[i];
+                MotorSound& m = app->motors[i];
+                const float near = glm::clamp(1.2f - glm::distance(v.pos, app->camera) / 40.0f, 0.0f, 1.0f);
+                const float forward = glm::dot(v.vel, v.rot * glm::vec3(0, 0, -1)), speed = std::fabs(forward);
+                const bool on = v.driver != NOBODY;
+                if (on && !m.running) m.started = app->clock;
+                m.running = on;
+
+                const float tool = v.swing + v.lift + v.reach + v.hoist.rope;
+                const bool moving = on && v.working && std::fabs(tool - m.tool) > 0.08f * dt;
+                m.tool = tool;
+                m.pump += ((moving ? 1.0f : 0.0f) - m.pump) * (1.0f - std::exp(-8.0f * dt));
+
+                const float push = glm::clamp((speed - m.speed) / dt * 0.04f, 0.0f, 0.15f);      // pulling hard
+                m.speed = speed;
+                // the starter turns first; when the driver leaves, the engine dies away
+                const bool caught = on && app->clock - m.started > 0.9;
+                const float revs = on ? std::max(revs_at(i, speed) + push, 1.0f + 0.35f * m.pump) : 0.45f;
+                m.revs += (revs - m.revs) * (1.0f - std::exp(-(on ? 6.0f : 3.0f) * dt));
+                const float loud = caught ? 0.55f + 0.4f * glm::clamp(m.revs - 1.0f, 0.0f, 1.0f) : 0.0f;
+                m.volume += (loud - m.volume) * (1.0f - std::exp(-5.0f * dt));
+                audio::audio_set_loop(&app->audio, app->loop_motor[i], m.volume > 0.01f, m.volume * near, m.revs);
+
+                pump = std::max(pump, m.pump * near);
+                if (on && forward < -0.4f) reverse = std::max(reverse, near);
+                if (VehicleKind(i) == VehicleKind::Digger) {
+                    tracks = std::min(1.0f, speed) * near;
+                    track_speed = speed;
+                    continue;
+                }
+                const float rumble = std::min(1.0f, speed / 6.0f) * near;
+                if (rumble > roll) { roll = rumble; roll_speed = speed; }
+                if (speed > 3.0f) m.rolled = true;
+                if (m.rolled && speed < 0.3f) {
+                    m.rolled = false;
+                    audio::audio_play(&app->audio, app->sound_airbrake, 0.5f * near);
+                }
+            }
+            audio::audio_set_loop(&app->audio, app->loop_roll, roll > 0.02f, 0.8f * roll, 0.75f + 0.05f * roll_speed);
+            audio::audio_set_loop(&app->audio, app->loop_tracks, tracks > 0.02f, 0.8f * tracks, 0.5f + 0.2f * track_speed);
+            audio::audio_set_loop(&app->audio, app->loop_crane, pump > 0.02f, 0.8f * pump, 0.9f + 0.1f * pump);
+            audio::audio_set_loop(&app->audio, app->loop_reverse, reverse > 0.0f, 0.5f * reverse);
+        }
+
         void loops(App* app, const GameState& s, float dt) {
             const auto near = [&](glm::vec3 p) { return glm::clamp(1.2f - glm::distance(p, app->camera) / 22.0f, 0.0f, 1.0f); };
             const Vehicle& lorry = s.vehicles[int(VehicleKind::Truck)];
             audio::audio_set_loop(&app->audio, app->loop_mixer, lorry.mixer.state == MixerState::Mixing, 0.7f * near(lorry.pos));
             const bool steam = s.steam[0] || s.steam[1];
             audio::audio_set_loop(&app->audio, app->loop_steam, steam, 0.6f * (steam && find_prop(s, s.molds[s.steam[0] ? 0 : 1].prop) ? near(find_prop(s, s.molds[s.steam[0] ? 0 : 1].prop)->pos) : 0.0f));
-            const Vehicle& lifter = s.vehicles[int(VehicleKind::Crane)];
-            const bool moving = lifter.driver != NOBODY && lifter.working && glm::distance(s.vehicles[int(VehicleKind::Crane)].hoist.tip, app->last_hook) > dt * 0.3f;
-            audio::audio_set_loop(&app->audio, app->loop_crane, moving, 0.5f * near(s.vehicles[int(VehicleKind::Crane)].hoist.hook));
-            app->last_hook = s.vehicles[int(VehicleKind::Crane)].hoist.tip;
-            float motor = 0.0f;
-            for (const Vehicle& v : s.vehicles)
-                if (v.driver != NOBODY) motor = std::max(motor, near(v.pos) * (0.35f + 0.05f * std::min(8.0f, glm::length(v.vel))));
-            audio::audio_set_loop(&app->audio, app->loop_motor, motor > 0.0f, motor);
+            vehicle_sounds(app, s, dt);
         }
 
         void stop_loops(App* app) {
-            for (int loop : {app->loop_mixer, app->loop_steam, app->loop_crane, app->loop_motor})
+            for (int loop : {app->loop_mixer, app->loop_steam, app->loop_crane, app->loop_roll, app->loop_tracks, app->loop_reverse})
                 audio::audio_set_loop(&app->audio, loop, false);
+            for (int loop : app->loop_motor) audio::audio_set_loop(&app->audio, loop, false);
+            for (MotorSound& m : app->motors) m = MotorSound{};
         }
 
         void frame_update(engine::Engine* e, void* user, float dt, float alpha) {

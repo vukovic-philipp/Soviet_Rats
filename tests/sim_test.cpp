@@ -303,6 +303,53 @@ namespace {
         CHECK(find_prop(y.s(), id) == nullptr);
     }
 
+    void test_debris_container() {   // PRD-12: what is in it goes, what lies beside it stays
+        Yard y;
+        const auto put = [&](Kind kind, glm::vec3 at) {
+            const uint16_t id = sim_spawn_prop(&y.sim, kind, yard::SCRAP + at);
+            y.run(1.5f);
+            return find_prop(y.s(), id) == nullptr;
+        };
+        for (float x : {-1.2f, 0.0f, 0.9f, 1.4f}) CHECK(put(Kind::Sand, {x, 1.5f, 0.0f}));
+        CHECK(put(Kind::PanelWall, {0.0f, 2.6f, 0.0f}));
+        CHECK(!put(Kind::Sand, {0.0f, 0.3f, 1.5f}));
+        CHECK(!put(Kind::Sand, {-2.1f, 0.3f, 0.0f}));
+        CHECK(!put(Kind::Sand, {2.2f, 0.3f, 0.0f}));
+        CHECK(!put(Kind::Gravel, {1.55f, 0.2f, 0.0f}));      // under the sloping end
+
+        // a rat that climbs in gets out again
+        y.stand(yard::SCRAP + glm::vec3(-0.6f, 0.4f, 0.0f), WEST);
+        y.in[0].move_y = 1.0f;
+        y.in[0].buttons = BtnJump;
+        y.run(2.0f);
+        CHECK(y.s().players[0].pos.x < yard::SCRAP.x - 2.0f);
+    }
+
+    void test_site_fence() {   // WLD-05: wire, but nothing gets through
+        Yard y;
+        y.stand({-12.0f, 0.0f, -tune::YARD_HALF + 2.0f}, 0.0f);
+        y.in[0].move_y = 1.0f;
+        y.run(3.0f);
+        CHECK(y.s().players[0].pos.z > -tune::YARD_HALF);
+        y.in[0].move_y = 0.0f;
+        int through = 0;
+        for (const Kind kind : {Kind::Sand, Kind::Cement, Kind::Bucket, Kind::Rebar, Kind::Trowel})
+            for (float x : {-13.1f, -12.4f, -11.7f}) {
+                const uint16_t id = sim_spawn_prop(&y.sim, kind, {x, 1.0f, -tune::YARD_HALF + 2.0f});
+                physics::body_set_velocity(&y.sim.world, y.sim.bodies[id].handle, {0.0f, 1.0f, -tune::THROW_SPEED});
+                y.run(0.8f);
+                through += find_prop(y.s(), id)->pos.z < -tune::YARD_HALF;
+            }
+        CHECK(through == 0);
+        const int k = int(VehicleKind::Cargo);
+        y.park(k, {-14.0f, 0.2f, -10.0f}, 0.0f);
+        y.drive(k);
+        y.in[0].move_y = 1.0f;
+        y.run(6.0f);
+        CHECK(y.s().vehicles[k].pos.z > -tune::YARD_HALF + 2.5f);       // its nose is 3.5 m ahead
+        CHECK((y.s().vehicles[k].rot * glm::vec3(0, 1, 0)).y > 0.9f);
+    }
+
     void test_mixing() {   // PRD-01, PRD-03, PRD-04, PRD-05
         Yard good;
         good.mix_batch();
@@ -1016,7 +1063,7 @@ int main(int argc, char** argv) {
         T(test_full_contract_with_the_crane), T(test_molding), T(test_deaths), T(test_driving), T(test_crane),
         T(test_mixing), T(test_digger_and_truck), T(test_mobile_crane), T(test_contracts_and_scoring),
         T(test_crane_drags_what_it_hooks_at_one_side), T(test_walk_and_jump), T(test_respawn), T(test_grab_carry_throw),
-        T(test_things_hang_from_where_they_are_held), T(test_panel_needs_two), T(test_dispenser_and_scrap),
+        T(test_things_hang_from_where_they_are_held), T(test_panel_needs_two), T(test_dispenser_and_scrap), T(test_debris_container), T(test_site_fence),
         T(test_snap_and_order), T(test_mortar_and_loose_panels), T(test_knockdown), T(test_players_come_and_go),
         T(test_terrain), T(test_run_over), T(test_bridge), T(test_site_road), T(test_beacons), T(test_mold_on_the_truck), T(test_mobile_molds),
         T(test_loading_the_truck_by_paw), T(test_hitboxes_match_the_models)};

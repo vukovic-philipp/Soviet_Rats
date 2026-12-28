@@ -31,7 +31,7 @@ namespace rats::client {
         bool host = false, join = false;
         bool upnp = true;              // ask the router to let friends in
         std::string screenshot;        // render a staged scene to this BMP and quit
-        std::string view = "yard";     // menu | yard | site | crane | eyes | cab | seat | haul | truck | cargo | mold | river | hill | dacha | grave | invite | beacon | road
+        std::string view = "yard";     // menu | yard | site | crane | eyes | cab | seat | haul | truck | cargo | mold | river | hill | dacha | grave | invite | beacon | road | container
         float seconds = 0.0f;          // > 0: hidden window, quit after this long (automated runs)
         bool hidden() const { return seconds > 0.0f || !screenshot.empty(); }
         bool staged() const { return !screenshot.empty() && seconds <= 0.0f; }
@@ -48,6 +48,17 @@ namespace rats::client {
     struct RatAnim {
         float phase = 0.0f;
         float swing = 0.0f;
+    };
+
+    // What a vehicle sounds like right now (VEH-10).
+    struct MotorSound {
+        bool running = false;
+        double started = 0.0;              // when somebody got in
+        float revs = 1.0f, volume = 0.0f;  // 1 = idling
+        float speed = 0.0f;
+        float tool = 0.0f;                 // sum of the joint positions, to notice movement
+        float pump = 0.0f;                 // 0..1: hydraulics at work
+        bool rolled = false;               // was fast enough for the brakes to hiss when it stops
     };
 
     struct App {
@@ -85,10 +96,12 @@ namespace rats::client {
         float drum_angle = 0.0f, truck_drum = 0.0f, wheel_angle[2] = {};
         audio::Audio audio;
         std::vector<int> sounds;
-        int loop_mixer = -1, loop_steam = -1, loop_crane = -1, loop_motor = -1;
+        int loop_mixer = -1, loop_steam = -1, loop_crane = -1, loop_roll = -1, loop_tracks = -1, loop_reverse = -1;
+        int loop_motor[tune::VEHICLES] = {-1, -1, -1, -1};
+        int sound_airbrake = -1;
+        MotorSound motors[tune::VEHICLES];
         float wheel_spin[tune::VEHICLES] = {};
         uint32_t heard = 0;                // newest event already played
-        glm::vec3 last_hook{0.0f};
 
         // menu
         int menu_row = 0;
