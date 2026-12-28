@@ -394,6 +394,7 @@ namespace spaghetti::renderer {
         }
         r->impl->text_vertices.clear();
         r->impl->text_ranges.clear();
+        r->impl->ui_angle = 0.0f;
 
         if (capture && download && f.color == capture) {
             SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(f.cmd);

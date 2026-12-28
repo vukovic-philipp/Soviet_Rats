@@ -44,12 +44,17 @@ namespace rats::client {
         std::string screenshot;        // render a staged scene to this BMP and quit
         std::string view = "yard";     // menu | yard | site | crane | eyes | cab | seat | haul | truck | cargo | mold | river | hill | dacha | grave | invite | beacon | road
                                        // bureau | computer | paper | tundra | steppe | giant | climb | crash | container | sound | rack | settings | language | controls
+                                       // signed | inspection | obituary
         float seconds = 0.0f;          // > 0: hidden window, quit after this long (automated runs)
         bool hidden() const { return seconds > 0.0f || !screenshot.empty(); }
         bool staged() const { return !screenshot.empty() && seconds <= 0.0f; }
     };
 
     enum class Mode { Menu, Hosting, Joined };
+
+    // Every rat wears its own colour, and so does its name.
+    inline const glm::vec4 HAT_COLOURS[tune::MAX_PLAYERS] = {
+        {0.86f, 0.22f, 0.18f, 1}, {0.96f, 0.76f, 0.12f, 1}, {0.2f, 0.45f, 0.85f, 1}, {0.3f, 0.68f, 0.3f, 1}};
 
     // Renderables are re-issued every frame from a pool, so drawing is "immediate mode".
     struct Scene {
@@ -118,12 +123,14 @@ namespace rats::client {
 
         // menu
         int menu_row = 0;
+        float cursor = 0.0f, set_cursor = 0.0f;   // where the marks of the chosen rows are drawn: they glide there
         Screen screen = Screen::None;
         int set_row = 0, set_drag = -1;    // chosen row, and the bar being dragged
         std::string message;               // why the last session ended
         std::string notice;                // pause screen: what was copied
         float last_mouse_x = -1.0f, last_mouse_y = -1.0f;
         int frames = 0;
+        float frame_dt = 0.0f;
     };
 
     // Name and last address, kept between runs.
@@ -141,6 +148,7 @@ namespace rats::client {
     void draw_world(App* app, engine::Engine* e, const GameState& view, float dt);
     // hud.cpp
     void draw_hud(App* app, engine::Engine* e, const GameState& view);
+    void draw_waiting(engine::Engine* e, const char* text);      // while there is no world to show
     void menu_update(App* app, engine::Engine* e);
     void pause_update(App* app, engine::Engine* e);
     void settings_update(App* app, engine::Engine* e);

@@ -1,17 +1,14 @@
-// Screen-space interface: order slip, prompts, station signs, menu and pause screen.
+// Screen-space interface: order slip, prompts, station signs, menu and pause screen. The building blocks are in ui.cpp.
 #include <algorithm>
 #include <cmath>
 #include <string>
 
 #include "app.hpp"
 #include "lang.hpp"
+#include "ui.hpp"
 
 namespace rats::client {
     namespace {
-        const glm::vec4 WHITE{1, 1, 1, 1}, INK{0.14f, 0.1f, 0.09f, 1}, PAPER{0.95f, 0.92f, 0.83f, 0.94f};
-        const glm::vec4 RED{0.72f, 0.2f, 0.16f, 1}, MUSTARD{0.93f, 0.7f, 0.18f, 1}, SHADE{0.08f, 0.06f, 0.06f, 0.6f};
-        const glm::vec4 GREEN{0.35f, 0.8f, 0.35f, 1};
-
         std::string format(const char* fmt, ...) SDL_PRINTF_VARARG_FUNC(1);
         std::string format(const char* fmt, ...) {
             char buffer[1024];
@@ -21,71 +18,6 @@ namespace rats::client {
             va_end(args);
             return buffer;
         }
-
-        struct Ui {
-            renderer::Renderer* r;
-            float w = 1280, h = 720, k = 1;   // k scales the interface with the window height
-
-            explicit Ui(spaghetti::engine::Engine* e) : r(&e->renderer) {
-                renderer::renderer_ui_size(r, &w, &h);
-                k = std::max(0.6f, h / 720.0f);
-            }
-            void rect(float x, float y, float rw, float rh, glm::vec4 c) { renderer::renderer_ui_rect(r, x, y, rw, rh, c); }
-            void text(float x, float y, float scale, glm::vec4 c, const std::string& s) {
-                renderer::renderer_ui_text(r, x, y, scale * k, c, s.c_str());
-            }
-            float width(float scale, const std::string& s) { return renderer::renderer_ui_text_width(r, scale * k, s.c_str()); }
-            void centred(float x, float y, float scale, glm::vec4 c, const std::string& s) { text(x - width(scale, s) / 2, y, scale, c, s); }
-            // Languages differ in length: the scale at which s is no wider than room.
-            float fit(float scale, float room, const std::string& s) {
-                const float tw = width(scale, s);
-                return tw > room ? scale * room / tw : scale;
-            }
-            void text_in(float x, float y, float room, float scale, glm::vec4 c, const std::string& s) {
-                const float small = fit(scale, room, s);
-                text(x, y + (scale - small) * 16 * k, small, c, s);
-            }
-            void centred_in(float x, float y, float room, float scale, glm::vec4 c, const std::string& s) {
-                const float small = fit(scale, room, s);
-                centred(x, y + (scale - small) * 16 * k, small, c, s);
-            }
-            std::string wrap(const std::string& text, float scale, float room) {
-                std::string out, line;
-                for (size_t start = 0; start < text.size();) {
-                    const size_t end = std::min(text.find(' ', start), text.size());
-                    const std::string word = text.substr(start, end - start);
-                    if (!line.empty() && width(scale, line + " " + word) > room) {
-                        out += line + "\n";
-                        line.clear();
-                    }
-                    line += (line.empty() ? "" : " ") + word;
-                    start = end + 1;
-                }
-                return out + line;
-            }
-            // A paragraph of at most `lines` lines; smaller letters if it needs more.
-            void paragraph(float x, float y, float room, int lines, float scale, glm::vec4 c, const std::string& s) {
-                std::string out = wrap(s, scale, room);
-                while (1 + int(std::count(out.begin(), out.end(), '\n')) > lines && scale > 0.2f) {
-                    scale *= 0.94f;
-                    out = wrap(s, scale, room);
-                }
-                text(x, y, scale, c, out);
-            }
-            // text with a dark backing, centred on x
-            void label(float x, float y, float scale, glm::vec4 c, const std::string& s) {
-                scale = fit(scale, w - 40 * k, s);
-                const float tw = width(scale, s);
-                const int lines = 1 + int(std::count(s.begin(), s.end(), '\n'));
-                rect(x - tw / 2 - 8 * k, y - 4 * k, tw + 16 * k, float(lines) * 37 * scale * k + 8 * k, SHADE);
-                text(x - tw / 2, y, scale, c, s);
-            }
-            void world_label(glm::vec3 at, float scale, glm::vec4 c, const std::string& s) {
-                float x, y;
-                if (renderer::renderer_project(r, at, &x, &y) && x > -100 && x < w + 100 && y > -100 && y < h + 100)
-                    if (x > 370 * k || y > 230 * k) label(x, y, scale, c, s);
-            }
-        };
 
         std::string clock_text(float seconds) {
             const int s = int(std::fabs(seconds));
@@ -102,40 +34,89 @@ namespace rats::client {
             return out;
         }
 
+        // A small drawing of a panel, as seen from the front (slabs: from above, at an angle).
+        void panel_icon(Ui& ui, Kind kind, float x, float y, float size, glm::vec4 c) {
+            const float edge = 1.8f * ui.k;
+            if (kind == Kind::PanelSlab) {
+                const auto lozenge = [&](float grow, float drop, glm::vec4 fill) {
+                    ui.poly({{x, y - size * 0.3f - grow + drop}, {x + size * 0.56f + 1.5f * grow, y + drop}, {x, y + size * 0.3f + grow + drop}, {x - size * 0.56f - 1.5f * grow, y + drop}}, fill);
+                };
+                lozenge(edge, size * 0.14f, INK);
+                lozenge(edge, 0, INK);
+                lozenge(0, 0, c);
+                return;
+            }
+            const float half = size / 2;
+            ui.box(x - half - edge, y - half - edge, size + 2 * edge, size + 2 * edge, 3 * ui.k, INK);
+            ui.box(x - half, y - half, size, size, 1.5f * ui.k, c);
+            if (kind == Kind::PanelWindow) {
+                ui.rect(x - size * 0.26f, y - size * 0.28f, size * 0.52f, size * 0.44f, INK);
+                ui.rect(x - size * 0.19f, y - size * 0.21f, size * 0.16f, size * 0.3f, {0.6f, 0.82f, 0.9f, 1});
+                ui.rect(x + size * 0.03f, y - size * 0.21f, size * 0.16f, size * 0.3f, {0.6f, 0.82f, 0.9f, 1});
+            } else if (kind == Kind::PanelDoor) {
+                ui.rect(x - size * 0.2f, y - size * 0.24f, size * 0.4f, size * 0.74f, INK);
+                ui.rect(x - size * 0.13f, y - size * 0.17f, size * 0.26f, size * 0.67f, {0.62f, 0.38f, 0.2f, 1});
+            } else {
+                ui.rect(x - half, y - ui.k * 0.7f, size, 1.4f * ui.k, faded(INK, 0.35f));
+            }
+        }
+
         // CON-02
         void order_slip(Ui& ui, const GameState& s) {
             const Contract& c = contract_of(s);
-            const float x = 14 * ui.k, y = 14 * ui.k, w = 340 * ui.k;
-            int left[4] = {}, loose = 0;
+            const float k = ui.k, x = 18 * k, y = 18 * k, w = 340 * k, m = 14 * k;
+            int left[4] = {}, all[4] = {}, loose = 0, missing = 0, kinds = 0;
             for (size_t i = 0; i < c.slots.size() && i < s.slots.size(); i++) {
-                if (!s.slots[i].prop) left[int(c.slots[i].kind) - int(Kind::PanelWall)]++;
+                const int kind = int(c.slots[i].kind) - int(Kind::PanelWall);
+                all[kind]++;
+                if (!s.slots[i].prop) { left[kind]++; missing++; }
                 else if (!s.slots[i].mortared) loose++;
             }
-            std::string need = parts_text(left);
-            if (need.empty()) need = loose ? tr("nothing: mortar it!") : tr("nothing");
-            const std::string telegram = ui.wrap(tr(c.order), 0.46f, w - 16 * ui.k);
-            const int lines = 1 + int(std::count(telegram.begin(), telegram.end(), '\n'));
-            const float body = y + 36 * ui.k;
-            const float height = (36 + float(lines) * 19 + 90) * ui.k;
-            ui.rect(x, y, w, height, PAPER);
-            ui.rect(x, y, w, 30 * ui.k, RED);
-            ui.text_in(x + 8 * ui.k, y + 5 * ui.k, w - 16 * ui.k, 0.52f, WHITE, tr(c.name));
-            ui.text(x + 8 * ui.k, body, 0.46f, INK, telegram);
-            float line = body + float(lines) * 19 * ui.k + 8 * ui.k;
-            ui.text_in(x + 8 * ui.k, line, w - 16 * ui.k, 0.52f, INK, format(tr("Still needed: %s"), need.c_str()));
-            line += 22 * ui.k;
-            if (loose) ui.text_in(x + 8 * ui.k, line, w - 16 * ui.k, 0.52f, RED, format(tr("Loose panels to mortar: %d"), loose));
-            line += 22 * ui.k;
+            for (int n : all) kinds += n > 0;
+            const std::string telegram = ui.wrap(tr(c.order), 0.44f, w - 2 * m);
+            const float lines = 1.0f + float(std::count(telegram.begin(), telegram.end(), '\n'));
+            const float chips = y + (44 + lines * 14.1f + 12) * k;
+            const bool note = loose || !missing;
+            const float below = chips + (note ? 80 : 58) * k, height = below + 44 * k - y;
+            ui.busy = {x + w + 10 * k, y + height};
+
+            ui.card(x, y, w, height);
+            ui.box(x, y, w, 34 * k, 7 * k, RED);
+            ui.rect(x, y + 20 * k, w, 14 * k, RED);
+            ui.rect(x, y + 34 * k, w, 2 * k, INK);
+            ui.onion(x + 20 * k, y + 18 * k, 10 * k, MUSTARD, INK);
+            ui.at(x + 40 * k, y + 17 * k, w - 52 * k, 0.56f, CREAM, tr(c.name), Face::Poster);
+            ui.text(x + m, y + 44 * k, 0.44f, FADED, telegram);
+
+            // what is up and what is planned, one chip for every kind of panel
+            const float chip = (w - 2 * m - float(kinds - 1) * 6 * k) / float(std::max(kinds, 1));
+            float cx = x + m;
+            for (int i = 0; i < 4; i++) {
+                if (!all[i]) continue;
+                const bool ready = left[i] == 0;
+                ui.box(cx, chips, chip, 46 * k, 5 * k, ready ? faded(GREEN, 0.28f) : faded(INK, 0.08f));
+                const float middle = cx + chip / 2;
+                panel_icon(ui, Kind(int(Kind::PanelWall) + i), middle - 17 * k, chips + 23 * k, 24 * k, ready ? glm::vec4(0.66f, 0.8f, 0.58f, 1) : glm::vec4(0.76f, 0.73f, 0.67f, 1));
+                if (ready) ui.tick(middle + 18 * k, chips + 23 * k, 18 * k, GREEN);
+                else ui.at(middle + 2 * k, chips + 23 * k, chip / 2 - 5 * k, 0.55f, INK, format("%d/%d", all[i] - left[i], all[i]), Face::Poster);
+                cx += chip + 6 * k;
+            }
+            if (loose) ui.at(x + m, chips + 62 * k, w - 2 * m, 0.5f, RED, format(tr("Loose panels to mortar: %d"), loose), Face::Poster);
+            else if (note) ui.at(x + m, chips + 62 * k, w - 2 * m, 0.5f, GREEN, format(tr("Still needed: %s"), tr("nothing")), Face::Poster);
+
             if (c.deadline > 0) {
-                const float remaining = c.deadline - s.contract.time;
-                ui.text_in(x + 8 * ui.k, line, 172 * ui.k, 0.52f, remaining < 0 ? RED : INK,
-                           format(remaining < 0 ? tr("LATE by %s") : tr("Time left %s"), clock_text(remaining).c_str()));
+                const float remaining = c.deadline - s.contract.time, half = (w - 2 * m - 16 * k) / 2, right = x + m + half + 16 * k;
+                const bool late = remaining < 0, soon = remaining < 0.2f * c.deadline;
+                ui.at(x + m, below + 6 * k, half, 0.46f, soon ? RED : INK, format(late ? tr("LATE by %s") : tr("Time left %s"), clock_text(remaining).c_str()));
+                ui.bar(x + m, below + 20 * k, half, 9 * k, late ? 1.0f : remaining / c.deadline, soon ? RED : MUSTARD);
                 const bool any = std::any_of(s.slots.begin(), s.slots.end(), [](const SlotState& slot) { return slot.prop != 0; });
-                ui.text_in(x + 190 * ui.k, line, 142 * ui.k, 0.52f, !any || s.contract.quality >= c.min_quality ? INK : RED,
-                           any ? format(tr("Quality %d%% / %d%%"), int(s.contract.quality * 100), int(c.min_quality * 100))
-                               : format(tr("Quality - / %d%%"), int(c.min_quality * 100)));
+                const bool good = !any || s.contract.quality >= c.min_quality;
+                ui.at(right, below + 6 * k, half, 0.46f, good ? INK : RED,
+                      any ? format(tr("Quality %d%% / %d%%"), int(s.contract.quality * 100), int(c.min_quality * 100))
+                          : format(tr("Quality - / %d%%"), int(c.min_quality * 100)));
+                ui.bar(right, below + 20 * k, half, 9 * k, any ? s.contract.quality : 0.0f, good ? GREEN : RED, c.min_quality);
             } else {
-                ui.text_in(x + 8 * ui.k, line, w - 16 * ui.k, 0.52f, INK, tr("No deadline. Enjoy the holiday."));
+                ui.at(x + m, below + 14 * k, w - 2 * m, 0.5f, INK, tr("No deadline. Enjoy the holiday."));
             }
         }
 
@@ -156,7 +137,8 @@ namespace rats::client {
                 if (m.cure >= 1.0f) sign += std::string("\n") + tr("CURED: pull the lever");
                 else if (m.buckets >= tune::BUCKETS_PER_PANEL) sign += "\n" + format(tr("curing %d%%  (jump on it!)"), int(m.cure * 100));
                 else sign += "\n" + format(m.rebar ? tr("rebar yes   concrete %d/%d") : tr("rebar NO   concrete %d/%d"), m.buckets, tune::BUCKETS_PER_PANEL);
-                ui.world_label(body->pos + glm::vec3(0, 1.4f, 0), 0.45f, m.cure >= 1.0f ? GREEN : WHITE, sign);
+                ui.world_label(body->pos + glm::vec3(0, 1.4f, 0), 0.45f, m.cure >= 1.0f ? LIME : WHITE, sign,
+                               m.buckets >= tune::BUCKETS_PER_PANEL ? m.cure : -1.0f);
             }
             for (int i = 0; i < tune::VEHICLES; i++) {
                 const Vehicle& v = s.vehicles[i];
@@ -225,45 +207,46 @@ namespace rats::client {
             }
         }
 
+        // The middle of a wide card: that of the window, or further right if the order slip is in the way.
+        float beside_slip(const Ui& ui, float card) { return std::max(ui.w / 2, ui.busy.x + 12 * ui.k + card / 2); }
+
         void obituary(Ui& ui, const Player& me) {
             const char* titles[] = {"", tr("FLATTENED BY HOUSING"), tr("RUN OVER"), tr("GRAVITY WAS ON TIME"), tr("SWIMMING WAS NOT APPROVED"), tr("NOW PART OF THE BUILDING")};
             const char* notes[] = {"", tr("THE PANEL IS UNDAMAGED STOP WELL DONE STOP"), tr("THE VEHICLE HAD PRIORITY STOP IT ALWAYS HAS STOP"),
                                    tr("LADDERS ARE EXPECTED NEXT YEAR STOP"), tr("THE RIVER BELONGS TO THE STATE STOP"), tr("PLEASE DO NOT IMPROVE THE RECIPE STOP")};
             const int c = std::min(int(me.cause), int(Death::Count) - 1);
-            const float w = 560 * ui.k, h = 128 * ui.k, x = ui.w / 2 - w / 2, y = ui.h * 0.16f;
-            ui.rect(x, y, w, h, PAPER);
-            ui.rect(x, y, w, 40 * ui.k, INK);
-            ui.centred_in(ui.w / 2, y + 6 * ui.k, w - 24 * ui.k, 0.8f, WHITE, titles[c]);
-            ui.centred_in(ui.w / 2, y + 54 * ui.k, w - 24 * ui.k, 0.5f, INK, notes[c]);
-            ui.centred(ui.w / 2, y + 90 * ui.k, 0.55f, RED, format(tr("A replacement rat arrives in %d"), int(std::ceil(me.dead))));
+            const float k = ui.k, w = 580 * k, h = 142 * k, mid = beside_slip(ui, w), x = mid - w / 2, y = ui.h * 0.16f;
+            ui.card(x, y, w, h);
+            ui.rect(x + 9 * k, y + 9 * k, w - 18 * k, 1.5f * k, INK);              // a mourning border
+            ui.rect(x + 9 * k, y + h - 10.5f * k, w - 18 * k, 1.5f * k, INK);
+            ui.ribbon(mid, y - 14 * k, 470 * k, 46 * k, INK, CREAM, 0.85f, titles[c]);
+            ui.at(mid, y + 62 * k, w - 48 * k, 0.52f, INK, notes[c], Face::Body, Side::Middle);
+            ui.at(mid, y + 104 * k, w - 48 * k, 0.58f, RED, format(tr("A replacement rat arrives in %d"), int(std::ceil(me.dead))), Face::Poster, Side::Middle);
         }
 
         void results(Ui& ui, const GameState& s) {
-            const float w = 520 * ui.k, h = 250 * ui.k, x = ui.w / 2 - w / 2, y = ui.h * 0.18f;
-            ui.rect(x, y, w, h, PAPER);
-            ui.rect(x, y, w, 44 * ui.k, RED);
-            ui.centred(ui.w / 2, y + 8 * ui.k, 0.8f, WHITE, tr("STATE INSPECTION"));
+            const float k = ui.k, w = 560 * k, h = 312 * k, mid = beside_slip(ui, w), x = mid - w / 2, y = ui.h * 0.17f;
+            ui.card(x, y, w, h);
+            ui.ribbon(mid, y - 18 * k, 440 * k, 52 * k, RED, CREAM, 0.95f, tr("STATE INSPECTION"));
             for (int i = 0; i < 3; i++) {
-                const float cx = ui.w / 2 + float(i - 1) * 70 * ui.k;
-                ui.rect(cx - 24 * ui.k, y + 62 * ui.k, 48 * ui.k, 48 * ui.k,
-                        i < s.contract.stars ? MUSTARD : glm::vec4(0.7f, 0.67f, 0.6f, 1));
-                ui.centred_in(cx, y + 76 * ui.k, 44 * ui.k, 0.6f, INK, tr("onion"));
+                const bool earned = i < s.contract.stars;
+                const float cx = mid + float(i - 1) * 104 * k, cy = y + (i == 1 ? 86 : 94) * k;
+                ui.onion(cx, cy, (i == 1 ? 38 : 32) * k, earned ? MUSTARD : glm::vec4(0.8f, 0.76f, 0.67f, 1), earned ? INK : glm::vec4(0.62f, 0.57f, 0.5f, 1));
             }
-            ui.centred_in(ui.w / 2, y + 126 * ui.k, w - 24 * ui.k, 0.7f, INK,
-                       format(tr("%s    quality %d%%    time %s"), trn(s.contract.pay, "%d bulble", "%d bulbles").c_str(), int(s.contract.quality * 100),
-                              clock_text(s.contract.time).c_str()));
+            ui.at(mid, y + 156 * k, w - 40 * k, 0.72f, INK,
+                  format(tr("%s    quality %d%%    time %s"), trn(s.contract.pay, "%d bulble", "%d bulbles").c_str(), int(s.contract.quality * 100),
+                         clock_text(s.contract.time).c_str()), Face::Poster, Side::Middle);
+            ui.rect(x + 28 * k, y + 178 * k, w - 56 * k, 1.5f * k, faded(INK, 0.3f));
             const char* verdict = s.contract.stars == 3 ? tr("EXEMPLARY RATS STOP THE MINISTER WEEPS STOP ONIONS NOT INVOLVED STOP")
                                 : s.contract.stars == 0 ? tr("BUILDING TECHNICALLY STANDING STOP DO NOT LEAN ON IT STOP")
                                                         : tr("ACCEPTABLE STOP FAMILY WILL MOVE IN MONDAY STOP BRING OWN DOORKNOB STOP");
-            ui.paragraph(x + 18 * ui.k, y + 162 * ui.k, w - 36 * ui.k, 2, 0.5f, INK, verdict);
-            ui.centred(ui.w / 2, y + h - 50 * ui.k, 0.45f, INK, format(tr("Back to the bureau in %d"), int(std::ceil(s.contract.home))));
-            ui.centred(ui.w / 2, y + h - 28 * ui.k, 0.45f, RED,
-                       s.contract.deaths ? format(tr("Funeral costs deducted: %s"), trn(s.contract.deaths, "%d rat", "%d rats").c_str()) : std::string());
+            ui.paragraph(x + 28 * k, y + 190 * k, w - 56 * k, 2, 0.5f, FADED, verdict);
+            if (s.contract.deaths)
+                ui.at(mid, y + 252 * k, w - 56 * k, 0.48f, RED, format(tr("Funeral costs deducted: %s"), trn(s.contract.deaths, "%d rat", "%d rats").c_str()), Face::Body, Side::Middle);
+            ui.at(mid, y + 284 * k, w - 56 * k, 0.5f, INK, format(tr("Back to the bureau in %d"), int(std::ceil(s.contract.home))), Face::Poster, Side::Middle);
         }
 
         const glm::vec4 PHOSPHOR{0.45f, 1.0f, 0.55f, 1}, DIM{0.25f, 0.62f, 0.33f, 1}, TUBE{0.02f, 0.09f, 0.04f, 1};
-
-        std::string star_text(uint8_t stars) { return stars == 0 ? "-" : format("%d/3", stars - 1); }
 
         std::string plan_text(const Contract& c) {
             int n[4] = {};
@@ -280,10 +263,11 @@ namespace rats::client {
             const float w = x1 - x0, h = y1 - y0;
             if (w < 200.0f) return;                                         // still walking up to it
             const float u = h / 100.0f, t = h / 720.0f / ui.k * 1.3f;       // a hundredth of the height; text scale
-            ui.rect(x0, y0, w, h, TUBE);
+            ui.box(x0, y0, w, h, 5 * u, TUBE);
+            ui.box(x0 + 8 * u, y0 + 8 * u, w - 16 * u, h - 16 * u, 30 * u, {0.1f, 0.4f, 0.2f, 0.3f}, 30 * u);      // the glow of the tube
             const float left = x0 + 4 * u, right = x1 - 4 * u;
             const std::string purse = trn(s.ledger.bulbles, "%d bulble", "%d bulbles");
-            ui.text_in(left, y0 + 3 * u, right - left - ui.width(0.55f * t, purse) - 3 * u, 0.62f * t, PHOSPHOR, tr("ONION-86   MINISTRY OF HOUSING"));
+            ui.text_in(left, y0 + 3 * u, right - left - ui.width(0.55f * t, purse) - 3 * u, 0.6f * t, PHOSPHOR, tr("ONION-86   MINISTRY OF HOUSING"), Face::Poster);
             ui.text(right - ui.width(0.55f * t, purse), y0 + 3.4f * u, 0.55f * t, DIM, purse);
 
             // CON-07: categories
@@ -292,19 +276,23 @@ namespace rats::client {
             const float tab = (right - left) / 4;
             for (int i = 0; i < 4; i++) {
                 const bool on = int(c.category) == i;
-                if (on) ui.rect(left + tab * float(i), y0 + 11 * u, tab - u, 8 * u, PHOSPHOR);
-                ui.centred_in(left + tab * (float(i) + 0.5f) - u / 2, y0 + 12.4f * u, tab - 3 * u, 0.55f * t, on ? TUBE : DIM, tabs[i]);
+                ui.box(left + tab * float(i), y0 + 11 * u, tab - u, 8 * u, 1.2f * u, on ? PHOSPHOR : faded(DIM, 0.22f));
+                ui.at(left + tab * (float(i) + 0.5f) - u / 2, y0 + 15 * u, tab - 3 * u, 0.5f * t, on ? TUBE : DIM, tabs[i], Face::Poster, Side::Middle);
             }
-            ui.rect(left, y0 + 19 * u, right - left, 0.4f * u, PHOSPHOR);
 
             float y = y0 + 22 * u;
             for (int id : contracts_in(c.category)) {
                 const Contract& k = contracts()[size_t(id)];
                 const bool on = id == s.desk.contract;
-                if (on) ui.rect(left, y - 0.8f * u, right - left, 7.4f * u, {0.1f, 0.34f, 0.16f, 1});
-                ui.text_in(left + u, y, right - left - 12 * u, 0.52f * t, on ? PHOSPHOR : DIM, (on ? "> " : "  ") + std::string(tr(k.name)));
-                const std::string best = star_text(s.ledger.stars[id]);
-                ui.text(right - u - ui.width(0.52f * t, best), y, 0.52f * t, on ? PHOSPHOR : DIM, best);
+                const float middle = y + 2.9f * u, ledge = 21 * u;
+                if (on) {
+                    ui.box(left, y - 0.8f * u, right - left, 7.4f * u, 1.2f * u, {0.1f, 0.36f, 0.17f, 1});
+                    ui.poly({{left + 1.6f * u, middle - 1.5f * u}, {left + 4 * u, middle}, {left + 1.6f * u, middle + 1.5f * u}}, PHOSPHOR);
+                }
+                ui.at(left + 5.5f * u, middle, right - left - 5.5f * u - ledge, 0.52f * t, on ? PHOSPHOR : DIM, tr(k.name));
+                const int stars = int(s.ledger.stars[id]) - 1;                  // -1: never finished
+                for (int i = 0; i < 3; i++)
+                    ui.onion(right - (14.5f - 5.5f * float(i)) * u, middle + 0.2f * u, 2.0f * u, i < stars ? PHOSPHOR : faded(DIM, stars < 0 ? 0.25f : 0.5f), glm::vec4(0));
                 y += 7.8f * u;
             }
 
@@ -321,26 +309,34 @@ namespace rats::client {
                                         : std::string(tr("none, but no deadline either")));
             fact(tr("Supplied"), format(tr("%s, 1 truck of each kind, hope"), trn(c.molds, "%d mold", "%d molds").c_str()));
             ui.rect(left, y0 + 90 * u, right - left, 0.4f * u, DIM);
-            ui.text_in(left, y0 + 92 * u, right - left, 0.46f * t, DIM, tr("W/S contract   A/D category   [E] take the paper   [RMB] stand up"));
+            ui.rich_at(left, y0 + 94.6f * u, right - left, 0.44f * t, PHOSPHOR, tr("W/S contract   A/D category   [E] take the paper   [RMB] stand up"));
             for (float line = 0; line < 100; line += 2.0f) ui.rect(x0, y0 + line * u, w, 0.5f * u, {0, 0, 0, 0.16f});     // scan lines
         }
 
         // BUR-03: the contract itself, on paper, to be signed.
         void contract_paper(Ui& ui, const GameState& s) {
             const Contract& c = contracts()[s.desk.contract];
-            const float w = 560 * ui.k, h = 520 * ui.k, x = ui.w / 2 - w / 2, y = ui.h / 2 - h / 2, m = 28 * ui.k;
-            ui.rect(x + 8 * ui.k, y + 10 * ui.k, w, h, {0, 0, 0, 0.45f});
-            ui.rect(x, y, w, h, {0.95f, 0.92f, 0.83f, 1});
-            ui.rect(x, y, w, 46 * ui.k, RED);
-            ui.centred_in(ui.w / 2, y + 10 * ui.k, w - 24 * ui.k, 0.72f, WHITE, tr("MINISTRY OF HOUSING OF THE SOVIET ONION"));
-            ui.centred_in(ui.w / 2, y + 60 * ui.k, w - 24 * ui.k, 0.5f, INK, format(tr("CONTRACT No. %d   -   category: %s"), int(s.desk.contract) + 1, tr(category_name(c.category))));
-            ui.centred_in(ui.w / 2, y + 86 * ui.k, w - 24 * ui.k, 0.72f, RED, tr(c.name));
-            ui.paragraph(x + m, y + 128 * ui.k, w - 2 * m, 3, 0.52f, INK, tr(c.order));
-            float line = y + 200 * ui.k;
+            const float k = ui.k, w = 560 * k, h = 540 * k, x = ui.w / 2 - w / 2, y = ui.h / 2 - h / 2 + 6 * k, m = 34 * k;
+            ui.card(x, y, w, h);
+            for (float inset : {10.0f, 14.0f}) {                    // printed frame
+                const float i = inset * k, thick = (inset < 12 ? 2.0f : 1.0f) * k;
+                const glm::vec4 c4 = faded(RED, 0.55f);
+                ui.rect(x + i, y + i, w - 2 * i, thick, c4);
+                ui.rect(x + i, y + h - i - thick, w - 2 * i, thick, c4);
+                ui.rect(x + i, y + i + thick, thick, h - 2 * (i + thick), c4);
+                ui.rect(x + w - i - thick, y + i + thick, thick, h - 2 * (i + thick), c4);
+            }
+            ui.onion(x + w - 110 * k, y + 300 * k, 88 * k, faded(RED, 0.07f), glm::vec4(0));        // watermark
+            ui.ribbon(ui.w / 2, y - 16 * k, 520 * k, 48 * k, RED, CREAM, 0.68f, tr("MINISTRY OF HOUSING OF THE SOVIET ONION"));
+            ui.at(ui.w / 2, y + 54 * k, w - 2 * m, 0.48f, FADED, format(tr("CONTRACT No. %d   -   category: %s"), int(s.desk.contract) + 1, tr(category_name(c.category))), Face::Body, Side::Middle);
+            ui.at(ui.w / 2, y + 86 * k, w - 2 * m, 0.88f, RED, tr(c.name), Face::Poster, Side::Middle);
+            ui.paragraph(x + m, y + 114 * k, w - 2 * m, 3, 0.5f, INK, tr(c.order));
+            float line = y + 188 * k;
             const auto row = [&](const char* key, const std::string& value) {
-                ui.text_in(x + m, line, 122 * ui.k, 0.52f, {0.45f, 0.38f, 0.32f, 1}, key);
-                ui.text_in(x + m + 130 * ui.k, line, w - 2 * m - 130 * ui.k, 0.52f, INK, value);
-                line += 27 * ui.k;
+                ui.at(x + m, line, 122 * k, 0.5f, FADED, key);
+                ui.at(x + m + 130 * k, line, w - 2 * m - 130 * k, 0.54f, INK, value, Face::Poster);
+                line += 34 * k;
+                ui.rect(x + m, line - 17 * k, w - 2 * m, k, faded(INK, 0.16f));
             };
             row(tr("Place"), tr(land_info(c.land).name));
             row(tr("Building"), trn(c.storeys, "%d floor", "%d floors"));
@@ -349,18 +345,63 @@ namespace rats::client {
             row(tr("Deadline"), c.deadline > 0 ? format(tr("%s minutes"), clock_text(c.deadline).c_str()) : std::string(tr("none")));
             row(tr("Quality"), c.deadline > 0 ? format(tr("at least %d%%"), int(std::lround(c.min_quality * 100))) : std::string(tr("as you like")));
             row(tr("Pay"), c.deadline > 0 ? trn(c.base_pay, "%d bulble", "%d bulbles") : std::string(tr("fresh air")));
-            const float foot = y + h - 74 * ui.k;
-            ui.rect(x + w - 240 * ui.k, foot + 24 * ui.k, 210 * ui.k, 2 * ui.k, INK);
-            ui.text(x + w - 240 * ui.k, foot + 30 * ui.k, 0.42f, INK, tr("signed, the rats"));
+            const float foot = y + h - 92 * k, sign_x = x + w - m - 200 * k;
+            ui.rect(sign_x, foot + 36 * k, 200 * k, 2 * k, INK);
+            ui.text_in(sign_x, foot + 42 * k, 200 * k, 0.42f, FADED, tr("signed, the rats"));
             if (s.desk.signing > 0.0f) {
-                ui.text(x + w - 215 * ui.k, foot - 8 * ui.k, 0.75f, {0.15f, 0.25f, 0.6f, 1}, s.players[std::min<int>(s.desk.user, tune::MAX_PLAYERS - 1)].name);
-                const float sw = 230 * ui.k, sx = x + m, sy = foot - 16 * ui.k;
-                ui.rect(sx, sy, sw, 60 * ui.k, RED);
-                ui.rect(sx + 4 * ui.k, sy + 4 * ui.k, sw - 8 * ui.k, 52 * ui.k, {0.95f, 0.92f, 0.83f, 1});
-                ui.centred_in(sx + sw / 2, sy + 14 * ui.k, sw - 20 * ui.k, 0.9f, RED, tr("APPROVED"));
+                const glm::vec4 pen{0.13f, 0.24f, 0.62f, 1};
+                const glm::vec2 hand(sign_x + 20 * k, foot + 20 * k);
+                renderer::renderer_ui_rotate(ui.r, hand, -0.07f);
+                ui.at(hand.x, hand.y, 170 * k, 0.8f, pen, s.players[std::min<int>(s.desk.user, tune::MAX_PLAYERS - 1)].name);
+                ui.line(hand + glm::vec2(-6, 17) * k, hand + glm::vec2(150, 13) * k, 1.6f * k, pen);
+                const float sw = 230 * k, sh = 58 * k, sx = x + m, sy = foot - 4 * k;
+                renderer::renderer_ui_rotate(ui.r, {sx + sw / 2, sy + sh / 2}, -0.13f);
+                const glm::vec4 stamp = faded(RED, 0.92f);
+                ui.box(sx, sy, sw, sh, 8 * k, stamp);
+                ui.box(sx + 4 * k, sy + 4 * k, sw - 8 * k, sh - 8 * k, 5 * k, PAPER);
+                ui.box(sx + 7 * k, sy + 7 * k, sw - 14 * k, sh - 14 * k, 3 * k, faded(RED, 0.14f));
+                ui.at(sx + sw / 2, sy + sh / 2, sw - 28 * k, 1.05f, stamp, tr("APPROVED"), Face::Poster, Side::Middle);
+                renderer::renderer_ui_rotate(ui.r, {0, 0}, 0.0f);
             } else {
-                ui.text_in(x + m, foot + 10 * ui.k, w - 240 * ui.k - m - 16 * ui.k, 0.6f, RED, tr("[E] sign    [RMB] put it back"));
+                ui.rich_at(x + m, foot + 30 * k, sign_x - x - m - 16 * k, 0.56f, INK, tr("[E] sign    [RMB] put it back"));
             }
+        }
+
+        // The red poster the menu and the pause screen are printed on: rays from the onion, a mustard stripe at the edge.
+        constexpr float POSTER_X = 60, POSTER_W = 500;      // where its rows stand
+        void poster(Ui& ui, glm::vec2 sun) {
+            const float k = ui.k, top = 700 * k, foot = 588 * k;
+            const auto slab = [&](float extra) {
+                return std::vector<glm::vec2>{{-4 * k, -4 * k}, {top + extra * k, -4 * k}, {foot + extra * k, ui.h + 4 * k}, {-4 * k, ui.h + 4 * k}};
+            };
+            for (int i = 0; i < 12; i++) ui.poly(slab(33 + 3.5f * float(i)), {0, 0, 0, 0.04f});      // its shadow
+            ui.poly(slab(30), INK);
+            ui.poly(slab(25), MUSTARD);
+            ui.poly(slab(10), INK);
+            ui.poly(slab(5), DARK_RED);
+            ui.burst(sun, 16, 0.1f, faded(RED, 0.85f), slab(5));
+        }
+
+        // The rows on the poster. `cursor` glides after the chosen row, given in rows.
+        void poster_rows(Ui& ui, const std::vector<std::string>& rows, int chosen, float cursor, float x, float y, float w, float row_h) {
+            const float k = ui.k, lean = 8 * k, bar_h = row_h - 6 * k;
+            for (size_t i = 1; i < rows.size(); i++) ui.rect(x + 14 * k, y + float(i) * row_h - 3.5f * k, w - 28 * k, k, faded(CREAM, 0.22f));
+            const float at = y + cursor * row_h;
+            ui.slant(x - 8 * k, at + 4 * k, w + 12 * k, bar_h, lean, {0, 0, 0, 0.35f});
+            ui.slant(x - 16 * k, at - 2.5f * k, w + 21 * k, bar_h + 5 * k, lean, INK);
+            ui.slant(x - 12 * k, at, w + 13 * k, bar_h, lean, CREAM);
+            ui.star(x + 10 * k, at + bar_h / 2, 10 * k, RED);
+            for (size_t i = 0; i < rows.size(); i++) {
+                const bool on = int(i) == chosen;
+                ui.at(x + (on ? 32 : 18) * k, y + float(i) * row_h + bar_h / 2, w - 48 * k, 0.62f, on ? INK : CREAM, rows[i], Face::Poster);
+            }
+        }
+
+        // Moves *cursor towards the chosen row; at once in screenshots.
+        float glide(const App* app, float* cursor, int row) {
+            const bool jump = app->options.staged() || std::fabs(*cursor - float(row)) > 20.0f;
+            *cursor += (float(row) - *cursor) * (jump ? 1.0f : 1.0f - std::exp(-22.0f * app->frame_dt));
+            return *cursor;
         }
 
         struct Menu {
@@ -380,15 +421,37 @@ namespace rats::client {
             for (const Yard& y : app.finder.yards)       // NET-08
                 m.rows.push_back(y.compatible ? format(tr("Nearby: join %s  (%d of %d rats)"), y.host.c_str(), y.players, tune::MAX_PLAYERS)
                                               : format(tr("Nearby: %s has another version"), y.host.c_str()));
-            m.w = 620 * ui.k;
-            m.x = ui.w / 2 - m.w / 2;
-            m.y = ui.h * 0.42f;
-            m.row_h = (m.rows.size() <= 5 ? 44 : 36) * ui.k;
+            m.w = POSTER_W * ui.k;
+            m.x = POSTER_X * ui.k;
+            m.y = ui.h * 0.43f;
+            m.row_h = (m.rows.size() <= 5 ? 50 : 41) * ui.k;
             return m;
         }
     }
 
     namespace {
+        // F1: numbered steps get a red number, the rest is small print.
+        void help_card(Ui& ui, const std::string& help) {
+            std::vector<std::string> rows{""};
+            for (char c : help) {
+                if (c == '\n') rows.emplace_back();
+                else rows.back() += c;
+            }
+            const float k = ui.k, scale = ui.fit(0.45f, 500 * k, help), step = 21 * k;
+            const float w = ui.width(scale, help) + 46 * k, x = ui.w - w - 18 * k, y = 18 * k;
+            ui.box(x, y, w, float(rows.size()) * step + 16 * k, 9 * k, GLASS);
+            float line = y + 8 * k + step / 2;
+            for (const std::string& row : rows) {
+                const bool numbered = row.size() > 3 && row[0] >= '0' && row[0] <= '9' && row[1] == '.';
+                if (numbered) {
+                    ui.circle(x + 19 * k, line, 8.5f * k, RED);
+                    ui.at(x + 19 * k, line, 1e9f, 0.38f, CREAM, row.substr(0, 1), Face::Poster, Side::Middle);
+                }
+                ui.at(x + (numbered ? 35 : 12) * k, line, 1e9f, scale, numbered ? WHITE : MUSTARD, numbered ? row.substr(3) : row);
+                line += step;
+            }
+        }
+
         // What a host has to tell friends (NET-11). internet is empty when nobody can come in that way.
         struct Invite {
             std::string internet, local, advice;
@@ -425,10 +488,6 @@ namespace rats::client {
         Ui ui(e);
         const Player& me = s.players[app->local];
 
-        for (int i = 0; i < tune::MAX_PLAYERS; i++) {
-            if (i == app->local || !s.players[i].active) continue;
-            ui.world_label(s.players[i].pos + glm::vec3(0, 1.05f, 0), 0.42f, WHITE, s.players[i].name);
-        }
         if (s.bureau) {
             if (s.desk.user == app->local) {
                 computer(ui, s);
@@ -436,16 +495,18 @@ namespace rats::client {
                 return;
             }
             if (s.desk.user != NOBODY)                 // everybody hears what is being decided
-                ui.world_label(BUREAU_SCREEN + glm::vec3(0, 0.35f, 0), 0.45f, GREEN,
+                ui.world_label(BUREAU_SCREEN + glm::vec3(0, 0.35f, 0), 0.45f, LIME,
                                std::string(tr(contracts()[s.desk.contract].name)) + (s.desk.signing > 0.0f ? std::string("\n") + tr("SIGNED. Get your hats.") : s.desk.paper ? std::string("\n") + tr("reading the contract") : ""));
             else
                 ui.label(ui.w / 2, 20 * ui.k, 0.55f, WHITE, tr("Choose the next contract at the computer."));
         } else {
+            order_slip(ui, s);                 // first: the signs keep clear of it
             station_signs(ui, *app, s);
-            order_slip(ui, s);
         }
-        if (s.contract.done) results(ui, s);
-
+        for (int i = 0; i < tune::MAX_PLAYERS; i++) {
+            if (i == app->local || !s.players[i].active) continue;
+            ui.world_label(s.players[i].pos + glm::vec3(0, 1.05f, 0), 0.42f, WHITE, s.players[i].name, -1.0f, HAT_COLOURS[i]);
+        }
         // prompts
         std::string prompt;
         if (me.vehicle < tune::VEHICLES) {
@@ -466,24 +527,32 @@ namespace rats::client {
                 if (is_panel(near->kind)) prompt += " " + format(tr("(quality %d%%)"), int(near->quality * 100));
             }
         }
-        if (!prompt.empty()) ui.label(ui.w / 2, ui.h - 110 * ui.k, 0.55f, WHITE, prompt);
+        if (!prompt.empty()) {
+            const int lines = 1 + int(std::count(prompt.begin(), prompt.end(), '\n'));
+            ui.label(ui.w / 2, ui.h - (40 + float(lines) * 24) * ui.k, 0.54f, WHITE, prompt);
+        }
         const bool watching = me.dead > 0.0f;
         if (!watching && me.vehicle == NOBODY) {
-            const float r = 3 * ui.k;
-            ui.rect(ui.w / 2 - r, ui.h / 2 - r, 2 * r, 2 * r, {0, 0, 0, 0.45f});
-            ui.rect(ui.w / 2 - r / 2, ui.h / 2 - r / 2, r, r, {1, 1, 1, 0.9f});
+            const bool ready = !prompt.empty();        // something to grab or use
+            ui.circle(ui.w / 2, ui.h / 2, (ready ? 5.5f : 3.6f) * ui.k, {0, 0, 0, 0.55f});
+            ui.circle(ui.w / 2, ui.h / 2, (ready ? 3.8f : 2.1f) * ui.k, ready ? MUSTARD : WHITE);
         } else if (watching) {
             obituary(ui, me);
         }
+        if (s.contract.done && !watching) results(ui, s);      // over the crosshair
         if (app->camera.y < tune::WATER_LEVEL && ground_height(land_of(s), app->camera.x, app->camera.z) < tune::WATER_LEVEL)
             ui.rect(0, 0, ui.w, ui.h, {0.1f, 0.35f, 0.5f, 0.5f});
         if (me.breath < 0.98f && !watching) {
-            const float w = 240 * ui.k;
-            ui.rect(ui.w / 2 - w / 2 - 3, ui.h * 0.62f - 3, w + 6, 16 * ui.k + 6, SHADE);
-            ui.rect(ui.w / 2 - w / 2, ui.h * 0.62f, w * me.breath, 16 * ui.k, me.breath < 0.35f ? RED : glm::vec4(0.5f, 0.8f, 0.95f, 1));
-            ui.centred(ui.w / 2, ui.h * 0.62f - 24 * ui.k, 0.45f, WHITE, tr("rats cannot swim"));
+            const float w = 240 * ui.k, y = ui.h * 0.62f;
+            ui.label(ui.w / 2, y - 34 * ui.k, 0.48f, WHITE, tr("rats cannot swim"));
+            ui.bar(ui.w / 2 - w / 2, y + 6 * ui.k, w, 14 * ui.k, me.breath, me.breath < 0.35f ? RED : glm::vec4(0.45f, 0.78f, 0.95f, 1));
         }
-        if (me.knocked > 0) ui.label(ui.w / 2, ui.h * 0.4f, 0.8f, MUSTARD, tr("Flattened!"));
+        if (me.knocked > 0) {
+            const std::string flat = tr("Flattened!");
+            renderer::renderer_ui_rotate(ui.r, {ui.w / 2, ui.h * 0.4f}, -0.06f);
+            ui.outlined(ui.w / 2 - ui.width(1.5f, flat, Face::Poster) / 2, ui.h * 0.4f - 24 * ui.k, 1.5f, MUSTARD, INK, 3.5f * ui.k, flat);
+            renderer::renderer_ui_rotate(ui.r, {0, 0}, 0.0f);
+        }
 
         if (app->show_help && !s.bureau) {
             const std::string help = tr("1. Cement truck, hopper at the back: 1 cement, 2 sand, 2 gravel, 1 water\n"
@@ -494,19 +563,28 @@ namespace rats::client {
                                "6. Mortar it with a trowel\n"
                                "Loads that crash into the building knock parts out, mortar or not.\n"
                                "Heavy things kill. F1 hides this   F5 respawn   Esc menu");
-            const float scale = ui.fit(0.45f, 560 * ui.k, help), w = ui.width(scale, help) + 20 * ui.k;
-            ui.rect(ui.w - w - 14 * ui.k, 14 * ui.k, w, 148 * ui.k * scale / 0.45f, SHADE);
-            ui.text(ui.w - w - 4 * ui.k, 20 * ui.k, scale, WHITE, help);
+            help_card(ui, help);
         }
         if (app->mode == Mode::Hosting && !app->options.staged())
-            ui.text(14 * ui.k, ui.h - 24 * ui.k, 0.42f, WHITE,
-                    net::portmap_status(&app->portmap).state == net::PortMapState::Searching ? tr("Asking the router to let friends in...") : tr("Esc: how friends join"));
+            ui.outlined(16 * ui.k, ui.h - 28 * ui.k, 0.42f, WHITE, faded(INK, 0.5f), 1.3f * ui.k,
+                        net::portmap_status(&app->portmap).state == net::PortMapState::Searching ? tr("Asking the router to let friends in...") : tr("Esc: how friends join"), Face::Body);
+    }
+
+    void draw_waiting(engine::Engine* e, const char* text) {
+        Ui ui(e);
+        const float k = ui.k, cy = ui.h / 2;
+        const std::vector<glm::vec2> all{{0, 0}, {ui.w, 0}, {ui.w, ui.h}, {0, ui.h}};
+        ui.rect(0, 0, ui.w, ui.h, DARK_RED);
+        ui.burst({ui.w / 2, cy - 60 * k}, 18, float(SDL_GetTicks() % 100000) * 0.00025f, faded(RED, 0.85f), all);
+        ui.onion(ui.w / 2, cy - 60 * k, 64 * k, MUSTARD, INK);
+        ui.ribbon(ui.w / 2, cy + 40 * k, 620 * k, 60 * k, CREAM, INK, 0.9f, text);
     }
 
     void open_settings(App* app, input::Input* in, Screen screen) {
         app->screen = screen;
         app->set_row = screen == Screen::Language ? int(language()) : 0;
         app->set_drag = -1;
+        app->set_cursor = float(app->set_row);
         in->mouse_clicked = false;           // this click is used up, it must not hit what appears under it
     }
 
@@ -557,19 +635,30 @@ namespace rats::client {
             }
         }
 
-        ui.centred(ui.w / 2, ui.h * 0.08f + 4 * ui.k, 2.6f, INK, "SOVIET RATS");
-        ui.centred(ui.w / 2 - 4 * ui.k, ui.h * 0.08f, 2.6f, RED, "SOVIET RATS");
-        ui.label(ui.w / 2, ui.h * 0.24f, 0.65f, MUSTARD, tr("Housing for the Soviet Onion. 2 to 4 comrades."));
+        const float k = ui.k;
+        const glm::vec2 sun(478 * k, ui.h * 0.2f);
+        poster(ui, sun);
+        ui.circle(sun.x, sun.y, 85 * k, INK);
+        ui.circle(sun.x, sun.y, 81 * k, MUSTARD);
+        ui.circle(sun.x, sun.y, 72 * k, DARK_RED);
+        ui.onion(sun.x, sun.y + 8 * k, 46 * k, MUSTARD, INK);
+        const glm::vec2 title(POSTER_X * k, ui.h * 0.2f);
+        renderer::renderer_ui_rotate(ui.r, title, -0.06f);
+        ui.outlined(title.x - 8 * k, title.y - 92 * k, 3.1f, CREAM, INK, 5 * k, "SOVIET");
+        ui.outlined(title.x - 8 * k, title.y - 6 * k, 3.1f, MUSTARD, INK, 5 * k, "RATS");
+        renderer::renderer_ui_rotate(ui.r, {0, 0}, 0.0f);
+        ui.at(POSTER_X * k, ui.h * 0.38f, POSTER_W * k, 0.56f, CREAM, tr("Housing for the Soviet Onion. 2 to 4 comrades."));
+
         const Menu now = layout_menu(ui, *app);
-        ui.rect(now.x - 10 * ui.k, now.y - 10 * ui.k, now.w + 20 * ui.k, float(ROWS) * now.row_h + 20 * ui.k, PAPER);
-        for (int i = 0; i < ROWS; i++) {
-            const float y = now.y + float(i) * now.row_h;
-            if (app->menu_row == i) ui.rect(now.x, y, now.w, now.row_h - 4 * ui.k, RED);
-            ui.text_in(now.x + 16 * ui.k, y + (now.row_h - 26 * ui.k) / 2, now.w - 32 * ui.k, 0.65f, app->menu_row == i ? WHITE : INK, now.rows[size_t(i)]);
+        poster_rows(ui, now.rows, app->menu_row, glide(app, &app->cursor, app->menu_row), now.x, now.y, now.w, now.row_h);
+        ui.at(POSTER_X * k, ui.h - 30 * k, POSTER_W * k, 0.42f, faded(CREAM, 0.8f), tr("Up/Down choose   Enter confirm   type or Ctrl+V to edit address and name"));
+        if (!app->message.empty()) {
+            const float room = ui.w - 740 * k, middle = 720 * k + room / 2;
+            const std::string message = ui.wrap(tr(app->message), 0.55f, room - 70 * k);
+            const float lines = 1.0f + float(std::count(message.begin(), message.end(), '\n')), mw = ui.width(0.55f, message) + 40 * k;
+            ui.card(middle - mw / 2, 28 * k, mw, (lines * 18 + 24) * k);
+            ui.text(middle - mw / 2 + 20 * k, 40 * k, 0.55f, RED, message);
         }
-        ui.label(ui.w / 2, ui.h - 50 * ui.k, 0.45f, WHITE,
-                 tr("Up/Down choose   Enter confirm   type or Ctrl+V to edit address and name"));
-        if (!app->message.empty()) ui.label(ui.w / 2, ui.h * 0.33f, 0.6f, RED, tr(app->message));
     }
 
     void pause_update(App* app, engine::Engine* e) {
@@ -588,27 +677,33 @@ namespace rats::client {
         rows.push_back({SettingsScreen, tr("Settings")});
         rows.push_back({Leave, tr("Leave the yard")});
         const int count = int(rows.size());
-        const float top = ui.h * (count > 5 ? 0.36f : 0.46f);          // room for the advice below
-        ui.centred(ui.w / 2, top - ui.h * 0.14f, 1.4f, WHITE, tr("TEA BREAK"));
-        ui.centred(ui.w / 2, top - ui.h * 0.14f + 64 * ui.k, 0.5f, MUSTARD,
-                   app->mode == Mode::Hosting ? tr("(the others keep working)") : tr("(the work goes on without you)"));
+        const float top = ui.h * 0.32f;
+        const float k = ui.k;
+        poster(ui, {POSTER_X * k + 480 * k, ui.h * 0.15f});
+        ui.onion(POSTER_X * k + 466 * k, ui.h * 0.15f, 40 * k, MUSTARD, INK);
+        const std::string title = tr("TEA BREAK");
+        const float size = ui.fit(1.9f, 400 * k, title, Face::Poster);
+        ui.outlined(POSTER_X * k, ui.h * 0.14f - 16 * size * k, size, CREAM, INK, 4 * k, title);
+        ui.at(POSTER_X * k, ui.h * 0.24f, 400 * k, 0.54f, MUSTARD,
+              app->mode == Mode::Hosting ? tr("(the others keep working)") : tr("(the work goes on without you)"));
         if (input::action_pressed(in, ActUp)) app->menu_row = (app->menu_row + count - 1) % count;
         if (input::action_pressed(in, ActMenuDown)) app->menu_row = (app->menu_row + 1) % count;
         app->menu_row = std::min(app->menu_row, count - 1);
-        const float w = 560 * ui.k, h = 46 * ui.k, x = ui.w / 2 - w / 2;
+        const float w = POSTER_W * k, h = 50 * k, x = POSTER_X * k;
         int hover = -1;
         for (int i = 0; i < count; i++) {
-            const float y = top + float(i) * (h + 8 * ui.k);
+            const float y = top + float(i) * h;
             if (in->mouse_x >= x && in->mouse_x <= x + w && in->mouse_y >= y && in->mouse_y < y + h) {
                 hover = i;
                 app->menu_row = i;
             }
-            ui.rect(x, y, w, h, app->menu_row == i ? RED : PAPER);
-            ui.centred_in(ui.w / 2, y + 10 * ui.k, w - 24 * ui.k, 0.65f, app->menu_row == i ? WHITE : INK, rows[size_t(i)].second);
         }
-        const float below = top + float(count) * (h + 8 * ui.k) + 14 * ui.k;
-        if (!v.advice.empty()) ui.label(ui.w / 2, below, 0.5f, WHITE, ui.wrap(v.advice, 0.5f, 760 * ui.k));
-        if (!app->notice.empty()) ui.label(ui.w / 2, below + 70 * ui.k, 0.5f, GREEN, app->notice);
+        std::vector<std::string> names;
+        for (const auto& row : rows) names.push_back(row.second);
+        poster_rows(ui, names, app->menu_row, glide(app, &app->cursor, app->menu_row), x, top, w, h);
+        float below = top + float(count) * h + 14 * k;
+        if (!v.advice.empty()) below += ui.paragraph(x, below, w, 4, 0.48f, CREAM, v.advice) + 10 * k;
+        if (!app->notice.empty()) ui.paragraph(x, below, w, 2, 0.48f, LIME, app->notice);
         if (input::action_pressed(in, ActAccept) || (in->mouse_clicked && hover >= 0)) {
             const Choice choice = rows[size_t(app->menu_row)].first;
             if (choice == CopyInternet || choice == CopyLocal) {
@@ -634,6 +729,7 @@ namespace rats::client {
             int low = 0;                      // smallest value of the bar
             int unit = 10;                    // percent per block
             bool flips = false;               // left and right work like Enter
+            enum Mark { None, Arrow, Chosen, Off, On } mark = None;   // drawn at the right end
         };
 
         // Draws the rows with a Back row below and handles keys, gamepad and mouse. Returns the row that was
@@ -642,7 +738,7 @@ namespace rats::client {
             Ui ui(e);
             input::Input* in = &e->input;
             const int back = int(rows.size()), count = back + 1;
-            const float w = 760 * ui.k, h = 56 * ui.k, x = ui.w / 2 - w / 2, top = ui.h * 0.22f;
+            const float w = 760 * ui.k, h = 56 * ui.k, x = ui.w / 2 - w / 2, top = ui.h * 0.21f;
             const float bar_x = x + 400 * ui.k, bar_w = 260 * ui.k;
             *changed = -1;
 
@@ -682,31 +778,50 @@ namespace rats::client {
                 }
             }
 
+            const float k = ui.k, bar_h = h - 6 * k;
             ui.rect(0, 0, ui.w, ui.h, SHADE);
-            ui.centred(ui.w / 2, ui.h * 0.09f, 1.4f, WHITE, title);
-            ui.rect(x - 10 * ui.k, top - 10 * ui.k, w + 20 * ui.k, float(count) * h + 16 * ui.k, PAPER);
+            ui.card(x - 16 * k, top - 34 * k, w + 32 * k, float(count) * h + 46 * k);
+            ui.ribbon(ui.w / 2, top - 72 * k, 480 * k, 56 * k, RED, CREAM, 1.05f, title);
+            for (int i = 1; i < count; i++) ui.rect(x + 8 * k, top + float(i) * h - 3.5f * k, w - 16 * k, k, faded(INK, 0.18f));
+            const float at = top + glide(app, &app->set_cursor, app->set_row) * h;
+            ui.box(x - 2.5f * k, at - 2.5f * k, w + 5 * k, bar_h + 5 * k, 7.5f * k, INK);
+            ui.box(x, at, w, bar_h, 5 * k, RED);
             for (int i = 0; i < count; i++) {
-                const float y = top + float(i) * h;
+                const float y = top + float(i) * h, middle = y + bar_h / 2;
                 const bool on = app->set_row == i;
-                if (on) ui.rect(x, y, w, h - 4 * ui.k, RED);
-                const glm::vec4 ink = on ? WHITE : INK;
-                if (i == back) { ui.text(x + 16 * ui.k, y + 13 * ui.k, 0.65f, ink, tr("Back")); break; }
-                const SetRow& row = rows[size_t(i)];
-                const float room = (row.bar ? 370 : 560) * ui.k;
-                ui.text_in(x + 16 * ui.k, y + (row.what.empty() ? 13 : 5) * ui.k, room, 0.65f, ink, row.name);
-                ui.text_in(x + 16 * ui.k, y + 31 * ui.k, room, 0.42f, ink, row.what);
-                std::string value = row.value;
-                if (row.bar) {
-                    for (int k = 0; k < 10; k++)
-                        ui.rect(bar_x + float(k) * bar_w / 10, y + 14 * ui.k, bar_w / 10 - 4 * ui.k, 24 * ui.k,
-                                k < *row.bar ? MUSTARD : glm::vec4(0.0f, 0.0f, 0.0f, 0.22f));
-                    value = *row.bar ? format("%d%%", *row.bar * row.unit) : tr("off");
+                const glm::vec4 ink = on ? CREAM : INK;
+                if (i == back) {
+                    ui.poly({{x + 28 * k, middle - 8 * k}, {x + 28 * k, middle + 8 * k}, {x + 16 * k, middle}}, ink);
+                    ui.at(x + 40 * k, middle, 500 * k, 0.62f, ink, tr("Back"), Face::Poster);
+                    break;
                 }
-                const float left = bar_x + bar_w + 16 * ui.k, value_room = x + w - left - 8 * ui.k;
-                if (row.bar) ui.text_in(left, y + 13 * ui.k, value_room, 0.6f, ink, value);
-                else ui.text(x + w - 16 * ui.k - ui.width(0.6f, value), y + 13 * ui.k, 0.6f, ink, value);
+                const SetRow& row = rows[size_t(i)];
+                const float room = (row.bar ? 366 : 560) * k;
+                ui.at(x + 16 * k, middle - (row.what.empty() ? 0 : 9) * k, room, 0.62f, ink, row.name, Face::Poster);
+                if (!row.what.empty()) ui.at(x + 16 * k, middle + 13 * k, room, 0.42f, on ? CREAM : FADED, row.what);
+                const float end = x + w - 18 * k;
+                if (row.bar) {
+                    for (int n = 0; n < 10; n++) {                       // blocks that grow, like a volume sign
+                        const float bw = bar_w / 10 - 5 * k, bh = (12 + 1.6f * float(n)) * k, bx = bar_x + float(n) * bar_w / 10, by = middle + 14 * k - bh;
+                        const bool lit = n < *row.bar;
+                        if (lit) ui.box(bx - 1.5f * k, by - 1.5f * k, bw + 3 * k, bh + 3 * k, 3.5f * k, INK);
+                        ui.box(bx, by, bw, bh, 2.5f * k, lit ? MUSTARD : faded(INK, on ? 0.35f : 0.16f));
+                    }
+                    ui.at(end, middle, end - bar_x - bar_w - 6 * k, 0.56f, ink, *row.bar ? format("%d%%", *row.bar * row.unit) : tr("off"), Face::Poster, Side::Right);
+                } else if (row.mark == SetRow::Arrow) {
+                    ui.poly({{end - 12 * k, middle - 8 * k}, {end, middle}, {end - 12 * k, middle + 8 * k}}, ink);
+                } else if (row.mark == SetRow::Chosen) {
+                    ui.star(end - 10 * k, middle, 12 * k, on ? MUSTARD : RED);
+                } else if (row.mark != SetRow::None) {
+                    const bool lit = row.mark == SetRow::On;
+                    const float sw = 46 * k, sh = 22 * k, sx = end - sw, sy = middle - sh / 2;
+                    ui.box(sx - 2 * k, sy - 2 * k, sw + 4 * k, sh + 4 * k, sh, INK);
+                    ui.box(sx, sy, sw, sh, sh, lit ? GREEN : glm::vec4(0.6f, 0.54f, 0.47f, 1));
+                    ui.circle(lit ? sx + sw - sh / 2 : sx + sh / 2, middle, sh / 2 - 2 * k, CREAM);
+                    ui.at(sx - 14 * k, middle, 110 * k, 0.56f, ink, row.value, Face::Poster, Side::Right);
+                }
             }
-            ui.label(ui.w / 2, ui.h - 60 * ui.k, 0.45f, WHITE, tr("Up/Down choose   Left/Right change   or use the mouse   Esc back"));
+            ui.label(ui.w / 2, ui.h - 56 * k, 0.45f, WHITE, tr("Up/Down choose   Left/Right change   or use the mouse   Esc back"));
             return chosen;
         }
     }
@@ -716,11 +831,11 @@ namespace rats::client {
         Options& o = app->options;
         std::vector<SetRow> rows;
         int changed = -1, chosen = -1;
-        const auto link = [&](const char* name, const std::string& what, const std::string& value = {}) {
+        const auto link = [&](const char* name, const std::string& what, SetRow::Mark mark) {
             SetRow r;
             r.name = name;
             r.what = what;
-            r.value = value;
+            r.mark = mark;
             rows.push_back(r);
         };
         const auto bar = [&](const char* name, const char* what, int* value, int low, int unit) {
@@ -735,9 +850,9 @@ namespace rats::client {
         switch (app->screen) {
             case Screen::Settings: {
                 const Screen screens[] = {Screen::Sound, Screen::Language, Screen::Controls};
-                link(tr("Sound"), tr("volume of engines, machines, surroundings..."), ">");
-                link(tr("Language"), language_name(language()), ">");
-                link(tr("Controls and picture"), tr("mouse, full screen"), ">");
+                link(tr("Sound"), tr("volume of engines, machines, surroundings..."), SetRow::Arrow);
+                link(tr("Language"), language_name(language()), SetRow::Arrow);
+                link(tr("Controls and picture"), tr("mouse, full screen"), SetRow::Arrow);
                 chosen = settings_rows(app, e, tr("SETTINGS"), rows, &changed);
                 if (chosen >= 0 && chosen < 3) { open_settings(app, &e->input, screens[chosen]); return; }
                 break;
@@ -753,7 +868,7 @@ namespace rats::client {
                 if (changed >= 0) preview_volume(app, Volume(changed));
                 break;
             case Screen::Language:                       // UI-03: every language is written in itself
-                for (int i = 0; i < int(Lang::Count); i++) link(language_name(Lang(i)), "", Lang(i) == language() ? "<<" : "");
+                for (int i = 0; i < int(Lang::Count); i++) link(language_name(Lang(i)), "", Lang(i) == language() ? SetRow::Chosen : SetRow::None);
                 chosen = settings_rows(app, e, tr("LANGUAGE"), rows, &changed);
                 if (chosen >= 0 && chosen < int(Lang::Count)) {
                     set_language(Lang(chosen));
@@ -762,9 +877,12 @@ namespace rats::client {
                 break;
             case Screen::Controls:
                 bar(tr("Mouse speed"), "", &o.mouse, 1, 20);
-                link(tr("Invert up and down"), "", o.invert ? tr("on") : tr("off"));
-                link(tr("Full screen"), "", o.fullscreen ? tr("on") : tr("off"));
-                rows[1].flips = rows[2].flips = true;
+                link(tr("Invert up and down"), "", o.invert ? SetRow::On : SetRow::Off);
+                link(tr("Full screen"), "", o.fullscreen ? SetRow::On : SetRow::Off);
+                for (int i : {1, 2}) {
+                    rows[size_t(i)].flips = true;
+                    rows[size_t(i)].value = rows[size_t(i)].mark == SetRow::On ? tr("on") : tr("off");
+                }
                 chosen = settings_rows(app, e, tr("CONTROLS AND PICTURE"), rows, &changed);
                 if (chosen == 1) o.invert = !o.invert;
                 if (chosen == 2) {

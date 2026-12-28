@@ -255,6 +255,7 @@ Loops: drum, steam, hydraulics, tyres, tracks, reversing alarm, and one engine p
 | UI-01 | A sound screen in the settings (UI-02) sets the volume in steps of 10 % for everything and separately for engines, machines, signals, rats and things, and surroundings. Every sound belongs to one category. Changes are heard at once and kept between runs. | SHOULD | P |
 | UI-02 | Settings, reached from the menu and the pause screen, with a screen for each subject: sound, language, controls and picture (mouse speed, inverted view, full screen). Kept between runs. | SHOULD | P |
 | UI-03 | The interface speaks English (default), German, French, Russian and Romanian, chosen by each player for themselves. Every text exists in every language, plurals follow its rules. | SHOULD | H (complete), P (reads well) |
+| UI-04 | The interface looks like the printed matter of the Ministry: paper and red ribbons with the ink outlines of the models, keys drawn as keys, progress as bars. Two fonts: Russo One for headlines, names and numbers, Roboto for reading. | SHOULD | P |
 
 ## 10. Controls
 

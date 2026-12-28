@@ -17,7 +17,8 @@ namespace {
         "  --lang en|de|fr|ru|ro   language of the interface\n"
         "  --assets <folder>\n"
         "  --screenshot <file.bmp> [--view menu|yard|site|crane|eyes|cab|seat|haul|truck|cargo|mold|river|hill|dacha|grave|invite|beacon|road|\n"
-        "                          bureau|computer|paper|tundra|steppe|giant|climb|crash|container|sound|rack|settings|language|controls]   render a staged scene and quit\n"
+        "                          bureau|computer|paper|tundra|steppe|giant|climb|crash|container|sound|rack|settings|language|controls|\n"
+        "                          signed|inspection|obituary]   render a staged scene and quit\n"
         "  --seconds <n>           hidden window, quit after n seconds (automated checks)\n";
 
     bool exists(const std::string& path) { return SDL_GetPathInfo(path.c_str(), nullptr); }
@@ -70,7 +71,7 @@ int main(int argc, char** argv) {
     rats::set_assets(o.assets);
     if (o.staged() && o.view != "menu") {
         const struct { const char* view; int level; } levels[] = {
-            {"dacha", 4}, {"bureau", rats::BUREAU}, {"computer", rats::BUREAU}, {"paper", rats::BUREAU},
+            {"dacha", 4}, {"bureau", rats::BUREAU}, {"computer", rats::BUREAU}, {"paper", rats::BUREAU}, {"signed", rats::BUREAU},
             {"tundra", 8}, {"steppe", 11}, {"giant", 10}, {"climb", 10}, {"crash", 10}};
         o.level = 2;
         for (const auto& l : levels) if (o.view == l.view) o.level = l.level;

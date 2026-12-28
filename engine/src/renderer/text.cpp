@@ -1,5 +1,6 @@
 #include "renderer_impl.hpp"
 #include <algorithm>
+#include <cmath>
 
 namespace spaghetti::renderer {
     SDL_GPUGraphicsPipeline* text_pipeline_create(gpu::GPU* g) {
@@ -13,10 +14,11 @@ namespace spaghetti::renderer {
 
         SDL_GPUVertexBufferDescription vb{};
         vb.slot = 0; vb.pitch = sizeof(TextVertex); vb.input_rate = SDL_GPU_VERTEXINPUTRATE_VERTEX;
-        SDL_GPUVertexAttribute attrs[3]{};
+        SDL_GPUVertexAttribute attrs[4]{};
         attrs[0] = { 0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, offsetof(TextVertex, pos) };
         attrs[1] = { 1, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, offsetof(TextVertex, uv) };
         attrs[2] = { 2, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, offsetof(TextVertex, color) };
+        attrs[3] = { 3, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, offsetof(TextVertex, shape) };
 
         SDL_GPUColorTargetDescription color_desc{};
         color_desc.format = SDL_GetGPUSwapchainTextureFormat(g->device, g->window);
@@ -35,7 +37,7 @@ namespace spaghetti::renderer {
         pi.vertex_input_state.vertex_buffer_descriptions = &vb;
         pi.vertex_input_state.num_vertex_buffers = 1;
         pi.vertex_input_state.vertex_attributes = attrs;
-        pi.vertex_input_state.num_vertex_attributes = 3;
+        pi.vertex_input_state.num_vertex_attributes = 4;
         pi.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
         pi.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
         // Drawn inside the main pass (which has a depth target), but ignores depth entirely.
@@ -54,19 +56,47 @@ namespace spaghetti::renderer {
     }
 
     namespace {
-        void quad(Renderer::Impl* impl, font::Font* f, float x0, float y0, float x1, float y1,
-                  float u0, float v0, float u1, float v1, glm::vec4 color) {
-            const TextVertex a{{x0, y0}, {u0, v0}, color}, b{{x1, y0}, {u1, v0}, color};
-            const TextVertex c{{x1, y1}, {u1, v1}, color}, d{{x0, y1}, {u0, v1}, color};
-            if (impl->text_ranges.empty() || impl->text_ranges.back().font != f)
-                impl->text_ranges.push_back({f, uint32_t(impl->text_vertices.size()), 0});
-            impl->text_vertices.insert(impl->text_vertices.end(), {a, b, c, a, c, d});
-            impl->text_ranges.back().count += 6;
+        const glm::vec4 GLYPH{0.0f}, SOLID{-1.0f, 0.0f, 0.0f, 0.0f};
+
+        void vertex(Renderer::Impl* impl, glm::vec2 pos, glm::vec2 uv, glm::vec4 color, glm::vec4 shape) {
+            if (impl->ui_angle != 0.0f) {
+                const glm::vec2 d = pos - impl->ui_pivot;
+                const float c = std::cos(impl->ui_angle), s = std::sin(impl->ui_angle);
+                pos = impl->ui_pivot + glm::vec2(c * d.x - s * d.y, s * d.x + c * d.y);
+            }
+            impl->text_vertices.push_back({pos, uv, color, shape});
+            impl->text_ranges.back().count++;
+        }
+
+        // Shapes do not read the atlas, so they join whatever range is open.
+        bool open_range(Renderer::Impl* impl, const font::Font* f = nullptr) {
+            if (!impl->ui_font) return false;
+            if (impl->text_ranges.empty() || (f && impl->text_ranges.back().font != f))
+                impl->text_ranges.push_back({f ? f : impl->ui_font->sizes.front().get(), uint32_t(impl->text_vertices.size()), 0});
+            return true;
+        }
+
+        void quad(Renderer::Impl* impl, glm::vec2 lo, glm::vec2 hi, glm::vec2 uv0, glm::vec2 uv1, const glm::vec4 (&c)[4], glm::vec4 shape) {
+            const glm::vec2 at[4] = {lo, {hi.x, lo.y}, hi, {lo.x, hi.y}}, uv[4] = {uv0, {uv1.x, uv0.y}, uv1, {uv0.x, uv1.y}};
+            for (int i : {0, 1, 2, 0, 2, 3}) vertex(impl, at[i], uv[i], c[i], shape);
+        }
+
+        const FontFamily* family(const Renderer* r, const char* name) {
+            if (!name) return r->impl->ui_font;
+            const auto it = r->impl->fonts.find(name);
+            return it == r->impl->fonts.end() ? r->impl->ui_font : &it->second;
+        }
+
+        // The smallest size that need not be enlarged (much).
+        const font::Font* size_for(const FontFamily* fam, float px) {
+            for (const auto& f : fam->sizes) if (f->bake_px >= px * 0.95f) return f.get();
+            return fam->sizes.back().get();
         }
     }
 
     void text_destroy_all(Renderer::Impl* impl) {
-        for (auto& [name, font] : impl->fonts) font::font_destroy(font.get(), &impl->gpu);
+        for (auto& [name, fam] : impl->fonts)
+            for (auto& f : fam.sizes) font::font_destroy(f.get(), &impl->gpu);
         impl->fonts.clear();
         impl->ui_font = nullptr;
         gpu::dynbuf_destroy(&impl->text_buffer, &impl->gpu);
@@ -76,26 +106,80 @@ namespace spaghetti::renderer {
 
     bool renderer_load_font(Renderer* r, const char* path, const char* name, float bake_px) {
         if (r->impl->fonts.contains(name)) return true;
-        auto f = std::make_unique<font::Font>();
-        if (!font::font_load(f.get(), &r->impl->gpu, path, bake_px)) return false;
-        if (!r->impl->ui_font) r->impl->ui_font = f.get();
-        r->impl->fonts.emplace(name, std::move(f));
+        FontFamily fam;
+        for (float share : {0.22f, 0.36f, 0.6f, 1.0f}) {
+            auto f = std::make_unique<font::Font>();
+            if (!font::font_load(f.get(), &r->impl->gpu, path, bake_px * share)) {
+                for (auto& loaded : fam.sizes) font::font_destroy(loaded.get(), &r->impl->gpu);
+                return false;
+            }
+            fam.sizes.push_back(std::move(f));
+        }
+        const auto it = r->impl->fonts.emplace(name, std::move(fam)).first;
+        if (!r->impl->ui_font) r->impl->ui_font = &it->second;      // map nodes stay where they are
         return true;
     }
 
-    void renderer_ui_rect(Renderer* r, float x, float y, float w, float h, glm::vec4 rgba) {
-        font::Font* f = r->impl->ui_font;
-        if (!f) return;
-        const float u = (float(f->atlas_w) - 1.5f) / float(f->atlas_w);
-        const float v = (float(f->atlas_h) - 1.5f) / float(f->atlas_h);
-        quad(r->impl, f, x, y, x + w, y + h, u, v, u, v, rgba);
+    void renderer_ui_rotate(Renderer* r, glm::vec2 pivot, float radians) {
+        r->impl->ui_pivot = pivot;
+        r->impl->ui_angle = radians;
     }
 
-    void renderer_ui_text(Renderer* r, float x, float y, float scale, glm::vec4 rgba, const char* text) {
-        font::Font* f = r->impl->ui_font;
-        if (!f || !text) return;
+    void renderer_ui_rect(Renderer* r, float x, float y, float w, float h, glm::vec4 rgba) {
+        renderer_ui_gradient(r, x, y, w, h, rgba, rgba, rgba, rgba);
+    }
+
+    void renderer_ui_gradient(Renderer* r, float x, float y, float w, float h,
+                              glm::vec4 top_left, glm::vec4 top_right, glm::vec4 bottom_right, glm::vec4 bottom_left) {
+        if (!open_range(r->impl)) return;
+        quad(r->impl, {x, y}, {x + w, y + h}, {0, 0}, {0, 0}, {top_left, top_right, bottom_right, bottom_left}, SOLID);
+    }
+
+    void renderer_ui_box(Renderer* r, float x, float y, float w, float h, float radius, glm::vec4 rgba, float softness) {
+        if (w <= 0.0f || h <= 0.0f || !open_range(r->impl)) return;
+        const glm::vec2 half(w / 2, h / 2), mid(x + w / 2, y + h / 2), reach = half + std::max(softness, 1.0f);
+        const glm::vec4 shape(half, std::clamp(radius, 0.0f, std::min(half.x, half.y)), std::max(softness, 0.0f));
+        quad(r->impl, mid - reach, mid + reach, -reach, reach, {rgba, rgba, rgba, rgba}, shape);
+    }
+
+    void renderer_ui_polygon(Renderer* r, const glm::vec2* p, int count, glm::vec4 rgba) {
+        if (count < 3 || !open_range(r->impl)) return;
+        glm::vec2 mid(0.0f);
+        float area = 0.0f;
+        for (int i = 0; i < count; i++) {
+            const glm::vec2 a = p[i], b = p[(i + 1) % count];
+            mid += a / float(count);
+            area += a.x * b.y - b.x * a.y;
+        }
+        // Which way is out at a corner, long enough to move both its edges by one pixel (sharp corners are cut off).
+        const auto out = [&](int i) {
+            const auto normal = [&](glm::vec2 a, glm::vec2 b) {
+                const glm::vec2 d = b - a;
+                const float len = glm::length(d);
+                return len > 1e-4f ? glm::vec2(d.y, -d.x) / (area > 0.0f ? len : -len) : glm::vec2(0.0f);
+            };
+            const glm::vec2 sum = normal(p[(i + count - 1) % count], p[i]) + normal(p[i], p[(i + 1) % count]);
+            return sum * 2.0f / std::max(glm::dot(sum, sum), 0.5f);
+        };
+        const glm::vec4 clear(glm::vec3(rgba), 0.0f);
+        const auto put = [&](glm::vec2 at, glm::vec4 c) { vertex(r->impl, at, {0, 0}, c, SOLID); };
+        for (int i = 0; i < count; i++) {
+            const int k = (i + 1) % count;
+            const glm::vec2 oi = out(i) * 0.5f, ok = out(k) * 0.5f;
+            put(mid, rgba); put(p[i] - oi, rgba); put(p[k] - ok, rgba);
+            put(p[i] - oi, rgba); put(p[i] + oi, clear); put(p[k] + ok, clear);
+            put(p[i] - oi, rgba); put(p[k] + ok, clear); put(p[k] - ok, rgba);
+        }
+    }
+
+    void renderer_ui_text(Renderer* r, float x, float y, float scale, glm::vec4 rgba, const char* text, const char* font) {
+        const FontFamily* fam = family(r, font);
+        if (!fam || !text) return;
+        const font::Font* f = size_for(fam, scale * TEXT_BASE_PX);
+        open_range(r->impl, f);
         const float k = scale * TEXT_BASE_PX / f->bake_px;   // baked pixels -> window pixels
         const float inv_w = 1.0f / float(f->atlas_w), inv_h = 1.0f / float(f->atlas_h);
+        x = std::round(x);                                   // whole pixels: sharper
         float cx = x;
         float baseline = y + f->ascent * k;
         const char* p = text;
@@ -104,17 +188,18 @@ namespace spaghetti::renderer {
             if (cp < 32) continue;
             const font::Glyph& g = font::font_glyph(f, cp);
             if (g.x1 > g.x0 && g.y1 > g.y0) {
-                const float x0 = cx + g.xoff * k, y0 = baseline + g.yoff * k;
-                quad(r->impl, f, x0, y0, x0 + (g.x1 - g.x0) * k, y0 + (g.y1 - g.y0) * k,
-                     g.x0 * inv_w, g.y0 * inv_h, g.x1 * inv_w, g.y1 * inv_h, rgba);
+                const glm::vec2 lo(cx + g.xoff * k, std::round(baseline) + g.yoff * k);
+                quad(r->impl, lo, lo + glm::vec2(g.x1 - g.x0, g.y1 - g.y0) * k, {g.x0 * inv_w, g.y0 * inv_h}, {g.x1 * inv_w, g.y1 * inv_h},
+                     {rgba, rgba, rgba, rgba}, GLYPH);
             }
             cx += g.xadvance * k;
         }
     }
 
-    float renderer_ui_text_width(const Renderer* r, float scale, const char* text) {
-        const font::Font* f = r->impl->ui_font;
-        if (!f || !text) return 0.0f;
+    float renderer_ui_text_width(const Renderer* r, float scale, const char* text, const char* font) {
+        const FontFamily* fam = family(r, font);
+        if (!fam || !text) return 0.0f;
+        const font::Font* f = size_for(fam, scale * TEXT_BASE_PX);
         const float k = scale * TEXT_BASE_PX / f->bake_px;
         float line = 0.0f, widest = 0.0f;
         const char* p = text;

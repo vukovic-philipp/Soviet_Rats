@@ -48,7 +48,6 @@ namespace rats::client {
             {{"rebar NO   concrete %d/%d", "Bewehrung NEIN   Beton %d/%d", "ferraillage NON   béton %d/%d", "арматуры НЕТ   бетон %d/%d", "armătură NU   beton %d/%d"}},
 
             // --- order slip ---
-            {{"nothing: mortar it!", "nichts: vermörteln!", "rien : au mortier !", "ничего: пора на раствор!", "nimic: pune mortar!"}},
             {{"nothing", "nichts", "rien", "ничего", "nimic"}},
             {{"Still needed: %s", "Es fehlen: %s", "Il manque : %s", "Ещё нужно: %s", "Mai trebuie: %s"}},
             {{"Loose panels to mortar: %d", "Lose Platten zu vermörteln: %d", "Panneaux à fixer au mortier : %d", "Панелей без раствора: %d", "Panouri fără mortar: %d"}},
@@ -124,7 +123,6 @@ namespace rats::client {
 
             // --- inspection ---
             {{"STATE INSPECTION", "STAATLICHE ABNAHME", "INSPECTION D'ÉTAT", "ГОСПРИЁМКА", "INSPECȚIA DE STAT"}},
-            {{"onion", "Zwiebel", "oignon", "лук", "ceapă"}},
             {{"%s    quality %d%%    time %s", "%s    Qualität %d%%    Zeit %s", "%s    qualité %d%%    temps %s", "%s    качество %d%%    время %s", "%s    calitate %d%%    timp %s"}},
             {{"EXEMPLARY RATS STOP THE MINISTER WEEPS STOP ONIONS NOT INVOLVED STOP", "VORBILDLICHE RATTEN STOP DER MINISTER WEINT STOP ZWIEBELN NICHT BETEILIGT STOP",
               "RATS EXEMPLAIRES STOP LE MINISTRE PLEURE STOP SANS RAPPORT AVEC LES OIGNONS STOP", "ОБРАЗЦОВЫЕ КРЫСЫ ТЧК МИНИСТР ПЛАЧЕТ ТЧК ЛУК НИ ПРИ ЧЁМ ТЧК", "ȘOBOLANI EXEMPLARI STOP MINISTRUL PLÂNGE STOP CEPELE NU AU LEGĂTURĂ STOP"}},

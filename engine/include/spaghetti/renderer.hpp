@@ -106,17 +106,26 @@ namespace spaghetti::renderer {
     void renderer_clear_lights(Renderer* r);
     void renderer_keep_lights(Renderer* r, int count);     // forgets all but the first ones
 
-    // Loads a .ttf and registers it as `name` (Latin and Cyrillic glyphs, rasterised once at `bake_px` pixels; use a
-    // value >= TEXT_BASE_PX * the largest scale you plan to draw at). Fonts live until renderer_destroy.
+    // Loads a .ttf and registers it as `name` (Latin and Cyrillic glyphs, rasterised at `bake_px` pixels and some smaller
+    // sizes; use a value >= TEXT_BASE_PX * the largest scale you plan to draw at). Fonts live until renderer_destroy.
     // The first font loaded is the UI font. Returns false and logs on failure.
     bool renderer_load_font(Renderer* r, const char* path, const char* name, float bake_px = 64.0f);
 
     // --- Immediate-mode 2D overlay: submit every frame, drawn in call order on top of the scene ---
-    // Coordinates are window pixels, origin top-left.
+    // Coordinates are window pixels, origin top-left. Nothing is drawn before a font is loaded.
     void renderer_ui_rect(Renderer* r, float x, float y, float w, float h, glm::vec4 rgba);
-    // UTF-8, '\n' starts a new line. (x, y) is the top-left corner.
-    void renderer_ui_text(Renderer* r, float x, float y, float scale, glm::vec4 rgba, const char* text);
-    float renderer_ui_text_width(const Renderer* r, float scale, const char* text);   // widest line
+    // Rounded corners with smooth edges. softness > 0 blurs the edge by that many pixels to both sides (shadows, glows).
+    void renderer_ui_box(Renderer* r, float x, float y, float w, float h, float radius, glm::vec4 rgba, float softness = 0.0f);
+    // A colour for every corner, blended in between.
+    void renderer_ui_gradient(Renderer* r, float x, float y, float w, float h,
+                              glm::vec4 top_left, glm::vec4 top_right, glm::vec4 bottom_right, glm::vec4 bottom_left);
+    // Filled, with smooth edges. Every corner must be visible from the middle (the mean of all points): convex shapes, stars.
+    void renderer_ui_polygon(Renderer* r, const glm::vec2* points, int count, glm::vec4 rgba);
+    // UTF-8, '\n' starts a new line. (x, y) is the top-left corner. font: a loaded name, nullptr = the UI font.
+    void renderer_ui_text(Renderer* r, float x, float y, float scale, glm::vec4 rgba, const char* text, const char* font = nullptr);
+    float renderer_ui_text_width(const Renderer* r, float scale, const char* text, const char* font = nullptr);   // widest line
+    // Everything submitted from now on is turned clockwise about the pivot. Angle 0 ends it, and so does the frame.
+    void renderer_ui_rotate(Renderer* r, glm::vec2 pivot, float radians);
     void renderer_ui_size(const Renderer* r, float* w, float* h);
     // World position to window pixels, using the camera of the next frame. False if behind the camera.
     bool renderer_project(const Renderer* r, glm::vec3 world, float* x, float* y);

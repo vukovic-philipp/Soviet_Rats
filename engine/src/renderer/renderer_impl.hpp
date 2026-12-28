@@ -20,9 +20,13 @@ namespace spaghetti::renderer {
         glm::vec2 pos;     // window pixels, origin top-left
         glm::vec2 uv;
         glm::vec4 color;
+        glm::vec4 shape;   // x = 0: glyph; x < 0: solid; else a rounded box: half width, half height, radius, softness
     };
 
-    struct TextRange { font::Font* font; uint32_t first, count; };
+    // One typeface rasterised at several sizes, smallest first, so that small text stays sharp.
+    struct FontFamily { std::vector<std::unique_ptr<font::Font>> sizes; };
+
+    struct TextRange { const font::Font* font; uint32_t first, count; };
 
     struct Renderer::Impl {
         gpu::GPU gpu{};
@@ -45,8 +49,10 @@ namespace spaghetti::renderer {
         int light_count = 0;
 
         // 2D overlay
-        std::unordered_map<std::string, std::unique_ptr<font::Font>> fonts;
-        font::Font* ui_font = nullptr;
+        std::unordered_map<std::string, FontFamily> fonts;
+        const FontFamily* ui_font = nullptr;     // the first one loaded
+        glm::vec2 ui_pivot{0.0f};
+        float ui_angle = 0.0f;
         SDL_GPUGraphicsPipeline* text_pipeline = nullptr;
         gpu::DynamicBuffer text_buffer{};
         std::vector<TextVertex> text_vertices;   // filled by renderer_ui_*, drawn and cleared each frame

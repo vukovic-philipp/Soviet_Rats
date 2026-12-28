@@ -28,6 +28,7 @@ add_executable(SovietRats
         client/app.cpp
         client/scene.cpp
         client/hud.cpp
+        client/ui.cpp
 )
 target_link_libraries(SovietRats PRIVATE rats_net rats_text)
 if (NOT MSVC)

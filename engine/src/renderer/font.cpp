@@ -34,20 +34,16 @@ namespace spaghetti::font {
             ranges[i].num_chars = RANGES[i].count;
             ranges[i].chardata_for_range = baked.data() + at;
         }
-        uint32_t dim = 512;
+        uint32_t dim = 256;
         for (;; dim *= 2) {
             pixels.assign(size_t(dim) * dim, 0);
             stbtt_pack_context pack;
-            if (!stbtt_PackBegin(&pack, pixels.data(), int(dim), int(dim) - 4, int(dim), 1, nullptr)) { SDL_free(file); return false; }
+            if (!stbtt_PackBegin(&pack, pixels.data(), int(dim), int(dim), int(dim), 1, nullptr)) { SDL_free(file); return false; }
             const bool fits = stbtt_PackFontRanges(&pack, ttf, 0, ranges, int(std::size(RANGES)));
             stbtt_PackEnd(&pack);
-            if (fits) break;                               // the bottom rows hold the white patch
+            if (fits) break;
             if (dim >= 4096) { SDL_Log("Font %s does not fit a 4096 atlas at %.0f px", path, bake_px); SDL_free(file); return false; }
         }
-
-        // A white 3x3 patch in the corner: solid UI rectangles sample it.
-        for (uint32_t y = dim - 3; y < dim; y++)
-            for (uint32_t x = dim - 3; x < dim; x++) pixels[size_t(y) * dim + x] = 255;
 
         int asc, desc, gap;
         stbtt_GetFontVMetrics(&info, &asc, &desc, &gap);
@@ -108,7 +104,7 @@ namespace spaghetti::font {
     }
 
     const Glyph& font_glyph(const Font* f, uint32_t cp) {
-        if (cp == 0x21A || cp == 0x21B) cp -= 0x21A - 0x162;     // T with comma: Roboto only has it under its cedilla number
+        if (cp == 0x21A || cp == 0x21B) cp -= 0x21A - 0x162;     // T with comma: our fonts only have it under its cedilla number
         int at = 0;
         for (const Range& r : RANGES) {
             if (cp >= uint32_t(r.first) && cp < uint32_t(r.first + r.count)) return f->glyphs[at + int(cp) - r.first];

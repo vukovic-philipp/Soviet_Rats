@@ -84,7 +84,7 @@ namespace rats::client {
                 book.stars[0] = 4;
                 book.stars[1] = 3;
                 book.bulbles = 2350;
-                if (shot != "bureau") sim.state.desk = {0, uint8_t(shot == "paper" ? 11 : 1), shot == "paper", 0.0f};
+                if (shot != "bureau") sim.state.desk = {0, uint8_t(shot == "paper" || shot == "signed" ? 11 : 1), shot == "paper" || shot == "signed", 0.0f};
                 for (int i = 0; i < 40; i++) {
                     for (int k = 0; k < 3; k++) {
                         PlayerInput in;
@@ -93,6 +93,7 @@ namespace rats::client {
                     }
                     sim_step(&sim);
                 }
+                if (shot == "signed") sim.state.desk.signing = 1.0f;
                 app->yaw = -glm::half_pi<float>();
                 app->previous = app->current = sim.state;
                 return;
@@ -199,6 +200,17 @@ namespace rats::client {
                 sim_teleport_player(&sim, 0, {14, 0.45f, 8}, 0.0f);
                 sim_spawn_prop(&sim, Kind::PanelWindow, {14.4f, 3.5f, 8}, glm::angleAxis(1.45f, glm::vec3(1, 0, 0)));
                 for (int i = 0; i < 80; i++) sim_step(&sim);
+            }
+            if (view == "inspection") {
+                sim.state.contract.done = true;
+                sim.state.contract.stars = 2;
+                sim.state.contract.pay = 2150;
+                sim.state.contract.deaths = 1;
+                sim.state.contract.home = 12.0f;
+            }
+            if (view == "obituary") {
+                sim.state.players[0].dead = 3.0f;
+                sim.state.players[0].cause = Death::RunOver;
             }
             app->previous = app->current = sim.state;
         }
@@ -548,6 +560,7 @@ namespace rats::client {
         void frame_update(engine::Engine* e, void* user, float dt, float alpha) {
             App* app = static_cast<App*>(user);
             app->frames++;
+            app->frame_dt = dt;
             app->scene.used = 0;
 
             const bool in_settings = app->screen != Screen::None;    // what is opened below starts with the next frame
@@ -574,7 +587,7 @@ namespace rats::client {
                 const float t = float(SDL_GetTicks()) * 0.00006f;
                 const glm::vec3 eye(std::sin(t) * 21.0f, 9.5f, std::cos(t) * 21.0f);
                 app->camera = eye;
-                renderer::renderer_set_camera(&e->renderer, eye, std::atan2(-eye.x, eye.z), -0.42f);
+                renderer::renderer_set_camera(&e->renderer, eye, std::atan2(-eye.x, eye.z) - 0.42f, -0.36f);      // the yard stands beside the poster
                 GameState empty;
                 for (int i = 0; i < 2; i++) {
                     Prop mold;
@@ -614,14 +627,11 @@ namespace rats::client {
                     update_camera(app, e, view, dt);
                     if (app->options.staged()) stage_camera(app, e);
                     draw_world(app, e, view, dt);
-                    draw_hud(app, e, view);
+                    if (!app->paused) draw_hud(app, e, view);
                     play_events(app, app->current);
                     loops(app, view, dt);
                 } else {
-                    float w, h;
-                    renderer::renderer_ui_size(&e->renderer, &w, &h);
-                    const char* text = app->net.rejoining ? tr("Lost the host. Knocking again...") : tr("Knocking on the gate...");
-                    renderer::renderer_ui_text(&e->renderer, w / 2 - renderer::renderer_ui_text_width(&e->renderer, 1.0f, text) / 2, h / 2, 1.0f, {1, 1, 1, 1}, text);
+                    draw_waiting(e, app->net.rejoining ? tr("Lost the host. Knocking again...") : tr("Knocking on the gate..."));
                 }
                 if (app->paused && !in_settings) pause_update(app, e);
             }

@@ -29,9 +29,6 @@ namespace rats::client {
             "splat", "dig", "engine", "horn",
         };
 
-        const glm::vec4 HAT_COLOURS[tune::MAX_PLAYERS] = {
-            {0.86f, 0.22f, 0.18f, 1}, {0.96f, 0.76f, 0.12f, 1}, {0.2f, 0.45f, 0.85f, 1}, {0.3f, 0.68f, 0.3f, 1}};
-
         glm::quat about(glm::vec3 axis, float angle) { return glm::angleAxis(angle, axis); }
         const glm::vec3 X{1, 0, 0}, Y{0, 1, 0}, Z{0, 0, 1};
 
@@ -574,6 +571,7 @@ namespace rats::client {
     bool app_load(App* app, engine::Engine* e) {
         const std::string dir = app->options.assets;
         if (!renderer::renderer_load_font(&e->renderer, (dir + "/Roboto-Regular.ttf").c_str(), "roboto", 56.0f)) return false;
+        if (!renderer::renderer_load_font(&e->renderer, (dir + "/RussoOne-Regular.ttf").c_str(), "poster", 112.0f)) return false;
         for (const char* name : MODELS) {
             const std::string path = dir + "/models/" + name + ".glb";
             if (!renderer::assets_load_model(&e->assets, &e->renderer, name, path.c_str())) return false;

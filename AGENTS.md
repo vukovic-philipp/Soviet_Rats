@@ -18,7 +18,7 @@ Read `docs/GDD.md` first: requirement IDs, constants and invariants live there.
 
 Automated checks without a visible window:
 
-    build\bin\SovietRats.exe --screenshot shot.bmp --view site         # menu | yard | site | crane | eyes | cab | seat | haul | truck | cargo | mold | river | hill | dacha | grave | invite | beacon | road | bureau | computer | paper | tundra | steppe | giant | climb | crash | container | sound | rack | settings | language | controls
+    build\bin\SovietRats.exe --screenshot shot.bmp --view site         # menu | yard | site | crane | eyes | cab | seat | haul | truck | cargo | mold | river | hill | dacha | grave | invite | beacon | road | bureau | computer | paper | tundra | steppe | giant | climb | crash | container | sound | rack | settings | language | controls | signed | inspection | obituary
                                                                        # --lang en|de|fr|ru|ro
     build\bin\SovietRats.exe --host 2 --seconds 10                      # on the site of contract 2; --host alone starts in the bureau
     build\bin\SovietRats.exe --join 127.0.0.1 --seconds 5 --screenshot join.bmp
@@ -43,6 +43,7 @@ Look at a screenshot after any change to rendering, HUD or assets.
 | `game/net/` | wire format, host, client, finding yards, prediction |
 | `engine/src/portmap.cpp` | asks the router to open the port (UPnP); tested against a pretend router in `net_test` |
 | `game/client/` | menu, settings, camera, drawing, HUD, sound |
+| `game/client/ui.cpp` | the look of the interface: colours, cards, ribbons, keys, bars, icons; `hud.cpp` puts them together |
 | `game/client/lang.cpp` | all translations |
 | `tools/make_assets.py`, `tools/make_sounds.py` | generate everything in `assets/` |
 
@@ -64,4 +65,5 @@ Look at a screenshot after any change to rendering, HUD or assets.
 - Every text a player reads goes through `tr("...")`, or `trn(n, "%d wall", "%d walls")` if it counts something, and gets a line
   in `client/lang.cpp` for every language; `lang_test` finds the missing ones. The sim and the network only know English.
   Draw it with `text_in` / `centred_in` / `paragraph` where space is limited: other languages are longer.
+- Draw the interface with the blocks and colours of `client/ui.hpp`. Keys in texts are written `[E]`: `rich`, `rich_at` and `label` draw them as keys.
 - A human does the playtesting. Never report a **P** check as verified.
