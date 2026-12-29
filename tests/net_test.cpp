@@ -140,6 +140,19 @@ namespace {
         CHECK(c.state.ledger.owned == tune::FIRST_FLEET);
         g.input[0].presses[PressUse]++;
         play(10);
+        CHECK(c.state.desk.page == DeskPage::Machines);
+        g.input[0].presses[PressUse]++;
+        play(10);
+        CHECK(c.state.loadout.machine[0] == 0);
+        g.input[0].presses[PressThrow]++;
+        play(10);
+        g.input[0].move_y = 1.0f;                     // up from the first line: to the signature
+        play(10);
+        g.input[0].move_y = 0.0f;
+        play(10);
+        CHECK(c.state.desk.page == DeskPage::Packing && c.state.desk.row == LoadSign);
+        g.input[0].presses[PressUse]++;
+        play(10);
         CHECK(c.state.desk.signing > 0.0f);
         play(int(tune::SIGN_SECONDS * 60) + 60);
         CHECK(!c.state.bureau && c.state.contract.id == chosen && c.state.slots.size() == contract_at(chosen).slots.size());

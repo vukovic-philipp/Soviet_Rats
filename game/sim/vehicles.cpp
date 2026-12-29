@@ -109,15 +109,6 @@ namespace rats::detail {
     }
 
     // --- vehicles ---------------------------------------------------------------------------------
-    namespace {
-        void reset_arm(Vehicle& v, int i) {
-            v.swing = 0.0f;
-            v.working = false;
-            if (VehicleKind(i) == VehicleKind::Crane) { v.lift = 0.3f; v.reach = BOOM_MIN; v.hoist.rope = 1.5f; }
-            if (VehicleKind(i) == VehicleKind::Digger) { v.lift = 1.0f; v.reach = 2.6f; }
-        }
-    }
-
     void vehicles_create(Sim* sim) {
         const Base& base = base_of(sim->state);
         for (int i = 0; i < VEHICLES; i++) {
@@ -129,7 +120,7 @@ namespace rats::detail {
             if (!v.model) continue;                       // stayed at home
             v.pos = base.parking[i] + glm::vec3(0, 0.1f, 0);
             v.rot = yaw_quat(base.parking_yaw[i]);
-            reset_arm(v, i);
+            rest_arm(v, i);
             const std::vector<physics::BoxPart> parts = vehicle_shape(i);
             const std::vector<physics::WheelDesc> wheels = vehicle_wheels(i);
             const bool digger = VehicleKind(i) == VehicleKind::Digger;
@@ -203,7 +194,7 @@ namespace rats::detail {
         Vehicle& v = sim->state.vehicles[k];
         VehicleRuntime& rt = sim->vehicles[k];
         if (VehicleKind(k) == VehicleKind::Crane && v.hoist.attached) hoist_detach(sim);
-        reset_arm(v, k);
+        rest_arm(v, k);
         rt.lost = 0.0f;
         const Base& base = base_of(sim->state);
         v.pos = base.parking[k] + glm::vec3(0, 0.2f, 0);

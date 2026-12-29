@@ -98,6 +98,7 @@ namespace rats {
     glm::vec3 vehicle_eye(const GameState& s, int vehicle);      // the driver's eyes
     glm::quat vehicle_seat(const GameState& s, int vehicle);     // where the seat faces; the digger's turns with its house
     glm::vec3 vehicle_closest(const Vehicle& v, int vehicle, glm::vec3 p);
+    void rest_arm(Vehicle& v, int vehicle);                      // boom, chute or arm as they are when it is parked
     glm::vec3 boom_tip(const Vehicle& v);                        // mobile crane
     glm::vec3 chute_tip(const Vehicle& v);                       // cement truck
     glm::vec3 hopper(const Vehicle& v);
@@ -131,8 +132,10 @@ namespace rats {
 
     // LOAD-02: the best machine of every kind, as many molds as fit, all tools.
     Loadout usual_loadout(const Ledger& l, const Contract& c);
-    // LOAD-03: one step up or down in a row of the packing list; false if there is nothing to change.
-    bool change_loadout(Loadout* l, const Ledger& book, const Contract& c, int row, int step);
+    // LOAD-05: ticks a machine or takes its tick away; ticking one leaves the other of its kind at home. False if that cannot be.
+    bool toggle_machine(Loadout* l, const Ledger& book, int machine);
+    // LOAD-03: one step more or fewer of what a row of the packing list counts; false if there is nothing to change.
+    bool change_loadout(Loadout* l, const Contract& c, int row, int step);
     // Never more than fits, never less than it takes to finish: a cement truck, one ordinary mold, a bucket, a trowel.
     void clamp_loadout(Loadout* l, const Contract& c);
 

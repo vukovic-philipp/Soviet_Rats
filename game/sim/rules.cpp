@@ -292,6 +292,7 @@ namespace rats {
         std::vector<int> sorted_out(const Ledger& l, bool owned) {
             std::vector<int> out;
             for (int i = 0; i < int(machines().size()); i++) if (owns(l, i) == owned) out.push_back(i);
+            std::stable_sort(out.begin(), out.end(), [](int a, int b) { return machines()[size_t(a)].kind < machines()[size_t(b)].kind; });   // pairs together
             return out;
         }
     }
@@ -325,18 +326,22 @@ namespace rats {
         l->trowels = uint8_t(glm::clamp<int>(l->trowels, 1, TROWELS));
     }
 
-    bool change_loadout(Loadout* l, const Ledger& book, const Contract& c, int row, int step) {
+    bool toggle_machine(Loadout* l, const Ledger& book, int machine) {
+        if (machine >= int(machines().size()) || !owns(book, machine)) return false;
+        const Machine& m = machines()[size_t(machine)];
+        uint8_t& chosen = l->machine[int(m.kind)];
+        if (chosen == m.model && m.kind == VehicleKind::Truck) return false;      // LOAD-03
+        chosen = chosen == m.model ? 0 : m.model;
+        return true;
+    }
+
+    bool change_loadout(Loadout* l, const Contract& c, int row, int step) {
         const auto same = [](const Loadout& a, const Loadout& b) {
-            return std::equal(std::begin(a.machine), std::end(a.machine), std::begin(b.machine)) && a.molds == b.molds && a.wide == b.wide
-                && a.buckets == b.buckets && a.trowels == b.trowels;
+            return a.molds == b.molds && a.wide == b.wide && a.buckets == b.buckets && a.trowels == b.trowels;
         };
         const Loadout before = *l;
         const auto move = [step](uint8_t v) { return uint8_t(std::max(0, int(v) + step)); };
-        if (row >= LoadCrane && row <= LoadCargo) {
-            // through the models we own; staying at home is one of them, except for the cement truck
-            for (int m = int(l->machine[row]) + step; m >= 0 && m <= 2; m += step)
-                if (m == 0 ? row != LoadTruck : owns(book, machine_of(row, uint8_t(m)))) { l->machine[row] = uint8_t(m); break; }
-        } else if (row == LoadMolds) {
+        if (row == LoadMolds) {
             if (step > 0 && l->molds + l->wide >= c.molds && l->wide > 0) l->wide--;
             l->molds = move(l->molds);
         } else if (row == LoadWide) {
@@ -409,6 +414,12 @@ namespace rats {
     }
     glm::vec3 vehicle_closest(const Vehicle& v, int i, glm::vec3 p) {
         return from_vehicle(v, closest_in(vehicle_shape(i), glm::inverse(v.rot) * (p - v.pos)));
+    }
+    void rest_arm(Vehicle& v, int i) {
+        v.swing = 0.0f;
+        v.working = false;
+        if (VehicleKind(i) == VehicleKind::Crane) { v.lift = 0.3f; v.reach = BOOM_MIN; v.hoist.rope = 1.5f; }
+        if (VehicleKind(i) == VehicleKind::Digger) { v.lift = 1.0f; v.reach = 2.6f; }
     }
     glm::vec3 boom_tip(const Vehicle& v) {
         return from_vehicle(v, BOOM_PIVOT + yaw_quat(v.swing) * glm::vec3(0, std::sin(v.lift) * v.reach, -std::cos(v.lift) * v.reach));

@@ -18,13 +18,13 @@ namespace spaghetti::renderer {
         glm::vec2 pos;     // window pixels, origin top-left
         glm::vec2 uv;
         glm::vec4 color;
-        glm::vec4 shape;   // x = 0: glyph; x < 0: solid; else a rounded box: half width, half height, radius, softness
+        glm::vec4 shape;   // x = 0: glyph; x = -1: solid; x = -2: picture; else a rounded box: half width, half height, radius, softness
     };
 
     // One typeface rasterised at several sizes, smallest first, so that small text stays sharp.
     struct FontFamily { std::vector<std::unique_ptr<font::Font>> sizes; };
 
-    struct TextRange { const font::Font* font; uint32_t first, count; };
+    struct TextRange { const font::Font* font; uint32_t first, count; bool picture = false; };   // picture: the inset instead of letters
 
     struct Renderer::Impl {
         gpu::GPU gpu{};
@@ -66,11 +66,19 @@ namespace spaghetti::renderer {
         std::vector<TextVertex> text_vertices;   // filled by renderer_ui_*, drawn and cleared each frame
         std::vector<TextRange> text_ranges;
 
+        // the inset picture
+        bool inset_on = false;                   // asked for this frame
+        Inset inset{};
+        glm::vec2 inset_size{0.0f};
+        gpu::ColorTarget inset_msaa{}, inset_picture{};
+        gpu::DepthTarget inset_depth{};
+
         // per-frame scratch, kept to avoid reallocating
         std::vector<Renderable*> sorted;
         std::vector<pipelines::InstanceData> inst_all, inst_visible;
         std::vector<DrawRange> ranges_all, ranges_visible, ranges_outline, ranges_ghost;
-        std::vector<pipelines::InstanceData> inst_ghost;
+        std::vector<pipelines::InstanceData> inst_ghost, inst_inset;
+        std::vector<DrawRange> ranges_inset, ranges_inset_outline;
         std::vector<glm::mat4> joint_matrices;
     };
 

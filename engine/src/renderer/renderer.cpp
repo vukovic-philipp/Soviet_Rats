@@ -168,6 +168,9 @@ namespace spaghetti::renderer {
         if (r->impl->blur_sampler) SDL_ReleaseGPUSampler(r->impl->gpu.device, r->impl->blur_sampler);
         gpu::color_destroy(&r->impl->msaa, &r->impl->gpu);
         gpu::color_destroy(&r->impl->sharp, &r->impl->gpu);
+        gpu::color_destroy(&r->impl->inset_msaa, &r->impl->gpu);
+        gpu::color_destroy(&r->impl->inset_picture, &r->impl->gpu);
+        gpu::depth_destroy(&r->impl->inset_depth, &r->impl->gpu);
         gpu::depth_destroy(&r->impl->shadow_map, &r->impl->gpu);
         gpu::depth_destroy(&r->impl->depth, &r->impl->gpu);
         gpu::gpu_shutdown(&r->impl->gpu);
@@ -260,6 +263,40 @@ namespace spaghetti::renderer {
             }
         }
 
+        // The inset picture, into a texture of its own. False if there is none to show.
+        bool draw_inset(Renderer* r, const gpu::Frame& f, SDL_GPUSampleCount samples, uint32_t base_bytes) {
+            Renderer::Impl& im = *r->impl;
+            const uint32_t w = uint32_t(im.inset_size.x), h = uint32_t(im.inset_size.y);
+            const bool smooth = im.samples > 1;
+            if (!im.blur_sampler || !gpu::color_ensure(&im.inset_picture, &im.gpu, w, h, SDL_GPU_SAMPLECOUNT_1, true)
+                || !gpu::depth_ensure(&im.inset_depth, &im.gpu, w, h, false, samples)
+                || (smooth && !gpu::color_ensure(&im.inset_msaa, &im.gpu, w, h, samples))) return false;
+            const Inset& in = im.inset;
+            const glm::mat4 vp = glm::perspective(glm::radians(in.fov_deg), float(w) / float(h), 0.1f, 200.0f)
+                               * glm::lookAt(in.eye, in.target, glm::vec3(0, 1, 0));
+            FrameUBO frame{};
+            frame.light_vp = glm::mat4(1.0f);
+            frame.ambient = glm::vec4(in.ambient, 0.0f);
+            frame.cam_pos = glm::vec4(in.eye, 1.0f);
+            frame.params = glm::vec4(1.0f, 0.0f, 0.0f, 0.0f);
+            frame.lights[0].pos_type = glm::vec4(glm::normalize(in.sun.vec), 0.0f);
+            frame.lights[0].color_range = glm::vec4(in.sun.color * in.sun.intensity, 0.0f);
+            SDL_PushGPUFragmentUniformData(f.cmd, 0, &frame, sizeof(frame));
+
+            const gpu::Frame into{f.cmd, im.inset_picture.tex, w, h};
+            SDL_GPURenderPass* pass = gpu::begin_main_pass(&into, smooth ? &im.inset_msaa : nullptr, &im.inset_depth,
+                                                           SDL_FColor{in.background.r, in.background.g, in.background.b, 1.0f});
+            if (!im.ranges_inset.empty()) {
+                SDL_PushGPUVertexUniformData(f.cmd, 0, &vp, sizeof(vp));
+                for (bool posed : {false, true}) draw_ranges(r, f.cmd, pass, im.pipeline, im.ranges_inset, base_bytes, posed);
+                const struct { glm::mat4 vp; glm::vec4 cam; } outline{vp, glm::vec4(in.eye, 1.0f)};
+                SDL_PushGPUVertexUniformData(f.cmd, 0, &outline, sizeof(outline));
+                draw_shapes(r, pass, im.outline_pipeline, im.ranges_inset_outline, base_bytes);
+            }
+            SDL_EndGPURenderPass(pass);
+            return true;
+        }
+
         void save_screenshot(Renderer* r, SDL_GPUTransferBuffer* tb, uint32_t w, uint32_t h, SDL_GPUTextureFormat format) {
             void* pixels = SDL_MapGPUTransferBuffer(r->impl->gpu.device, tb, false);
             if (!pixels) return;
@@ -341,12 +378,13 @@ namespace spaghetti::renderer {
             auto& im = *r->impl;
             im.sorted.clear();
             for (Renderable* rd : im.renderables)
-                if (rd->visible && rd->model && rd->model->mesh) im.sorted.push_back(rd);
+                if (rd->visible && rd->model && rd->model->mesh && (!rd->inset || im.inset_on)) im.sorted.push_back(rd);
             std::stable_sort(im.sorted.begin(), im.sorted.end(),
                              [](const Renderable* a, const Renderable* b) { return a->model < b->model; });
 
-            im.inst_all.clear(); im.inst_visible.clear(); im.inst_ghost.clear(); im.joint_matrices.clear();
+            im.inst_all.clear(); im.inst_visible.clear(); im.inst_ghost.clear(); im.inst_inset.clear(); im.joint_matrices.clear();
             im.ranges_all.clear(); im.ranges_visible.clear(); im.ranges_outline.clear(); im.ranges_ghost.clear();
+            im.ranges_inset.clear(); im.ranges_inset_outline.clear();
             for (Renderable* rd : im.sorted) {
                 const glm::vec3 pos = glm::mix(rd->prev_position, rd->position, alpha);
                 const glm::quat rot = glm::slerp(rd->prev_rotation, rd->rotation, alpha);
@@ -357,6 +395,12 @@ namespace spaghetti::renderer {
                 const bool posed = m->skin_buffer && rd->joints && rd->model->skeleton && rd->joints->size() == rd->model->skeleton->joints.size();
                 const pipelines::InstanceData data{model, rd->soft ? glm::vec4(glm::vec3(rd->tint), -rd->tint.a) : rd->tint, glm::uvec4(uint32_t(im.joint_matrices.size()), 0, 0, 0)};
                 if (posed) im.joint_matrices.insert(im.joint_matrices.end(), rd->joints->begin(), rd->joints->end());
+                if (rd->inset) {
+                    add_to_ranges(&im.ranges_inset, rd->model, uint32_t(im.inst_inset.size()), posed);
+                    if (rd->outline && r->settings.outlines_enabled) add_to_ranges(&im.ranges_inset_outline, rd->model, uint32_t(im.inst_inset.size()), posed);
+                    im.inst_inset.push_back(data);
+                    continue;
+                }
                 const bool ghost = rd->soft || rd->tint.a < 0.999f;
                 const float radius = m->radius * std::max({scale.x, scale.y, scale.z}) * (posed ? 1.5f : 1.0f);      // limbs reach out
                 const bool seen = sphere_visible(frustum, glm::vec3(model * glm::vec4(m->center, 1.0f)), radius);
@@ -377,11 +421,12 @@ namespace spaghetti::renderer {
                 r->stats.drawn++;
             }
 
-            // --- upload instances: [all][visible][ghost] ---
+            // --- upload instances: [all][visible][ghost][inset] ---
             const uint32_t all_bytes = uint32_t(im.inst_all.size() * sizeof(pipelines::InstanceData));
             const uint32_t vis_bytes = uint32_t(im.inst_visible.size() * sizeof(pipelines::InstanceData));
             const uint32_t ghost_bytes = uint32_t(im.inst_ghost.size() * sizeof(pipelines::InstanceData));
-            const uint32_t total = all_bytes + vis_bytes + ghost_bytes;
+            const uint32_t inset_bytes = uint32_t(im.inst_inset.size() * sizeof(pipelines::InstanceData));
+            const uint32_t total = all_bytes + vis_bytes + ghost_bytes + inset_bytes;
             const uint32_t joint_bytes = uint32_t(im.joint_matrices.size() * sizeof(glm::mat4));
             const bool have_joints = joint_bytes == 0
                 || gpu::dynbuf_reserve(&im.joints, &im.gpu, SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, joint_bytes);
@@ -396,6 +441,7 @@ namespace spaghetti::renderer {
                 if (all_bytes) std::memcpy(dst, im.inst_all.data(), all_bytes);
                 if (vis_bytes) std::memcpy(dst + all_bytes, im.inst_visible.data(), vis_bytes);
                 if (ghost_bytes) std::memcpy(dst + all_bytes + vis_bytes, im.inst_ghost.data(), ghost_bytes);
+                if (inset_bytes) std::memcpy(dst + all_bytes + vis_bytes + ghost_bytes, im.inst_inset.data(), inset_bytes);
                 gpu::dynbuf_upload(&im.instances, &im.gpu, f.cmd, total);
             }
 
@@ -477,6 +523,8 @@ namespace spaghetti::renderer {
                 SDL_EndGPURenderPass(pass);
             }
 
+            const bool have_inset = im.inset_on && (have_instances || total == 0) && draw_inset(r, f, samples, all_bytes + vis_bytes + ghost_bytes);
+
             // --- 2D overlay, on top of the finished picture: its shapes and letters smooth their own edges ---
             if (have_text) {
                 pass = gpu::begin_overlay_pass(&f);
@@ -486,7 +534,9 @@ namespace spaghetti::renderer {
                 const SDL_GPUBufferBinding vb{ im.text_buffer.buf, 0 };
                 SDL_BindGPUVertexBuffers(pass, 0, &vb, 1);
                 for (const TextRange& tr : im.text_ranges) {
-                    const SDL_GPUTextureSamplerBinding atlas{ tr.font->atlas, tr.font->sampler };
+                    if (tr.picture && !have_inset) continue;
+                    const SDL_GPUTextureSamplerBinding atlas = tr.picture ? SDL_GPUTextureSamplerBinding{ im.inset_picture.tex, im.blur_sampler }
+                                                                          : SDL_GPUTextureSamplerBinding{ tr.font->atlas, tr.font->sampler };
                     SDL_BindGPUFragmentSamplers(pass, 0, &atlas, 1);
                     SDL_DrawGPUPrimitives(pass, tr.count, 1, tr.first, 0);
                     r->stats.draw_calls++;
@@ -497,6 +547,7 @@ namespace spaghetti::renderer {
         r->impl->text_vertices.clear();
         r->impl->text_ranges.clear();
         r->impl->ui_angle = 0.0f;
+        r->impl->inset_on = false;
 
         if (capture && download && f.color == capture) {
             SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(f.cmd);

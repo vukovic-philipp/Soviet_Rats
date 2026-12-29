@@ -1338,12 +1338,29 @@ namespace {
         y.press(PressUse);
         y.press(PressUse);
         CHECK(y.s().desk.page == DeskPage::Packing && y.s().desk.signing <= 0.0f);
+        // the crane stays at home (LOAD-05)
+        CHECK(y.s().desk.row == LoadMachines && y.s().loadout.machine[0] == 1);
+        y.press(PressUse);
+        CHECK(y.s().desk.page == DeskPage::Machines);
+        y.press(PressUse);
+        CHECK(y.s().loadout.machine[0] == 0);
+        push(0, -1);
+        y.press(PressUse);                                                // the cement truck insists
+        CHECK(y.s().loadout.machine[1] == 1 && y.s().desk.page == DeskPage::Machines);
+        y.press(PressThrow);
+        CHECK(y.s().desk.page == DeskPage::Packing && y.s().desk.row == LoadMachines && y.s().loadout.machine[0] == 0);
+        push(0, -1);
+        push(-1, 0);
+        CHECK(y.s().loadout.molds == contract_at(giant[1]).molds - 1);
+        y.press(PressUse);                                                // done with the molds, not signed yet
+        CHECK(y.s().desk.row == LoadSign && y.s().desk.signing <= 0.0f);
         y.press(PressUse);
         CHECK(y.s().desk.signing > 0.0f && y.s().bureau);
         const uint32_t heard = y.s().event_seq;
         y.run(tune::SIGN_SECONDS + 0.2f);
         CHECK(!y.s().bureau && y.s().contract.id == giant[1]);
         CHECK(y.s().slots.size() == contract_at(giant[1]).slots.size());
+        CHECK(!y.s().vehicles[0].model && y.s().vehicles[1].model == 1);
         CHECK(y.s().event_seq >= heard && y.s().desk.user == NOBODY);
         for (int p = 0; p < 4; p++) CHECK(y.s().players[p].active && glm::distance(y.s().players[p].pos, spawn_point(y.s(), p)) < 0.6f);
 
@@ -1840,19 +1857,29 @@ namespace {
         Loadout l = usual_loadout(book, medium);
         CHECK(l.machine[0] == 1 && l.machine[1] == 1 && l.machine[2] == 0 && l.machine[3] == 0);
         CHECK(l.molds == medium.molds && l.wide == 0 && l.buckets == tune::BUCKETS && l.trowels == tune::TROWELS);
-        CHECK(!change_loadout(&l, book, medium, LoadDigger, 1));           // not ours
-        CHECK(!change_loadout(&l, book, medium, LoadTruck, -1));           // nothing gets built without it
-        CHECK(change_loadout(&l, book, medium, LoadCrane, -1) && l.machine[0] == 0);
-        CHECK(!change_loadout(&l, book, medium, LoadMolds, 1));
-        CHECK(change_loadout(&l, book, medium, LoadWide, 1) && l.wide == 1 && l.molds == medium.molds - 1);
-        CHECK(!change_loadout(&l, book, medium, LoadWide, 1));
-        for (int i = 0; i < 9; i++) for (int row : {LoadMolds, LoadBuckets, LoadTrowels}) change_loadout(&l, book, medium, row, -1);
+        const int crane = machine_of(0, 1), big_crane = machine_of(0, 2);
+        CHECK(!toggle_machine(&l, book, machine_of(2, 1)) && l.machine[2] == 0);       // not ours
+        CHECK(!toggle_machine(&l, book, machine_of(1, 1)) && l.machine[1] == 1);       // nothing gets built without it
+        CHECK(toggle_machine(&l, book, crane) && l.machine[0] == 0);
+        CHECK(toggle_machine(&l, book, crane) && l.machine[0] == 1);
+        CHECK(!toggle_machine(&l, book, -1) && !toggle_machine(&l, book, int(machines().size())));
+        CHECK(!change_loadout(&l, medium, LoadMachines, 1) && !change_loadout(&l, medium, LoadSign, 1));
+        CHECK(!change_loadout(&l, medium, LoadMolds, 1));
+        CHECK(change_loadout(&l, medium, LoadWide, 1) && l.wide == 1 && l.molds == medium.molds - 1);
+        CHECK(!change_loadout(&l, medium, LoadWide, 1));
+        for (int i = 0; i < 9; i++) for (int row : {LoadMolds, LoadBuckets, LoadTrowels}) change_loadout(&l, medium, row, -1);
         CHECK(l.molds == 1 && l.buckets == 1 && l.trowels == 1);
         book.owned = 0b11110010;                                          // a heavy crane and no ordinary one
         l = usual_loadout(book, medium);
         CHECK(l.machine[0] == 2 && l.machine[1] == 2 && l.machine[2] == 2 && l.machine[3] == 2);
-        CHECK(change_loadout(&l, book, medium, LoadCrane, -1) && l.machine[0] == 0);
-        CHECK(change_loadout(&l, book, medium, LoadCrane, 1) && l.machine[0] == 2);
+        CHECK(!toggle_machine(&l, book, crane));
+        CHECK(toggle_machine(&l, book, big_crane) && l.machine[0] == 0);
+        CHECK(toggle_machine(&l, book, big_crane) && l.machine[0] == 2);
+        book.owned = 0b11111111;                                          // of two of a kind only one comes, also of the trucks
+        for (int k = 0; k < tune::VEHICLES; k++) {
+            CHECK(toggle_machine(&l, book, machine_of(k, 1)) && l.machine[k] == 1);
+            CHECK(toggle_machine(&l, book, machine_of(k, 2)) && l.machine[k] == 2);
+        }
 
         // only what was packed is there, and the site works without the rest
         Yard y;

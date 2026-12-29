@@ -19,7 +19,7 @@ namespace {
         "  --lang en|de|fr|ru|ro   language of the interface\n"
         "  --assets <folder>\n"
         "  --screenshot <file.bmp> [--view menu|yard|site|crane|eyes|cab|seat|haul|truck|cargo|mold|steam|tap|river|hill|dacha|grave|invite|beacon|road|\n"
-        "                          bureau|computer|contracts|paper|packing|pool|shop|wide|rats|tundra|steppe|giant|order|order2|climb|crash|container|sound|rack|driver|exhaust|smoke|cigarettes|sick|settings|game|picture|language|controls|keys|\n"
+        "                          bureau|computer|contracts|paper|packing|machines|pool|shop|wide|rats|tundra|steppe|giant|order|order2|climb|crash|container|sound|rack|driver|exhaust|smoke|cigarettes|sick|settings|game|picture|language|controls|keys|\n"
         "                          signed|inspection|obituary|play|new|load|slot|join]   render a staged scene and quit\n"
         "  --seconds <n>           hidden window, quit after n seconds (automated checks)\n";
 
@@ -81,7 +81,7 @@ int main(int argc, char** argv) {
     rats::set_assets(o.assets);
     if (o.staged()) {
         const struct { const char* view; int level; } levels[] = {
-            {"dacha", 4}, {"bureau", rats::BUREAU}, {"computer", rats::BUREAU}, {"contracts", rats::BUREAU}, {"paper", rats::BUREAU}, {"packing", rats::BUREAU},
+            {"dacha", 4}, {"bureau", rats::BUREAU}, {"computer", rats::BUREAU}, {"contracts", rats::BUREAU}, {"paper", rats::BUREAU}, {"packing", rats::BUREAU}, {"machines", rats::BUREAU},
             {"pool", rats::BUREAU}, {"shop", rats::BUREAU}, {"signed", rats::BUREAU}, {"wide", 13},
             {"tundra", 8}, {"steppe", 11}, {"giant", 10}, {"climb", 10}, {"crash", 10},
             {"order", rats::offer(5, rats::Category::Giant, 2)}, {"order2", rats::offer(5, rats::Category::Medium, 3)}};

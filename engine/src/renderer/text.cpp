@@ -51,7 +51,7 @@ namespace spaghetti::renderer {
     }
 
     namespace {
-        const glm::vec4 GLYPH{0.0f}, SOLID{-1.0f, 0.0f, 0.0f, 0.0f};
+        const glm::vec4 GLYPH{0.0f}, SOLID{-1.0f, 0.0f, 0.0f, 0.0f}, PICTURE{-2.0f, 0.0f, 0.0f, 0.0f};
 
         void vertex(Renderer::Impl* impl, glm::vec2 pos, glm::vec2 uv, glm::vec4 color, glm::vec4 shape) {
             if (impl->ui_angle != 0.0f) {
@@ -66,7 +66,7 @@ namespace spaghetti::renderer {
         // Shapes do not read the atlas, so they join whatever range is open.
         bool open_range(Renderer::Impl* impl, const font::Font* f = nullptr) {
             if (!impl->ui_font) return false;
-            if (impl->text_ranges.empty() || (f && impl->text_ranges.back().font != f))
+            if (impl->text_ranges.empty() || impl->text_ranges.back().picture || (f && impl->text_ranges.back().font != f))
                 impl->text_ranges.push_back({f ? f : impl->ui_font->sizes.front().get(), uint32_t(impl->text_vertices.size()), 0});
             return true;
         }
@@ -135,6 +135,18 @@ namespace spaghetti::renderer {
         const glm::vec2 half(w / 2, h / 2), mid(x + w / 2, y + h / 2), reach = half + std::max(softness, 1.0f);
         const glm::vec4 shape(half, std::clamp(radius, 0.0f, std::min(half.x, half.y)), std::max(softness, 0.0f));
         quad(r->impl, mid - reach, mid + reach, -reach, reach, {rgba, rgba, rgba, rgba}, shape);
+    }
+
+    void renderer_ui_inset(Renderer* r, float x, float y, float w, float h, const Inset& view) {
+        Renderer::Impl* im = r->impl;
+        if (w < 1.0f || h < 1.0f || !im->ui_font || im->inset_on) return;
+        im->inset_on = true;
+        im->inset = view;
+        im->inset_size = {std::round(w), std::round(h)};
+        im->text_ranges.push_back({im->ui_font->sizes.front().get(), uint32_t(im->text_vertices.size()), 0, true});
+        const glm::vec4 white(1.0f);
+        const glm::vec2 at(std::round(x), std::round(y));
+        quad(im, at, at + im->inset_size, {0, 0}, {1, 1}, {white, white, white, white}, PICTURE);
     }
 
     void renderer_ui_polygon(Renderer* r, const glm::vec2* p, int count, glm::vec4 rgba) {

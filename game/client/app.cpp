@@ -51,7 +51,7 @@ namespace rats::client {
                 book.stars[1] = 3;
                 book.bulbles = 2350;
                 const std::pair<const char*, DeskPage> pages[] = {{"computer", DeskPage::Home}, {"contracts", DeskPage::Contracts}, {"paper", DeskPage::Paper},
-                                                                  {"signed", DeskPage::Packing}, {"packing", DeskPage::Packing}, {"pool", DeskPage::Pool}, {"shop", DeskPage::Shop}};
+                                                                  {"signed", DeskPage::Packing}, {"packing", DeskPage::Packing}, {"machines", DeskPage::Machines}, {"pool", DeskPage::Pool}, {"shop", DeskPage::Shop}};
                 for (const auto& [name, page] : pages) {
                     if (shot != name) continue;
                     sim.state.desk.user = 0;
@@ -59,10 +59,10 @@ namespace rats::client {
                     sim.state.desk.contract = page == DeskPage::Contracts ? offer(book.board, Category::Medium, 1) : page == DeskPage::Paper ? offer(book.board, Category::Giant, 1) : 11;
                 }
                 book.owned = 0b10111;
-                if (shot == "packing") {
+                if (shot == "packing" || shot == "machines") {
                     sim.state.loadout = usual_loadout(book, contracts()[11]);
-                    change_loadout(&sim.state.loadout, book, contracts()[11], LoadWide, 1);
-                    sim.state.desk.row = LoadWide;
+                    change_loadout(&sim.state.loadout, contracts()[11], LoadWide, 1);
+                    if (shot == "machines") sim.state.desk.row = 1;      // the heavy crane
                 }
                 for (int i = 0; i < 40; i++) {
                     for (int k = 0; k < 3; k++) {

@@ -1,6 +1,6 @@
 # Soviet Rats - Game Design Document
 
-Version 0.12 · 2026-12-29
+Version 0.13 · 2026-12-29
 
 This document is the single source of truth for what the game is. It is written to be worked from by AI agents
 as well as people. `AGENTS.md` says how to build and test. This file says what to build.
@@ -66,7 +66,7 @@ between two banners, a samovar, a radiator, a locked door, and a desk with an ol
 | BUR-02 | One rat at a time sits down at the computer (Use). Its page CONTRACTS (BUR-05) lists them by category, the new ones of CON-09 first, with place, plan, pay and best stars: up/down moves within a category, left/right changes it. Everybody else sees which contract is being looked at. Guests may choose and sign too. | MUST | H (rules), P (readable) |
 | BUR-03 | Use takes out the paper of the selected contract with order, panels, concrete, deadline, quality and pay. Throw puts it back. | MUST | H (rules), P (looks) |
 | BUR-05 | The computer has a front page with three entries: **contracts** (BUR-02), **motor pool** (SHOP-03) and **motor shop** (SHOP-04). Use opens, Throw goes back a page and, from the front page, stands up. | MUST | H (rules), P (readable) |
-| BUR-04 | Use on the paper opens the packing list (LOAD-01); Use there signs. After `SIGN_SECONDS` the site of the contract is loaded for everybody. | MUST | H |
+| BUR-04 | Use on the paper opens the packing list (LOAD-01); Use on its last line signs. After `SIGN_SECONDS` the site of the contract is loaded for everybody. | MUST | H |
 
 ## 4. The rat
 
@@ -263,10 +263,12 @@ hilly landscape of `WORLD_HALF` metres each way.
 | SHOP-02 | Of each vehicle there is an ordinary model and a heavy one in another colour that does its job better (`HEAVY_*`). At most one of each vehicle is on a site. | MUST | H (stats), P (looks) |
 | SHOP-03 | **Motor pool:** lists every machine the bureau owns, with what it can do. | MUST | H (list), P (readable) |
 | SHOP-04 | **Motor shop:** lists the machines it does not own with their prices. Use buys the selected one if the bulbles suffice. | MUST | H |
-| LOAD-01 | **Packing list.** Before signing, the rat at the computer chooses what comes along: which model of each vehicle or none, how many molds, wide molds, buckets and trowels. Everybody sees it. | MUST | H |
+| SHOP-05 | **Miniature:** the motor pool, the motor shop and the machines of the packing list (LOAD-05) show the selected machine turning beside the list: the real model in its own paint, parked. | SHOULD | P |
+| LOAD-01 | **Packing list.** Before signing, the rat at the computer chooses what comes along: machines (LOAD-05), and how many molds, wide molds, buckets and trowels. The last line signs; Use on a number goes there. Everybody sees it. | MUST | H |
 | LOAD-02 | Molds and wide molds share the mold places of the contract; at most `WIDE_MOLDS` wide ones. | MUST | H |
 | LOAD-03 | The cement truck, one ordinary mold, one bucket and one trowel always come along: without them nothing can be built. | MUST | H |
 | LOAD-04 | Only what was packed is on the site. The list starts with the best machines owned and as many molds and tools as fit. | MUST | H |
+| LOAD-05 | **Machines for the contract**, a page of the packing list: every machine the bureau owns with a box to tick. Use ticks or unticks; ticking one of a kind unticks the other. The tick of the cement truck can only move to the other model (LOAD-03). Throw goes back to the packing list. | MUST | H (rules), P (readable) |
 
 Catalogue (`machines()` in `game/sim/rules.cpp`; append only, it is on the wire and in saves):
 
@@ -342,7 +344,7 @@ The usual keys; UI-05 lets players choose others.
 | Respawn; tow the vehicle home | F5 | back |
 | Menu | Esc | start |
 | At the computer: choose / category, amount | W, S / A, D or arrows | left stick |
-| At the computer: open, take the paper, buy, sign / back, stand up | E or left mouse / right mouse | X / left trigger |
+| At the computer: open, take the paper, buy, tick, sign / back, stand up | E or left mouse / right mouse | X / left trigger |
 
 ## 11. Multiplayer
 

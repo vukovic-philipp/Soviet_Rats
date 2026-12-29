@@ -144,9 +144,9 @@ namespace rats {
         uint8_t wide = 0;                                  // wide molds, they take up a place each
         uint8_t buckets = tune::BUCKETS, trowels = tune::TROWELS;
     };
-    enum LoadRow { LoadCrane, LoadTruck, LoadDigger, LoadCargo, LoadMolds, LoadWide, LoadBuckets, LoadTrowels, LoadRows };
+    enum LoadRow { LoadMachines, LoadMolds, LoadWide, LoadBuckets, LoadTrowels, LoadSign, LoadRows };
 
-    enum class DeskPage : uint8_t { Home, Contracts, Paper, Packing, Pool, Shop, Count };
+    enum class DeskPage : uint8_t { Home, Contracts, Paper, Packing, Pool, Shop, Machines, Count };   // Machines: LOAD-05
     enum HomeRow { HomeContracts, HomePool, HomeShop, HomeRows };
 
     // The computer in the bureau (BUR-02). One rat works it, everybody sees what it does.

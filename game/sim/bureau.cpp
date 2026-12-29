@@ -59,14 +59,26 @@ namespace rats::detail {
                 break;
             case DeskPage::Packing:                            // LOAD-01
                 if (back) open(DeskPage::Paper);
-                else if (ok) {
+                else if (ok && d.row == LoadMachines) open(DeskPage::Machines);
+                else if (ok && d.row == LoadSign) {
                     d.signing = SIGN_SECONDS;                  // BUR-04
                     emit(sim, Sound::Tamp, BUREAU_SCREEN);
                     sound = Sound::Ding;
-                } else if (step_x) {
-                    if (!change_loadout(&sim->state.loadout, book, plan, d.row, step_x)) sound = Sound::Buzzer;
-                } else scroll(LoadRows);
+                } else if (ok) d.row = LoadSign;               // done counting
+                else if (step_x && d.row != LoadMachines && d.row != LoadSign) {
+                    if (!change_loadout(&sim->state.loadout, plan, d.row, step_x)) sound = Sound::Buzzer;
+                } else if (step_y) scroll(LoadRows);
+                else heard = false;
                 break;
+            case DeskPage::Machines: {                         // LOAD-05
+                const std::vector<int> ours = pool_of(book);
+                if (back) open(DeskPage::Packing, LoadMachines);
+                else if (ok) {
+                    if (d.row >= ours.size() || !toggle_machine(&sim->state.loadout, book, ours[d.row])) sound = Sound::Buzzer;
+                } else if (step_y) scroll(int(ours.size()));
+                else heard = false;
+                break;
+            }
             case DeskPage::Pool:                               // SHOP-03
                 if (back) open(DeskPage::Home, HomePool);
                 else if (step_y) scroll(int(pool_of(book).size()));

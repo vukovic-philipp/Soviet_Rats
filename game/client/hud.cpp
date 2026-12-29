@@ -283,10 +283,10 @@ namespace rats::client {
                 ui.rect(left, y0 + 19.5f * u, width(), 0.4f * u, DIM);
             }
             // The bar behind the chosen line; returns the height of the middle of the line.
-            float line(float y, float h, bool on) const {
+            float line(float y, float h, bool on, float room = 1.0f) const {   // room: part of the width
                 const float top = y0 + y * u, middle = top + h * u / 2;
                 if (on) {
-                    ui.box(left, top, width(), (h - 0.5f) * u, 1.2f * u, {0.1f, 0.36f, 0.17f, 1});
+                    ui.box(left, top, width() * room, (h - 0.5f) * u, 1.2f * u, {0.1f, 0.36f, 0.17f, 1});
                     ui.poly({{left + 1.6f * u, middle - 1.5f * u}, {left + 4 * u, middle}, {left + 1.6f * u, middle + 1.5f * u}}, PHOSPHOR);
                 }
                 return middle;
@@ -384,60 +384,94 @@ namespace rats::client {
             }
         }
 
-        // SHOP-03, SHOP-04: the same list for what we own and for what we could buy.
-        void page_machines(const Tube& tube, const GameState& s, bool shop) {
+        // SHOP-03, SHOP-04, LOAD-05: a list of machines on the left, the chosen one turning on the right (SHOP-05), what it can do below.
+        void page_machines(const Tube& tube, const GameState& s, engine::Engine* e) {
             Ui& ui = tube.ui;
+            const float u = tube.u;
+            const bool shop = s.desk.page == DeskPage::Shop, pick = s.desk.page == DeskPage::Machines;
             const std::vector<int> list = shop ? shop_of(s.ledger) : pool_of(s.ledger);
-            tube.title(shop ? tr("MOTOR SHOP") : tr("MOTOR POOL"));
-            if (list.empty()) ui.at(tube.left, tube.y0 + 40 * tube.u, tube.width(), 0.6f * tube.t, PHOSPHOR, tr("Sold out. You own everything with wheels."));
+            if (pick) {
+                const std::string whose = title_of(contract_at(s.desk.contract));
+                ui.at(tube.left, tube.y0 + 15 * u, tube.width() * 0.6f, 0.68f * tube.t, PHOSPHOR, tr("MACHINES FOR THE CONTRACT"), Face::Poster);
+                ui.at(tube.right, tube.y0 + 15 * u, tube.width() * 0.37f, 0.5f * tube.t, DIM, whose, Face::Body, Side::Right);
+                ui.rect(tube.left, tube.y0 + 19.5f * u, tube.width(), 0.4f * u, DIM);
+            } else tube.title(shop ? tr("MOTOR SHOP") : tr("MOTOR POOL"));
+            if (list.empty()) ui.at(tube.left, tube.y0 + 40 * u, tube.width(), 0.6f * tube.t, PHOSPHOR, tr("Sold out. You own everything with wheels."));
+
+            constexpr float LIST = 0.56f;                                       // part of the width
+            const float end = tube.left + tube.width() * LIST, name_x = tube.left + (pick ? 11.5f : 5.5f) * u, price = shop ? 27 * u : 0.0f;
             for (size_t i = 0; i < list.size(); i++) {
                 const Machine& m = machines()[size_t(list[i])];
-                const bool on = s.desk.row == i, enough = s.ledger.bulbles >= m.price;
-                const float middle = tube.line(21.5f + 6.4f * float(i), 6.4f, on);
-                ui.at(tube.left + 5.5f * tube.u, middle, tube.width() - 36 * tube.u, 0.52f * tube.t, on ? PHOSPHOR : DIM, tr(m.name));
-                if (shop) ui.at(tube.right - 2 * tube.u, middle, 28 * tube.u, 0.5f * tube.t, enough ? (on ? PHOSPHOR : DIM) : glm::vec4(0.9f, 0.55f, 0.3f, 1), trn(m.price, "%d bulble", "%d bulbles"), Face::Poster, Side::Right);
+                const bool on = s.desk.row == i, comes = pick && s.loadout.machine[int(m.kind)] == m.model;
+                const float middle = tube.line(21.5f + 6.4f * float(i), 6.4f, on, LIST);
+                if (pick) {
+                    const float half = 1.9f * u, x = tube.left + 7.5f * u;
+                    ui.box(x - half, middle - half, 2 * half, 2 * half, 0.7f * u, on ? PHOSPHOR : DIM);
+                    ui.box(x - half + 0.45f * u, middle - half + 0.45f * u, 2 * half - 0.9f * u, 2 * half - 0.9f * u, 0.4f * u, TUBE);
+                    if (comes) ui.tick(x, middle, 1.5f * u, PHOSPHOR);
+                }
+                ui.at(name_x, middle, end - name_x - 2 * u - price, 0.52f * tube.t, on || comes ? PHOSPHOR : DIM, tr(m.name));
+                if (shop) ui.at(end - 2 * u, middle, price - u, 0.5f * tube.t, s.ledger.bulbles >= m.price ? (on ? PHOSPHOR : DIM) : glm::vec4(0.9f, 0.55f, 0.3f, 1),
+                                trn(m.price, "%d bulble", "%d bulbles"), Face::Poster, Side::Right);
             }
             if (s.desk.row < list.size()) {
                 const Machine& m = machines()[size_t(list[s.desk.row])];
-                ui.rect(tube.left, tube.y0 + 74 * tube.u, tube.width(), 0.4f * tube.u, DIM);
-                ui.at(tube.left, tube.y0 + 78.5f * tube.u, tube.width(), 0.5f * tube.t, PHOSPHOR, specs(m), Face::Poster);
-                ui.at(tube.left, tube.y0 + 85 * tube.u, tube.width(), 0.5f * tube.t, DIM, tr(m.text));
+                const float x = end + 2 * u, y = tube.y0 + 22 * u, w = tube.right - x, h = 49 * u, edge = 0.4f * u;
+                ui.rect(x, y, w, h, DIM);
+                draw_miniature(e, x + edge, y + edge, w - 2 * edge, h - 2 * edge, list[s.desk.row]);
+                // LOAD-03, SHOP-02: why a tick cannot be taken away, or what it does to another one
+                const bool pair = owns(s.ledger, machine_of(int(m.kind), 1)) && owns(s.ledger, machine_of(int(m.kind), 2));
+                const char* text = pick && m.kind == VehicleKind::Truck && s.loadout.machine[int(m.kind)] == m.model ? tr("Always comes along: nothing gets built without it.")
+                                 : pick && pair ? tr("Only one of each kind: a tick here leaves the other one at home.") : tr(m.text);
+                ui.rect(tube.left, tube.y0 + 74 * u, tube.width(), 0.4f * u, DIM);
+                ui.at(tube.left, tube.y0 + 78.5f * u, tube.width(), 0.5f * tube.t, PHOSPHOR, specs(m), Face::Poster);
+                ui.at(tube.left, tube.y0 + 85 * u, tube.width(), 0.5f * tube.t, DIM, text);
             }
-            tube.keys(shop ? tr("W/S choose   [E] buy   [RMB] back") : tr("W/S choose   [RMB] back"));
+            tube.keys(shop ? tr("W/S choose   [E] buy   [RMB] back") : pick ? tr("W/S choose   [E] take along or leave   [RMB] done") : tr("W/S choose   [RMB] back"));
         }
 
         void page_packing(const Tube& tube, const GameState& s) {        // LOAD-01
             Ui& ui = tube.ui;
+            const float u = tube.u;
             const Contract& c = contract_at(s.desk.contract);
             const Loadout& l = s.loadout;
+            const int row = s.desk.row;
             tube.title(tr("PACKING LIST"));
-            ui.at(tube.right, tube.y0 + 15 * tube.u, tube.width() * 0.55f, 0.5f * tube.t, DIM, title_of(c), Face::Body, Side::Right);
-            for (int i = 0; i < LoadRows; i++) {
-                const bool on = s.desk.row == i;
-                const float middle = tube.line(21.5f + 6.6f * float(i), 6.6f, on);
-                std::string name, value;
-                if (i < tune::VEHICLES) {
-                    name = tr(vehicle_name(i));
-                    const int m = machine_of(i, l.machine[i]);
-                    value = m >= 0 ? (l.machine[i] > 1 ? tr(machines()[size_t(m)].name) : tr("comes along"))
-                          : owns(s.ledger, machine_of(i, 1)) || owns(s.ledger, machine_of(i, 2)) ? tr("stays at home") : tr("not ours yet");
-                } else {
-                    const char* const names[] = {tr("molds"), tr("wide molds (2x1)"), tr("buckets"), tr("trowels")};
-                    const int counts[] = {l.molds, l.wide, l.buckets, l.trowels};
-                    name = names[i - LoadMolds];
-                    value = format("%d", counts[i - LoadMolds]);
-                }
-                ui.at(tube.left + 5.5f * tube.u, middle, tube.width() * 0.42f, 0.52f * tube.t, on ? PHOSPHOR : DIM, name);
-                ui.at(tube.right - 2 * tube.u, middle, tube.width() * 0.48f, 0.5f * tube.t, on ? PHOSPHOR : DIM, on ? "< " + value + " >" : value, Face::Poster, Side::Right);
+            ui.at(tube.right, tube.y0 + 15 * u, tube.width() * 0.55f, 0.5f * tube.t, DIM, title_of(c), Face::Body, Side::Right);
+
+            std::string along;
+            int coming = 0;
+            for (int k = 0; k < tune::VEHICLES; k++) {
+                const int m = machine_of(k, l.machine[k]);
+                if (m < 0) continue;
+                along += (coming++ ? ", " : "") + std::string(tr(machines()[size_t(m)].name));
             }
-            const std::string note = s.desk.row == LoadWide ? std::string(tr("Casts two panels in one piece. Needs a crane or four rats."))
+            const char* const names[] = {tr("machines"), tr("molds"), tr("wide molds (2x1)"), tr("buckets"), tr("trowels")};
+            const int counts[] = {coming, l.molds, l.wide, l.buckets, l.trowels};
+            for (int i = 0; i < LoadSign; i++) {
+                const bool on = row == i;
+                const float middle = tube.line(22 + 7.4f * float(i), 7.4f, on);
+                const std::string value = format("%d", counts[i]);
+                ui.at(tube.left + 5.5f * u, middle, tube.width() * 0.6f, 0.55f * tube.t, on ? PHOSPHOR : DIM, names[i]);
+                ui.at(tube.right - 2 * u, middle, tube.width() * 0.3f, 0.53f * tube.t, on ? PHOSPHOR : DIM,
+                      !on ? value : i == LoadMachines ? value + " >" : "< " + value + " >", Face::Poster, Side::Right);
+            }
+            const float w = tube.width() * 0.5f, x = (tube.left + tube.right - w) / 2, y = tube.y0 + 63 * u, h = 10 * u;
+            const bool sign = row == LoadSign;
+            ui.box(x, y, w, h, 1.5f * u, sign ? PHOSPHOR : DIM);
+            if (!sign) ui.box(x + 0.4f * u, y + 0.4f * u, w - 0.8f * u, h - 0.8f * u, 1.2f * u, TUBE);
+            ui.at(x + w / 2, y + h / 2, w - 4 * u, 0.62f * tube.t, sign ? TUBE : DIM, tr("SIGN THE CONTRACT"), Face::Poster, Side::Middle);
+
+            const std::string note = row == LoadMachines || sign ? along
+                                   : row == LoadWide ? std::string(tr("Casts two panels in one piece. Needs a crane or four rats."))
                                    : format(tr("%d of %d mold places taken"), l.molds + l.wide, c.molds);
-            ui.at(tube.left, tube.y0 + 82 * tube.u, tube.width(), 0.5f * tube.t, DIM, note);
-            tube.keys(tr("W/S choose   A/D change   [E] sign   [RMB] back"));
+            ui.at(tube.left, tube.y0 + 82 * u, tube.width(), 0.5f * tube.t, DIM, note);
+            tube.keys(row == LoadMachines ? tr("W/S choose   [E] pick the machines   [RMB] back") : sign ? tr("W/S choose   [E] sign   [RMB] back")
+                                          : tr("W/S choose   A/D change   [E] done   [RMB] back"));
         }
 
         // BUR-02: the picture on the tube, laid over the screen of the model. Scales with it.
-        void computer(Ui& ui, const GameState& s) {
+        void computer(Ui& ui, const GameState& s, engine::Engine* e) {
             float x0, y0, x1, y1;
             const glm::vec3 half(0.0f, SCREEN_H / 2, -SCREEN_W / 2);      // seen from +X, -Z is on the right
             if (!renderer::renderer_project(ui.r, BUREAU_SCREEN + glm::vec3(0, half.y, -half.z), &x0, &y0)) return;
@@ -453,8 +487,9 @@ namespace rats::client {
             ui.text(right - ui.width(0.55f * t, purse), y0 + 3.4f * u, 0.55f * t, DIM, purse);
             const Tube tube{ui, left, right, y0, u, t};
             switch (s.desk.page) {
-                case DeskPage::Pool: page_machines(tube, s, false); break;
-                case DeskPage::Shop: page_machines(tube, s, true); break;
+                case DeskPage::Pool:
+                case DeskPage::Shop:
+                case DeskPage::Machines: page_machines(tube, s, e); break;
                 case DeskPage::Packing: page_packing(tube, s); break;
                 case DeskPage::Contracts:
                 case DeskPage::Paper: page_contracts(tube, s); break;
@@ -731,15 +766,15 @@ namespace rats::client {
 
         if (s.bureau) {
             if (s.desk.user == app->local) {
-                computer(ui, s);
+                computer(ui, s, e);
                 if (s.desk.page == DeskPage::Paper || s.desk.signing > 0.0f) contract_paper(ui, s);
                 return;
             }
             if (s.desk.user != NOBODY) {               // everybody hears what is being decided
                 const Desk& d = s.desk;
-                const bool about = d.page == DeskPage::Contracts || d.page == DeskPage::Paper || d.page == DeskPage::Packing;
+                const bool about = d.page == DeskPage::Contracts || d.page == DeskPage::Paper || d.page == DeskPage::Packing || d.page == DeskPage::Machines;
                 const char* doing = d.signing > 0.0f ? tr("SIGNED. Get your hats.") : d.page == DeskPage::Paper ? tr("reading the contract")
-                                  : d.page == DeskPage::Packing ? tr("packing") : d.page == DeskPage::Pool ? tr("MOTOR POOL") : d.page == DeskPage::Shop ? tr("MOTOR SHOP") : "";
+                                  : d.page == DeskPage::Packing || d.page == DeskPage::Machines ? tr("packing") : d.page == DeskPage::Pool ? tr("MOTOR POOL") : d.page == DeskPage::Shop ? tr("MOTOR SHOP") : "";
                 const std::string first = about ? title_of(contract_at(d.contract)) : *doing ? doing : tr("reading the front page");
                 ui.world_label(BUREAU_SCREEN + glm::vec3(0, 0.35f, 0), 0.45f, LIME, first + (about && *doing ? std::string("\n") + doing : std::string()));
             }

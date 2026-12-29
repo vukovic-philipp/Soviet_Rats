@@ -38,6 +38,7 @@ namespace rats::client {
         struct Painter {
             App* app;
             spaghetti::engine::Engine* e;
+            bool inset = false;                // for the miniature on the computer, not for the world
 
             renderer::Renderable* draw(const char* model, glm::vec3 pos, glm::quat rot = glm::quat(1, 0, 0, 0)) {
                 Scene& s = app->scene;
@@ -55,6 +56,7 @@ namespace rats::client {
                 r->visible = true;
                 r->outline = true;
                 r->soft = false;
+                r->inset = inset;
                 r->joints = nullptr;
                 return r;
             }
@@ -767,6 +769,49 @@ namespace rats::client {
         return std::atan2(f.x, -f.z) + (VehicleKind(i) == VehicleKind::Digger || VehicleKind(i) == VehicleKind::Crane ? s.vehicles[i].swing : 0.0f);
     }
 
+    int machine_shown(const GameState& s, int player) {
+        if (!s.bureau || s.desk.user != player || s.desk.signing > 0.0f) return -1;
+        std::vector<int> list;
+        if (s.desk.page == DeskPage::Pool || s.desk.page == DeskPage::Machines) list = pool_of(s.ledger);
+        else if (s.desk.page == DeskPage::Shop) list = shop_of(s.ledger);
+        return s.desk.row < list.size() ? list[s.desk.row] : -1;
+    }
+
+    namespace {
+        // SHOP-05: where the middle of each kind is, up and to the rear, and how far away to stand.
+        struct TableView { float up, back, away; };
+        const TableView TABLE_VIEWS[tune::VEHICLES] = {{1.9f, -0.2f, 13.5f}, {1.45f, 0.95f, 15.0f}, {1.45f, -0.6f, 10.5f}, {1.2f, 0.0f, 14.5f}};
+
+        // The machine on the screen of the computer, on a turntable.
+        void draw_model(Painter p, int machine, float dt) {
+            const Machine& m = machines()[size_t(machine)];
+            const int kind = int(m.kind);
+            GameState table;                   // nothing else is on it
+            for (Vehicle& v : table.vehicles) v.model = 0;
+            Vehicle& v = table.vehicles[kind];
+            v.model = m.model;
+            v.rot = yaw_quat(float(std::fmod(p.app->clock * 0.6 + 0.7, glm::two_pi<double>())));
+            v.pos = v.rot * glm::vec3(0, 0, -TABLE_VIEWS[kind].back);
+            rest_arm(v, kind);
+            v.hoist.tip = boom_tip(v);
+            v.hoist.hook = v.hoist.tip - glm::vec3(0, v.hoist.rope, 0);
+            p.inset = true;
+            draw_vehicles(p, table, dt);
+        }
+    }
+
+    void draw_miniature(engine::Engine* e, float x, float y, float w, float h, int machine) {
+        const TableView& view = TABLE_VIEWS[int(machines()[size_t(machine)].kind)];
+        renderer::Inset in;
+        in.target = {0.0f, view.up, 0.0f};
+        in.eye = in.target + glm::normalize(glm::vec3(0.0f, 0.36f, 1.0f)) * view.away;
+        in.background = {0.03f, 0.14f, 0.07f};
+        in.ambient = {0.5f, 0.54f, 0.5f};
+        in.sun.vec = {0.5f, 1.0f, 0.7f};
+        in.sun.color = {0.62f, 0.6f, 0.52f};
+        renderer::renderer_ui_inset(&e->renderer, x, y, w, h, in);
+    }
+
     namespace {
         // WLD-04: a strip of packed earth with two ruts, laid over the ground along a line of points.
         void lay_road(std::vector<renderer::MeshVertex>* out, const std::vector<glm::vec2>& line) {
@@ -916,6 +961,7 @@ namespace rats::client {
         draw_steam(p, s, dt);
         if (s.bureau) {
             draw_bureau(p);
+            if (const int machine = machine_shown(s, app->local); machine >= 0) draw_model(p, machine, dt);
         } else {
             draw_backdrop(p, land_of(s));
             draw_things(p, level_of(s));

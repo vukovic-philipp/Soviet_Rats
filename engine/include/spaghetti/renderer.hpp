@@ -42,6 +42,7 @@ namespace spaghetti::renderer {
         glm::vec4 tint{1.0f};             // multiplies the colour; alpha < 1 draws translucent, without shadow
         bool visible = true;
         bool outline = true;
+        bool inset = false;               // only seen in the inset picture (renderer_ui_inset), not in the scene; always opaque
         bool soft = false;                // translucent, fading out towards its silhouette, with smooth light: smoke and steam
         glm::vec3 prev_position{0.0f};
         glm::quat prev_rotation{1.0f, 0.0f, 0.0f, 0.0f};
@@ -141,6 +142,15 @@ namespace spaghetti::renderer {
     float renderer_ui_text_width(const Renderer* r, float scale, const char* text, const char* font = nullptr);   // widest line
     // Everything submitted from now on is turned clockwise about the pivot. Angle 0 ends it, and so does the frame.
     void renderer_ui_rotate(Renderer* r, glm::vec2 pivot, float radians);
+    // A picture of all Renderable::inset models through a camera of its own, part of the overlay like any other shape.
+    // They have their own light and cast no shadows. One per frame.
+    struct Inset {
+        glm::vec3 eye{0.0f, 2.0f, 8.0f}, target{0.0f};
+        float fov_deg = 30.0f;
+        glm::vec3 background{0.0f}, ambient{0.5f};
+        Light sun;                        // directional
+    };
+    void renderer_ui_inset(Renderer* r, float x, float y, float w, float h, const Inset& view);
     void renderer_ui_size(const Renderer* r, float* w, float* h);
     // World position to window pixels, using the camera of the next frame. False if behind the camera.
     bool renderer_project(const Renderer* r, glm::vec3 world, float* x, float* y);

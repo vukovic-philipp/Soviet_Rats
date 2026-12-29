@@ -36,7 +36,7 @@ namespace rats::client {
         std::string screenshot;        // render a staged scene to this BMP and quit
         std::string view = "yard";     // menu | yard | site | crane | eyes | cab | seat | haul | truck | cargo | mold | river | hill | dacha | grave | invite | beacon | road
                                        // rats | bureau | computer | paper | tundra | steppe | giant | climb | crash | container | sound | rack | settings | game | picture | keys | language | controls
-                                       // signed | inspection | obituary | play | new | load | slot | join | contracts | packing | pool | shop | wide
+                                       // signed | inspection | obituary | play | new | load | slot | join | contracts | packing | machines | pool | shop | wide
         float seconds = 0.0f;          // > 0: hidden window, quit after this long (automated runs)
         bool hidden() const { return seconds > 0.0f || !screenshot.empty(); }
         bool staged() const { return !screenshot.empty() && seconds <= 0.0f; }
@@ -178,6 +178,8 @@ namespace rats::client {
 
     // scene.cpp
     float vehicle_yaw(const GameState& s, int vehicle);   // where its cab looks
+    int machine_shown(const GameState& s, int player);    // SHOP-05: index in machines() of the one on this player's screen, or -1
+    void draw_miniature(engine::Engine* e, float x, float y, float w, float h, int machine);   // its picture; draw_world adds the model
     void draw_world(App* app, engine::Engine* e, const GameState& view, float dt);
     // hud.cpp
     void draw_hud(App* app, engine::Engine* e, const GameState& view);
