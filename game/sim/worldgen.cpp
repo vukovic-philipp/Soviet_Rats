@@ -23,6 +23,7 @@ namespace rats {
         constexpr int QUARRY_RADIUS = 17, HILL_RADIUS = 24, BANK = 14;       // BANK: from the middle of the river to dry land
         constexpr int APART = 16;                   // between two fences: the ground needs room to get from one height to the other
         constexpr int ATTEMPTS = 2000;
+        constexpr int BLOCK = 40;                   // from street to street in the city
         constexpr float STEEPEST = 0.14f;           // of a road
         constexpr float GATE_HALF = 4.5f;
 
@@ -66,11 +67,14 @@ namespace rats {
         struct Plan {
             Point home, site, quarry, lake, hill, bridge;
             int home_half = YARD, lake_radius = 0;
+            bool streets = false;                   // WLD-11: every BLOCK metres in both directions, starting at `corner`
+            Point corner;
             bool away = false, has_quarry = false, has_hill = false, river = false;
             int river_low = 0, river_high = 0;      // the middle of the river stays between them
             std::vector<std::vector<Point>> roads;
 
             bool dry(Point p, int radius) const { return !river || p.x + radius + BANK <= river_low || p.x - radius - BANK >= river_high; }
+            bool on_a_street(Point p) const { return streets && ((p.x - corner.x) % BLOCK == 0 || (p.z - corner.z) % BLOCK == 0); }
             bool east_of_river(Point p) const { return p.x > river_high; }
             // Is there room for something round (or square) besides the yards and the quarry?
             bool free(Point p, int radius) const {
@@ -98,6 +102,7 @@ namespace rats {
                         closed = closed || (plan.lake_radius && apart(p, plan.lake) < plan.lake_radius + KNOT) || (plan.has_hill && apart(p, plan.hill) < HILL_RADIUS - KNOT);
                         closed_[index(p)] = closed;
                         price_[index(p)] = int(scramble(seed ^ uint32_t(j * SIDE + i) * 7919u) % 14u);          // roads wind
+                        if (plan.streets) price_[index(p)] = plan.on_a_street(p) ? 0 : 25;                       // or follow the streets
                     }
             }
 
@@ -190,6 +195,7 @@ namespace rats {
             road.height.resize(n);
             for (size_t i = 0; i < n; i++) {
                 const glm::vec2 p = road.line[i];
+                if (world.land == Land::City) { fixed[i] = true; continue; }           // all streets are level, so they can cross
                 road.height[i] = glm::clamp(land(world, p.x, p.y), 0.0f, 6.0f);
                 const auto fix = [&](float h) { road.height[i] = h; fixed[i] = true; };
                 if (world.has_quarry && glm::distance(p, glm::vec2(world.quarry.x, world.quarry.z)) < float(QUARRY_RADIUS) - 4.0f) fix(world.quarry.y);
@@ -233,7 +239,21 @@ namespace rats {
             return h + 9.0f * smooth(86.0f, 94.0f, std::max(std::fabs(x), std::fabs(z)));
         }
 
+        float city_relief(const World& w, float x, float z) {
+            return 0.35f * noise(w.seed, x / 9.0f, z / 9.0f) + 4.0f * smooth(86.0f, 97.0f, std::max(std::fabs(x), std::fabs(z)));
+        }
+        float bog_relief(const World& w, float x, float z) {        // hummocks and pools, knee-deep for a rat
+            const uint32_t s = w.seed;
+            float h = 0.1f + 0.9f * noise(s, x / 11.0f, z / 11.0f) + 0.5f * noise(s + 1, x / 4.5f, z / 4.5f);
+            const float wet = noise(s + 2, x / (w.grain * 0.55f), z / (w.grain * 0.55f));
+            h = glm::mix(BOG_FLOOR, h, smooth(0.32f, 0.44f, wet));
+            const float edge = std::max(std::fabs(x), std::fabs(z));
+            return glm::mix(h, 1.0f, smooth(74.0f, 82.0f, edge)) + 7.0f * smooth(80.0f, WORLD_HALF, edge) * (0.5f + 0.7f * noise(s + 3, x / 14.0f, z / 14.0f));
+        }
+
         float relief(const World& w, float x, float z) {
+            if (w.land == Land::City) return city_relief(w, x, z);
+            if (w.land == Land::Bog) return bog_relief(w, x, z);
             float h = w.land == Land::Tundra ? tundra_relief(w, x, z) : w.land == Land::Steppe ? steppe_relief(w, x, z) : meadow_relief(w, x, z);
             if (w.hill.y > 0.0f) {                  // a landmark: a knoll, a crag or a table mountain
                 const float d = glm::distance(glm::vec2(x, z), glm::vec2(w.hill.x, w.hill.z));
@@ -320,11 +340,12 @@ namespace rats {
                 const Point at = throw_point(dice, 64);
                 if (plan.free(at, radius)) { plan.lake = at; plan.lake_radius = radius; }
             }
-            if (dice.chance(80)) {
+            if (dice.chance(80) && !plan.streets && world.land != Land::Bog) {
                 const Point at = throw_point(dice, 64);
                 if (plan.free(at, HILL_RADIUS)) { plan.hill = at; plan.has_hill = true; }
             }
 
+            plan.corner = {KNOT * dice.roll(BLOCK / KNOT), KNOT * dice.roll(BLOCK / KNOT)};
             const Pathfinder finder(world, plan, dice.state);
             std::vector<Gate> out = plan.away ? gates_of_lot() : gates_of(layout), in = gates_of(layout);
             std::rotate(out.begin(), out.begin() + dice.roll(int(out.size())), out.end());
@@ -342,6 +363,28 @@ namespace rats {
                 if (plan.roads.back().empty()) return false;
             }
             return true;
+        }
+
+        // WLD-11: straight on until something fenced is in the way.
+        void lay_streets(World& world, const Plan& plan) {
+            constexpr int END = 84;
+            for (int turn = 0; turn < 2; turn++)
+                for (int at = (turn ? plan.corner.z : plan.corner.x) - 3 * BLOCK; at <= KNOTS * KNOT; at += BLOCK) {
+                    if (at < -KNOTS * KNOT) continue;
+                    int from = -END;
+                    for (int along = -END; along <= END; along += 2) {
+                        const Point p = turn ? Point{along, at} : Point{at, along};
+                        const bool blocked = apart(p, plan.home) < plan.home_half + 6 || (plan.away && apart(p, plan.site) < YARD + 6)
+                                          || (plan.has_quarry && apart(p, plan.quarry) < QUARRY_RADIUS + 2);
+                        if (!blocked && along < END) continue;
+                        const int to = blocked ? along - 2 : along;
+                        if (to - from > 10) {
+                            const glm::vec2 a = turn ? glm::vec2(from, at) : glm::vec2(at, from), b = turn ? glm::vec2(to, at) : glm::vec2(at, to);
+                            world.roads.push_back({{a, b}, {0.0f, 0.0f}, SITE_ROAD_HALF});
+                        }
+                        from = along + 2;
+                    }
+                }
         }
 
         // From the plan to things that stand somewhere.
@@ -372,6 +415,7 @@ namespace rats {
                 const Point d{(knots[1].x - knots[0].x) / KNOT, (knots[1].z - knots[0].z) / KNOT};
                 world.roads.push_back(pave(world, knots, d, levelled));
             }
+            if (plan.streets) lay_streets(world, plan);
         }
 
         // Neither steep nor tilted anywhere, or a truck might fall over.
@@ -410,6 +454,7 @@ namespace rats {
         world.hills = land == Land::Steppe ? 5.0f + float(dice.roll(5)) : 3.5f + float(dice.roll(5));
         world.grain = 20.0f + float(dice.roll(14));
 
+        world.pools = land == Land::Bog;
         bool fits = false;
         const uint32_t first = dice.state;
         for (int i = 0; i < ATTEMPTS && !fits; i++) {
@@ -419,6 +464,7 @@ namespace rats {
             plan.away = away;
             plan.home_half = away ? LOT : YARD;
             plan.river = world.river = land == Land::Meadow;
+            plan.streets = land == Land::City;
             plan.has_quarry = !away || (plan.river && !across);
             if (!try_plan(plan, world, dice, layout, across)) continue;
             stake_out(world, plan, layout, site_y, dice);
@@ -483,12 +529,26 @@ namespace rats {
                 }
             }
             // a flag on both sides of every gate shows from afar where to go
+            const bool lot = w.away && &yard == &w.yards.front();
             for (const glm::vec2& g : yard.gates) {
                 const bool along_z = std::fabs(g.x) == H;
                 for (const float side : {-6.0f, 6.0f}) {
+                    if (lot && side > 0.0f) continue;                       // a sign stands there
                     const glm::vec2 at = g * (1.0f - 1.2f / H) + (along_z ? glm::vec2(0, side) : glm::vec2(side, 0));
                     out->push_back({Decor::Banner, on_ground(w, yard.middle.x + at.x, yard.middle.z + at.y), along_z ? glm::half_pi<float>() : 0.0f});
                 }
+            }
+        }
+
+        // WLD-10: a painted bay for every vehicle, and a sign beside every gate.
+        void mark_parking(std::vector<Placed>* out, const World& w) {
+            for (const glm::vec3& at : w.base.parking) out->push_back({Decor::ParkingBay, at});
+            const Fenced& lot = w.yards.front();
+            for (const glm::vec2& g : lot.gates) {
+                const bool along_z = std::fabs(g.x) == lot.half;
+                const glm::vec2 beside = g * (1.0f + 1.0f / lot.half) + (along_z ? glm::vec2(0, 6.0f) : glm::vec2(6.0f, 0));
+                const float yaw = !along_z ? 0.0f : g.x > 0.0f ? -glm::half_pi<float>() : glm::half_pi<float>();        // faces whoever comes
+                out->push_back({Decor::ParkingSign, on_ground(w, lot.middle.x + beside.x, lot.middle.z + beside.y), yaw});
             }
         }
 
@@ -498,6 +558,8 @@ namespace rats {
             switch (w.land) {
                 case Land::Tundra: return {{Decor::SnowPine, 35 + mood, 3.2f, true}, {Decor::Rock, 25 - mood / 2, 2.0f, false}, {Decor::Drift, 40 - mood / 2, 2.0f, false}};
                 case Land::Steppe: return {{Decor::Saxaul, 8 + mood, 3.2f, true}, {Decor::Rock, 22 - mood / 2, 2.0f, false}, {Decor::Hay, 70 - mood / 2, 2.0f, false}};
+                case Land::City: return {{Decor::Birch, 30 + mood, 3.2f, false}, {Decor::Bush, 25 - mood / 2, 1.8f, false}, {Decor::Bench, 8, 3.0f, false}, {Decor::Grass, 37 - mood / 2, 1.8f, false}};
+                case Land::Bog: return {{Decor::Snag, 14 + mood / 2, 3.0f, false}, {Decor::Reeds, 42, 1.3f, false}, {Decor::PeatStack, 4, 3.0f, false}, {Decor::Pine, 8, 3.2f, true}, {Decor::Bush, 8, 1.8f, false}, {Decor::Grass, 24 - mood / 2, 1.8f, false}};
                 default: return {{Decor::Pine, 15 + mood, 3.2f, true}, {Decor::Birch, 39 - mood, 3.2f, true}, {Decor::Bush, 16, 1.8f, false}, {Decor::Rock, 9, 1.8f, false}, {Decor::Grass, 21, 1.8f, false}};
             }
         }
@@ -511,10 +573,84 @@ namespace rats {
             return on_a_road(w, x, z, 1.5f + margin);
         }
 
-        void plant(std::vector<Placed>* out, const World& w) {
+        float reach_of(Decor d) {                    // of houses, from their middle
+            return d == Decor::Tower ? 8.5f : d == Decor::Block ? 7.0f : d == Decor::Shop ? 7.0f : d == Decor::Kiosk ? 2.6f : d == Decor::Lamp ? 1.2f : 0.0f;
+        }
+
+        // WLD-11: what stands in the blocks between the streets.
+        void build_city(std::vector<Placed>* out, const World& w) {
+            Dice dice{scramble(w.seed + 55u)};
+            const float quarter = glm::half_pi<float>();
+            const auto put = [&](Decor kind, float x, float z, float yaw) {
+                const float long_side = kind == Decor::Tower ? 6.6f : kind == Decor::Block ? 6.3f : kind == Decor::Shop ? 5.4f : 1.7f;
+                const float short_side = kind == Decor::Tower ? 6.6f : kind == Decor::Block ? 2.0f : kind == Decor::Shop ? 4.4f : 1.7f;
+                const bool turned = std::fabs(std::sin(yaw)) > 0.5f;
+                const float hx = turned ? short_side : long_side, hz = turned ? long_side : short_side;
+                for (float dx = -1.0f; dx <= 1.0f; dx += 0.25f)
+                    for (float dz = -1.0f; dz <= 1.0f; dz += 0.25f) if (taken(w, x + dx * hx, z + dz * hz, 0.5f)) return;
+                for (const Placed& p : *out)
+                    if (const float r = reach_of(p.kind); r > 2.0f && std::max(std::fabs(p.pos.x - x) - hx, std::fabs(p.pos.z - z) - hz) < (p.kind == Decor::Block || kind == Decor::Block ? 2.2f : r)) return;
+                out->push_back({kind, {x, 0.0f, z}, yaw});
+            };
+            // the corner of the street grid can be read off any street
+            float x0 = 0.0f, z0 = 0.0f;
+            for (const Road& r : w.roads) if (r.line.size() == 2) (r.line[0].x == r.line[1].x ? x0 : z0) = r.line[0].x == r.line[1].x ? r.line[0].x : r.line[0].y;
+            const auto first = [](float at) { return std::fmod(std::fmod(at, float(BLOCK)) + float(BLOCK), float(BLOCK)) - 3.0f * float(BLOCK) + float(BLOCK) / 2.0f; };
+            for (float x = first(x0); x < WORLD_HALF; x += float(BLOCK))
+                for (float z = first(z0); z < WORLD_HALF; z += float(BLOCK))
+                    switch (dice.roll(6)) {
+                        case 0:                                                  // two towers
+                            put(Decor::Tower, x - 8.0f, z - 8.0f, 0.0f);
+                            put(Decor::Tower, x + 8.0f, z + 8.0f, glm::pi<float>());
+                            put(Decor::Kiosk, x + 11.0f, z - 11.0f, 0.0f);
+                            break;
+                        case 1: case 2:                                          // houses around a yard
+                            put(Decor::Block, x, z - 12.5f, 0.0f);
+                            put(Decor::Block, x, z + 12.5f, glm::pi<float>());
+                            put(Decor::Block, x - 12.5f, z, quarter);
+                            put(Decor::Block, x + 12.5f, z, -quarter);
+                            break;
+                        case 3:                                                  // shops with a tower behind them
+                            put(Decor::Shop, x - 7.0f, z - 10.5f, 0.0f);
+                            put(Decor::Shop, x + 7.0f, z - 10.5f, 0.0f);
+                            put(Decor::Tower, x, z + 8.0f, glm::pi<float>());
+                            break;
+                        case 4:                                                  // rows
+                            for (const float row : {-13.0f, -4.0f, 5.0f, 14.0f}) for (const float side : {-7.5f, 7.5f}) put(Decor::Block, x + side, z + row, 0.0f);
+                            break;
+                        default:                                                 // a park
+                            put(Decor::Kiosk, x, z, 0.0f);
+                            break;
+                    }
+            // and more of the same as far as one can see
+            for (int side = 0; side < 4; side++)
+                for (float t = -88.0f; t <= 88.0f; t += 16.0f) {
+                    const float edge = side % 2 ? 91.0f : -91.0f, yaw = side < 2 ? (side ? 0.0f : glm::pi<float>()) : side == 2 ? -quarter : quarter;
+                    const Decor kind = dice.chance(45) ? Decor::Tower : Decor::Block;
+                    side < 2 ? put(kind, t, edge, yaw) : put(kind, edge, t, yaw);
+                }
+            // lamps on alternating sides
+            const size_t houses = out->size();
+            for (const Road& r : w.roads) {
+                if (r.line.size() != 2) continue;
+                const glm::vec2 d = glm::normalize(r.line[1] - r.line[0]), right(-d.y, d.x);
+                float side = 1.0f;
+                for (float along = 5.0f; along < glm::distance(r.line[0], r.line[1]); along += 17.0f, side = -side) {
+                    const glm::vec2 at = r.line[0] + d * along + right * side * (r.half + 0.9f);
+                    bool free = !on_a_road(w, at.x, at.y, 0.6f);
+                    for (const Fenced& yard : w.yards) free = free && outside(yard, at.x, at.y) > 1.0f;
+                    for (size_t i = 0; i < houses && free; i++) free = glm::distance(glm::vec2((*out)[i].pos.x, (*out)[i].pos.z), at) > reach_of((*out)[i].kind) - 1.5f || reach_of((*out)[i].kind) == 0.0f;
+                    if (!free) continue;
+                    const glm::vec2 to = -right * side;                          // its arm points to -Z
+                    out->push_back({Decor::Lamp, on_ground(w, at.x, at.y), std::atan2(-to.x, -to.y)});
+                }
+            }
+        }
+
+        void plant(std::vector<Placed>* out, const World& w, size_t houses) {
             Dice dice{scramble(w.seed + 77u)};
             const std::vector<Growth> growth = growth_of(w, dice);
-            const int wanted = 300 + dice.roll(120);
+            const int wanted = (w.land == Land::Bog ? 420 : w.land == Land::City ? 220 : 300) + dice.roll(120);
             const size_t fixed = out->size();
             const uint32_t s = w.seed + 100u;
             for (int n = 0; n < 2200 && out->size() < fixed + size_t(wanted); n++) {
@@ -527,7 +663,8 @@ namespace rats {
                 bool crowded = false;
                 for (size_t k = fixed; k < out->size() && !crowded; k++)
                     crowded = glm::length(glm::vec2((*out)[k].pos.x - x, (*out)[k].pos.z - z)) < kind->apart;
-                if (crowded) continue;
+                for (size_t k = houses; k < fixed && !crowded; k++) crowded = glm::length(glm::vec2((*out)[k].pos.x - x, (*out)[k].pos.z - z)) < reach_of((*out)[k].kind);
+                if (crowded || (kind->kind == Decor::Reeds ? ground_height(w, x, z) > 0.45f : w.pools && kind->kind != Decor::Snag && ground_height(w, x, z) < 0.0f)) continue;   // reeds want it wet
                 out->push_back({kind->kind, on_ground(w, x, z) - glm::vec3(0, 0.05f, 0), hash(s, n, 4) * glm::two_pi<float>(), 0.75f + 0.65f * hash(s, n, 5)});
             }
         }
@@ -536,7 +673,10 @@ namespace rats {
     std::vector<Placed> world_scenery(const World& w) {
         std::vector<Placed> out;
         for (const Fenced& yard : w.yards) fence(&out, w, yard);
-        plant(&out, w);
+        if (w.away) mark_parking(&out, w);
+        const size_t houses = out.size();
+        if (w.land == Land::City) build_city(&out, w);
+        plant(&out, w, houses);
         return out;
     }
 }

@@ -8,7 +8,7 @@
 #include "state.hpp"
 
 namespace rats {
-    enum class Land : uint8_t { Meadow, Tundra, Steppe, Bureau, Count };   // Bureau: indoors, no land at all
+    enum class Land : uint8_t { Meadow, Tundra, Steppe, City, Bog, Bureau, Count };   // City and Bog have no map drawn by hand. Bureau: indoors, no land at all
 
     // Piles a digger can fill its bucket from.
     struct Heap { glm::vec3 pos; Kind kind; float scale; };

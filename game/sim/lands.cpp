@@ -67,7 +67,9 @@ namespace rats {
             bureau.base = meadow.base;            // only the spawn is used
             bureau.base.heaps.clear();
             bureau.base.spawn = {1.2f, 0.5f, 0.35f};
-            std::vector<LandInfo> lands{meadow, tundra, steppe, bureau};
+            // WLD-11, WLD-12: these two only exist as generated worlds, which bring a base of their own
+            LandInfo city{"Onion City", false, tune::YARD_HALF, meadow.base}, bog{"The Great Onion Bog", false, tune::YARD_HALF, meadow.base};
+            std::vector<LandInfo> lands{meadow, tundra, steppe, city, bog, bureau};
             for (LandInfo& l : lands) l.base.shed = l.base.office;
             return lands;
         }

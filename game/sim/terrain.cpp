@@ -184,10 +184,11 @@ namespace rats {
 
     const char* decor_model(Decor d) {
         static const char* const names[] = {"pine", "birch", "bush", "rock", "grass", "block", "fence", "banner",
-                                            "pine_snow", "snowdrift", "saxaul", "hay"};
+                                            "pine_snow", "snowdrift", "saxaul", "hay",
+                                            "city_tower", "city_shop", "city_kiosk", "street_lamp", "bench", "snag", "reeds", "peat_stack", "parking_sign", "parking_bay"};
         return names[int(d)];
     }
-    bool decor_solid(Decor d) { return d != Decor::Bush && d != Decor::Grass && d != Decor::Hay; }
+    bool decor_solid(Decor d) { return d != Decor::Bush && d != Decor::Grass && d != Decor::Hay && d != Decor::Reeds && d != Decor::ParkingBay; }
     glm::quat decor_rotation(const Placed& p) {
         return glm::angleAxis(p.yaw, glm::vec3(0, 1, 0)) * glm::angleAxis(p.tilt, glm::vec3(0, 0, 1));
     }

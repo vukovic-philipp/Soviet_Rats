@@ -99,6 +99,7 @@ namespace rats::tune {
     constexpr float WORLD_HALF = 100.0f;
     constexpr float LOT_HALF = 16.0f;                 // WLD-10: the yard as a parking lot
     constexpr int   PAY_FAR = 800, FAR_SECONDS = 240;  // CON-10: for a site that is away
+    constexpr float BOG_FLOOR = -1.2f;                // WLD-12: of the pools, not deep enough to drown in
     constexpr int   FAR_CHANCE = 55;                  // % of the worlds in which the site is away from the container
     constexpr float WATER_LEVEL = -0.8f;
 

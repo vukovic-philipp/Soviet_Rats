@@ -24,7 +24,8 @@ namespace rats {
     };
     const TerrainMesh& terrain_mesh(const World& world);
 
-    enum class Decor : uint8_t { Pine, Birch, Bush, Rock, Grass, Block, Fence, Banner, SnowPine, Drift, Saxaul, Hay };
+    enum class Decor : uint8_t { Pine, Birch, Bush, Rock, Grass, Block, Fence, Banner, SnowPine, Drift, Saxaul, Hay,
+                                 Tower, Shop, Kiosk, Lamp, Bench, Snag, Reeds, PeatStack, ParkingSign, ParkingBay };
     struct Placed {
         Decor kind;
         glm::vec3 pos;

@@ -202,7 +202,7 @@ namespace rats {
             Contract c;
             c.category = Category(kind);
             c.number = 100 + dice.roll(900);
-            c.land = Land(dice.roll(3));
+            c.land = Land(dice.roll(own ? int(Land::Bureau) : 3));
             const Theme& theme = THEMES[kind][place * 2 + dice.roll(2)];
             c.name = theme.name;
             c.order = theme.order;
@@ -239,7 +239,7 @@ namespace rats {
             const int panels = int(c.slots.size()), hurry = 85 + 5 * dice.roll(8), strict = 5 * dice.roll(4), quality = 30 + 10 * kind + strict;
             int work = 0;
             for (const Slot& slot : c.slots) work += PAY_PANEL * (100 + PAY_STOREY * slot.storey) / 100;
-            const int demand = 100 + (c.land == Land::Tundra ? 8 : c.land == Land::Steppe ? 4 : 0) + (strict - 5) * 3 / 5 + (100 - hurry) * 4 / 5;
+            const int demand = 100 + (c.land == Land::Tundra ? 8 : c.land == Land::Steppe ? 4 : c.land == Land::City ? 6 : c.land == Land::Bog ? 10 : 0) + (strict - 5) * 3 / 5 + (100 - hurry) * 4 / 5;
             c.base_pay = (work / 100 * demand + (across ? PAY_ACROSS : away ? PAY_FAR : 0) + 50) / 100 * 100;
             c.deadline = 60.0f * float(((PLAN_SECONDS + PANEL_SECONDS * panels + (across ? ACROSS_SECONDS : away ? FAR_SECONDS : 0)) * hurry / 100 + 30) / 60);
             c.min_quality = float(quality) / 100.0f;
