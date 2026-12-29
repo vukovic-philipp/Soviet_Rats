@@ -265,6 +265,11 @@ def main():
     # new ones go to the end: all of them share one random generator
     write("slap", mix(noise(0.16, 0.9, 6, 0.75), tone(0.12, 210, 0.6, 5, end_freq=70)))
     write("zap", [a * (0.35 + 0.65 * (int(i / 260) % 2)) for i, a in enumerate(mix(noise(0.5, 0.6, 2, 0.2), tone(0.5, 118, 0.6, 2, "square", 96)))])
+    # the drill: a whining motor and grit, whole periods so that it loops
+    n = RATE
+    grit = ring_noise(n, 0.6)
+    write("drill_loop", level([0.5 * math.sin(math.tau * 176 * i / RATE) + 0.35 * math.sin(math.tau * 704 * i / RATE + 0.6 * math.sin(math.tau * 22 * i / RATE))
+                               + 0.6 * grit[i] * (0.7 + 0.3 * math.sin(math.tau * 44 * i / RATE)) for i in range(n)], 0.12))
     print("sounds written:", len(os.listdir(OUT)))
 
 
