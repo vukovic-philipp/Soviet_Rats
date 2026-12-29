@@ -473,7 +473,7 @@ namespace rats {
                 case Act::Cigarette:
                     p.smokes = Brand(it.index);
                     p.burns = CIGARETTE_SECONDS;
-                    emit(sim, Sound::Clunk, drawer_at(base_of(sim->state), p.smokes));
+                    emit(sim, Sound::Clunk, p.pos);
                     sim->players[player].smoked += 1.0f;
                     if (sim->players[player].smoked > SMOKE_LIMIT && p.sick <= 0.0f) p.sick = SICK_SECONDS;
                     break;
@@ -693,7 +693,7 @@ namespace rats {
                 Ledger& book = sim->state.ledger;
                 book.bulbles += st.pay;
                 if (is_generated(st.id)) book.orders++;
-                else book.stars[st.id] = std::max(book.stars[st.id], uint8_t(st.stars + 1));
+                else { uint8_t& best = book.stars[by_hand(st.id)]; best = std::max(best, uint8_t(st.stars + 1)); }
                 book.board = next_board(book.board);           // CON-09: new telegrams wait in the bureau
                 emit(sim, Sound::Fanfare, c.site);
             }
@@ -730,7 +730,12 @@ namespace rats {
             if (s.bureau) {
                 // the cursor stays on the last contract if that is still on offer
                 const std::vector<int> list = offers_in(s.ledger, contract_at(s.desk.contract).category);
-                if (std::find(list.begin(), list.end(), s.desk.contract) == list.end()) s.desk.contract = list.front();
+                const int same = by_hand(s.desk.contract);
+                if (std::find(list.begin(), list.end(), s.desk.contract) == list.end()) {
+                    // one written by hand is still there, but in another world now
+                    const auto moved = std::find_if(list.begin(), list.end(), [&](int id) { return same >= 0 && by_hand(id) == same; });
+                    s.desk.contract = moved == list.end() ? list.front() : *moved;
+                }
                 return true;
             }
 
@@ -911,7 +916,7 @@ namespace rats {
             const float speed = carry_speed(p);
             const bool frozen = p.dead > 0.0f || p.knocked > 0.0f || s.desk.user == i;
             const uint32_t ignore = held ? sim->bodies[held->id].handle : physics::INVALID_BODY;
-            const bool landed = rat_move(&sim->world, &rt.character, &rt.motion, in, frozen, speed, DT, ignore, &p.vel);
+            const bool landed = rat_move(&sim->world, &rt.character, &rt.motion, world_of(sim->state), in, frozen, speed, DT, ignore, &p.vel);
             p.pos = physics::character_position(&sim->world, &rt.character);
             if (physics::character_grounded(&rt.character)) p.flags |= PlayerGrounded;
             else p.flags &= uint8_t(~PlayerGrounded);

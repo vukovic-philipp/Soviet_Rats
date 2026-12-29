@@ -61,7 +61,7 @@ namespace rats::tune {
     constexpr int   MAX_LAMPS = 10;                   // of a contract
     constexpr float LAMP_DROP = 0.2f;                 // its middle below the ceiling
     constexpr float LAMP_SNAP = 0.6f, PLUG_SNAP = 0.5f;
-    constexpr float CABLE_LENGTH = 36.0f;             // m, along all its bends
+    constexpr float CABLE_LENGTH = 40.0f;             // m, along all its bends
     constexpr float CABLE_PULL = 1200.0f;             // N: more than a rat
     constexpr int   CABLE_BENDS = 32, LOOSE_CABLES = 4, MAX_CABLES = 16;
 
@@ -121,6 +121,10 @@ namespace rats::tune {
     constexpr int   MAX_PANELS = 20;                  // lying around; built-in ones do not count
     constexpr float YARD_HALF = 24.0f, OUTPOST_HALF = 22.5f;   // the fence: meadow, other lands
     constexpr float WORLD_HALF = 100.0f;
+    constexpr float LOT_HALF = 16.0f;                 // WLD-10: the yard as a parking lot
+    constexpr int   PAY_FAR = 800, FAR_SECONDS = 240;  // CON-10: for a site that is away
+    constexpr float BOG_FLOOR = -1.2f;                // WLD-12: of the pools, not deep enough to drown in
+    constexpr int   FAR_CHANCE = 55;                  // % of the worlds in which the site is away from the container
     constexpr float WATER_LEVEL = -0.8f;
 
     constexpr unsigned short NET_PORT = 27015;

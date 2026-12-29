@@ -40,6 +40,8 @@ namespace rats {
     struct Contract;
     int level_of(const GameState& s);
     Land land_of(const GameState& s);
+    const World& world_at(int level);                 // WLD-08
+    const World& world_of(const GameState& s);
     const Contract& contract_of(const GameState& s);
     const Base& base_of(const GameState& s);
     glm::vec3 spawn_point(const GameState& s, int player);
@@ -86,9 +88,10 @@ namespace rats {
     glm::vec3 hook_at(const Base& b, int i);          // where a hanging trowel is
     glm::quat hook_pose();                            // handle up, mortar side to the front
     glm::vec3 bucket_spot(const Base& b, int i);
-    // SIT-02: the cigarette machine under the window of the office container, one drawer for each brand.
-    glm::vec3 machine_at(const Base& b);
-    glm::vec3 drawer_at(const Base& b, Brand brand);
+    // SIT-02: a cigarette machine, one drawer for each brand. One belongs to `Base::shed`, under the window of the container;
+    // if the site is away, another stands by itself on the parking lot, at `Base::office`.
+    glm::vec3 machine_at(glm::vec3 office_or_shed);
+    glm::vec3 drawer_at(glm::vec3 office_or_shed, Brand brand);
     const char* brand_name(Brand brand);              // a name: the same in every language
 
     glm::vec3 tub_spot(const Base& b);                // ASM-11: beside the tool rack
@@ -217,6 +220,7 @@ namespace rats {
         int storeys = 1;
         std::vector<Slot> slots;
         std::vector<int> lamps;     // ELE-01: the slabs that get a lamp, at most tune::MAX_LAMPS
+        std::shared_ptr<const World> world;   // WLD-08; none: the map of the land drawn by hand
     };
 
     // The ones written by hand. Everything that has the number of a contract asks contract_at, which knows the rest too.
@@ -227,9 +231,17 @@ namespace rats {
     int add_slot(Contract& c, Kind kind, float x, float z, float yaw, int storey, std::vector<int> supports = {});   // its index
 
     // --- generated contracts (CON-09, orders.cpp) -------------------------------------------------
+    // Numbers (all of them fit into 32 bits, on the wire and in saves):
+    //   0 .. 31        written by hand, on the map drawn by hand
+    //   bit 29         written by hand, in a world of its own: place in contracts(), seed of the world
+    //   bit 30         generated; the bits below tell whether in a world of its own (or on a map drawn by hand: only in old
+    //                  saves) and whether with lamps, see orders.cpp
     bool is_generated(int id);
+    int by_hand(int id);                              // the place in contracts() and in the ledger, -1 if generated
+    int in_a_world(int by_hand, uint32_t seed);       // the same contract somewhere else
     bool contract_exists(int id);                     // numbers from saves and from the wire
     const Contract& contract_at(int id);
+    int old_offer(uint32_t board, Category category, int place);     // CON-09 before there were worlds; for the tests
     int offer(uint32_t board, Category category, int place);         // number of the contract at this place of a board
     uint32_t next_board(uint32_t board);
     std::vector<int> offers_in(const Ledger& book, Category category);   // what the computer lists: new ones first
@@ -272,6 +284,6 @@ namespace rats {
         float impact = 0.0f;        // speed of the last landing
     };
     // Moves the character one fixed step and returns true when it landed on something this step.
-    bool rat_move(physics::World* w, physics::Character* c, RatMotion* m, const PlayerInput& in,
+    bool rat_move(physics::World* w, physics::Character* c, RatMotion* m, const World& world, const PlayerInput& in,
                   bool frozen, float speed_factor, float dt, uint32_t ignore_body, glm::vec3* out_vel);
 }

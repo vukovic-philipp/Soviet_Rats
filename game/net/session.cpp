@@ -673,7 +673,7 @@ namespace rats {
         p->position = start;
         for (uint32_t& v : p->vehicles) v = physics::INVALID_BODY;
         if (level == BUREAU) return true;
-        const Base& base = land_info(contract_at(level).land).base;
+        const Base& base = world_at(level).base;
         for (int i = 0; i < tune::VEHICLES; i++) {
             const std::vector<physics::BoxPart> parts = vehicle_shape(i);
             physics::BoxBodyDesc d;
@@ -739,7 +739,7 @@ namespace rats {
             const auto it = p->proxies.find(held->id);
             if (it != p->proxies.end()) ignore = it->second.body;
         }
-        rat_move(&p->world, &p->character, &p->motion, in, frozen, speed, physics::DPTS, ignore, nullptr);
+        rat_move(&p->world, &p->character, &p->motion, world_at(p->level), in, frozen, speed, physics::DPTS, ignore, nullptr);
         physics::world_step(&p->world, physics::DPTS);
         p->position = physics::character_position(&p->world, &p->character);
         p->history[seq % 128] = {seq, p->position};

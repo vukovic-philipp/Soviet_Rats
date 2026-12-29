@@ -6,35 +6,41 @@
 
 #include <glm/gtc/constants.hpp>
 
+#include "dice.hpp"
 #include "rules.hpp"
+#include "worldgen.hpp"
 
 namespace rats {
     using namespace tune;
 
     namespace {
-        // Number: bit 30 | category (2 bits) | place on the board (2 bits) | seed (26 bits).
-        // With category 3 there: bits 26 and 27 | category | place | seed (22 bits). Those buildings want lamps (ELE-07)
-        // if bits 26 and 27 are 3, too; the other values are not used here.
-        constexpr int GENERATED = 1 << 30, SEED_BITS = 26, LAMP_SEED_BITS = 22;
-        constexpr int LIT = GENERATED | 15 << 26;
-        bool wants_lamps(int id) { return (id & LIT) == LIT && id > 0; }
-        int category_bits(int id) { return wants_lamps(id) ? id >> 24 & 3 : id >> 28 & 3; }
+        // Numbers of generated contracts: bit 30, then what is left of the older kinds. Each kind starts where the category
+        // of the one before would be 3, and has less room for its seed:
+        //   category | place on the board | seed (26 bits)        on the maps drawn by hand
+        //   3 | category | place | seed (24 bits)                 in a world of its own (WLD-08)
+        //   3 | 3 | category | place | seed (22 bits)             on the maps drawn by hand, with lamps (ELE-07)
+        //   3 | 3 | 3 | category | place | seed (20 bits)         in a world of its own, with lamps
+        // Every field but the seed has 2 bits. By hand, but elsewhere: bit 29 | place in contracts() (5 bits) | seed (24 bits).
+        constexpr int GENERATED = 1 << 30, MOVED = 1 << 29, MOVED_BITS = 24;
+        static_assert(MAX_CONTRACTS == 1 << 5);
+        struct Number { bool world, lamps; int category, place; };
+        constexpr int seed_bits(bool world, bool lamps) { return 26 - (world ? 2 : 0) - (lamps ? 4 : 0); }
+        Number number_of(int id) {
+            Number n{};
+            int at = 28;
+            while (at > 22 && (id >> at & 3) == 3) at -= 2;
+            n.world = at == 26 || at == 22;
+            n.lamps = at <= 24;
+            n.category = id >> at & 3;
+            n.place = id >> (at - 2) & 3;
+            return n;
+        }
+        int make_number(bool world, bool lamps, Category category, int place, uint32_t hash) {
+            const int bits = seed_bits(world, lamps), prefix = int((1u << 30) - (1u << (bits + 4)));      // all the 3s
+            return GENERATED | prefix | int(category) << (bits + 2) | place << bits | int(hash & ((1u << bits) - 1));
+        }
         constexpr int MAX_COLS = 4, MAX_ROWS = 3;
         static_assert(OFFERS == 4);
-
-        uint32_t scramble(uint32_t x) {
-            x += 0x9E3779B9u;
-            x = (x ^ (x >> 16)) * 0x85EBCA6Bu;
-            x = (x ^ (x >> 13)) * 0xC2B2AE35u;
-            return x ^ (x >> 16);
-        }
-
-        // The standard library's distributions differ between compilers; this does not.
-        struct Dice {
-            uint32_t state;
-            int roll(int sides) { state = scramble(state); return int(state % uint32_t(sides)); }
-            bool chance(int percent) { return roll(100) < percent; }
-        };
 
         enum class Style : uint8_t { Rooms, Open, Dark };      // Open: no front walls. Dark: no windows, good for wide molds.
         struct Theme { const char* name; const char* order; Style style; };
@@ -69,6 +75,8 @@ namespace rats {
             "PLOT IS ACROSS THE RIVER.",                  // the first one is only used where it is true
             "HURRY.", "NO EXCUSES.", "DO NOT REPLY.", "PHOTOGRAPHER ARRIVES FRIDAY.",
             "LAST BRIGADE SENDS REGARDS FROM HOSPITAL.", "ONIONS ARE COUNTING ON YOU.", "PREVIOUS TELEGRAM WAS A MISTAKE."};
+
+        const char* const AWAY = "SITE IS DOWN THE ROAD. YARD IS FOR PARKING ONLY.";     // WLD-10
 
         // From little to much work; the place on the board picks the quarter.
         struct Size { int cols, rows, storeys; };
@@ -224,23 +232,15 @@ namespace rats {
             return int(c.lamps.size());
         }
 
-        // Where a building of this size leaves room for molds, stairs and vehicles.
-        glm::vec3 site_for(Land land, const Size& size) {
-            const bool deep = size.rows > 2, wide = size.cols > 3;
-            switch (land) {
-                case Land::Tundra: return {wide ? -10.0f : -8.0f, 0.0f, deep ? -1.5f : 0.0f};
-                case Land::Steppe: return {wide ? -2.0f : 0.0f, 0.0f, deep ? 9.0f : 8.0f};
-                default: return yard::FOUNDATION + glm::vec3(0.0f, 0.0f, deep ? -1.5f : 0.0f);
-            }
-        }
-
         Contract generate(int id) {
-            const int kind = category_bits(id), place = id >> (wants_lamps(id) ? LAMP_SEED_BITS : SEED_BITS) & 3;
+            const Number number = number_of(id);
+            const bool own = number.world;
+            const int kind = number.category, place = number.place;
             Dice dice{scramble(uint32_t(id))};
             Contract c;
             c.category = Category(kind);
             c.number = 100 + dice.roll(900);
-            c.land = Land(dice.roll(3));
+            c.land = Land(dice.roll(own ? int(Land::Bureau) : 3));
             const Theme& theme = THEMES[kind][place * 2 + dice.roll(2)];
             c.name = theme.name;
             c.order = theme.order;
@@ -248,9 +248,16 @@ namespace rats {
             const std::vector<Size>& sizes = SIZES[kind];
             const int from = place * int(sizes.size()) / OFFERS, to = (place + 1) * int(sizes.size()) / OFFERS;
             const Size size = sizes[size_t(from + dice.roll(to - from))];
-            const bool across = !wants_lamps(id) && c.category == Category::Small && c.land == Land::Meadow && size.cols < 3 && dice.chance(25);
-            c.site = across ? yard::DACHA : site_for(c.land, size);
+            const bool across = !own && !number.lamps && c.category == Category::Small && c.land == Land::Meadow && size.cols < 3 && dice.chance(25);
+            c.site = across ? yard::DACHA : foundation_spot(c.land, size.cols, size.rows);
             c.closing = CLOSINGS[across ? 0 : 1 + dice.roll(int(std::size(CLOSINGS)) - 1)];
+
+            if (own) {
+                c.world = make_world(c.land, 1 + scramble(uint32_t(id)) % 0x7FFFFFFFu, size.cols, size.rows);
+                c.site = c.world->site;
+                if (c.world->away) c.closing = c.world->across ? CLOSINGS[0] : AWAY;
+            }
+            const bool away = own && c.world->away;
 
             Massing m;
             m.cols = size.cols;
@@ -270,11 +277,11 @@ namespace rats {
             const int panels = int(c.slots.size()), hurry = 85 + 5 * dice.roll(8), strict = 5 * dice.roll(4), quality = 30 + 10 * kind + strict;
             int work = 0;
             for (const Slot& slot : c.slots) work += PAY_PANEL * (100 + PAY_STOREY * slot.storey) / 100;
-            const int demand = 100 + (c.land == Land::Tundra ? 8 : c.land == Land::Steppe ? 4 : 0) + (strict - 5) * 3 / 5 + (100 - hurry) * 4 / 5;
-            c.base_pay = (work / 100 * demand + (across ? PAY_ACROSS : 0) + 50) / 100 * 100;
-            c.deadline = 60.0f * float(((PLAN_SECONDS + PANEL_SECONDS * panels + (across ? ACROSS_SECONDS : 0)) * hurry / 100 + 30) / 60);
+            const int demand = 100 + (c.land == Land::Tundra ? 8 : c.land == Land::Steppe ? 4 : c.land == Land::City ? 6 : c.land == Land::Bog ? 10 : 0) + (strict - 5) * 3 / 5 + (100 - hurry) * 4 / 5;
+            c.base_pay = (work / 100 * demand + (across ? PAY_ACROSS : away ? PAY_FAR : 0) + 50) / 100 * 100;
+            c.deadline = 60.0f * float(((PLAN_SECONDS + PANEL_SECONDS * panels + (across ? ACROSS_SECONDS : away ? FAR_SECONDS : 0)) * hurry / 100 + 30) / 60);
             c.min_quality = float(quality) / 100.0f;
-            if (wants_lamps(id)) {
+            if (number.lamps && !(own && c.world->across)) {
                 const int lamps = add_lamps(c, dice);
                 c.base_pay += PAY_LAMP * lamps;
                 c.deadline += float(60 * ((LAMP_SECONDS * lamps + 59) / 60));
@@ -284,21 +291,50 @@ namespace rats {
         }
     }
 
-    bool is_generated(int id) { return id >= GENERATED && category_bits(id) < 3; }
-    bool contract_exists(int id) { return is_generated(id) || (id >= 0 && id < int(contracts().size())); }
+    namespace {
+        // A contract written by hand, building and all, in a world made for it.
+        Contract move_to(Contract c, uint32_t seed) {
+            const Distance distance = c.site == yard::DACHA ? Distance::Across : c.category == Category::Holiday ? Distance::Near : Distance::Any;
+            c.world = make_world(c.land, seed, c.rooms, 1, distance);
+            for (Slot& slot : c.slots) slot.pos += c.world->site - c.site;
+            c.site = c.world->site;
+            if (c.world->away && distance != Distance::Across) {
+                c.closing = c.world->across ? CLOSINGS[0] : AWAY;
+                c.base_pay += PAY_FAR;
+                c.deadline += float(FAR_SECONDS);
+            }
+            return c;
+        }
+    }
+
+    bool is_generated(int id) { return id >= GENERATED && number_of(id).category < 3; }
+    int by_hand(int id) {
+        const int place = id >= GENERATED ? -1 : id >= MOVED ? id >> MOVED_BITS & 31 : id;
+        return place < int(contracts().size()) ? place : -1;
+    }
+    int in_a_world(int place, uint32_t seed) { return MOVED | place << MOVED_BITS | int(seed & ((1u << MOVED_BITS) - 1)); }
+    bool contract_exists(int id) { return is_generated(id) || (id >= 0 && by_hand(id) >= 0); }
 
     const Contract& contract_at(int id) {
-        if (!is_generated(id)) return contracts()[size_t(std::clamp(id, 0, int(contracts().size()) - 1))];
+        if (!contract_exists(id)) return contracts()[size_t(std::clamp(id, 0, int(contracts().size()) - 1))];
+        if (id < MOVED) return contracts()[size_t(id)];
         static std::unordered_map<int, std::unique_ptr<const Contract>> known;      // references stay good
         std::unique_ptr<const Contract>& c = known[id];
-        if (!c) c = std::make_unique<const Contract>(generate(id));
+        if (!c) c = std::make_unique<const Contract>(is_generated(id) ? generate(id) : move_to(contracts()[size_t(by_hand(id))], 1 + scramble(uint32_t(id)) % 0x7FFFFFFFu));
         return *c;
     }
 
+    namespace {
+        uint32_t hash_of(uint32_t board, Category category, int place) { return scramble(scramble(board) + uint32_t(category) * 16u + uint32_t(place)); }
+    }
+    // ELE-07: every second one wants lamps.
+    int old_offer(uint32_t board, Category category, int place) {
+        const uint32_t hash = hash_of(board, category, place);
+        return make_number(false, hash >> 31, category, place, hash);
+    }
     int offer(uint32_t board, Category category, int place) {
-        const uint32_t hash = scramble(scramble(board) + uint32_t(category) * 16u + uint32_t(place)), seed = hash & ((1u << SEED_BITS) - 1);
-        if (hash >> 31) return LIT | int(category) << 24 | place << LAMP_SEED_BITS | int(seed & ((1u << LAMP_SEED_BITS) - 1));       // every second one
-        return GENERATED | int(category) << 28 | place << SEED_BITS | int(seed);
+        const uint32_t hash = hash_of(board, category, place);
+        return make_number(true, hash >> 31, category, place, hash);
     }
 
     uint32_t next_board(uint32_t board) {
@@ -309,12 +345,13 @@ namespace rats {
     std::vector<int> offers_in(const Ledger& book, Category category) {
         std::vector<int> out;
         if (category < Category::Holiday) for (int i = 0; i < OFFERS; i++) out.push_back(offer(book.board, category, i));
-        for (int id : contracts_in(category)) out.push_back(id);
+        for (int id : contracts_in(category)) out.push_back(in_a_world(id, scramble(scramble(book.board) + 64u + uint32_t(id))));
         return out;
     }
 
     std::vector<const char*> order_texts() {
         std::vector<const char*> out(std::begin(CLOSINGS), std::end(CLOSINGS));
+        out.push_back(AWAY);
         for (const auto& category : THEMES) for (const Theme& t : category) { out.push_back(t.name); out.push_back(t.order); }
         return out;
     }

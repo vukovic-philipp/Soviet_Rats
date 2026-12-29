@@ -39,6 +39,14 @@ namespace rats::client {
         std::string title_of(const Contract& c) { return c.number ? format(tr("%s No. %d"), tr(c.name), c.number) : std::string(tr(c.name)); }
         std::string telegram_of(const Contract& c) { return c.closing[0] ? std::string(tr(c.order)) + " " + tr(c.closing) : std::string(tr(c.order)); }
 
+        // The land, and how far the site is from the yard the rats start in (WLD-10).
+        std::string place_of(const Contract& c) {
+            const std::string land = tr(land_info(c.land).name);
+            if (!c.world) return land;
+            const glm::vec3 home = c.world->yards.front().middle;
+            return land + ", " + (c.world->away ? format(tr("site %d m from the yard"), int(std::lround(glm::length(glm::vec2(c.site.x - home.x, c.site.z - home.z)) / 10.0f)) * 10) : std::string(tr("site in the yard")));
+        }
+
         std::string finished_text(const Ledger& book) {
             int finished = 0;
             for (uint8_t stars : book.stars) finished += stars > 0;
@@ -186,6 +194,16 @@ namespace rats::client {
                 if (VehicleKind(i) == VehicleKind::Truck)      // PRD-02
                     sign += "\n" + drum_text(v.mixer);
                 ui.world_label(v.pos + glm::vec3(0, 2.9f, 0), 0.42f, MUSTARD, sign);
+            }
+            const World& world = world_of(s);
+            const Player& me = s.players[app.local];
+            const auto point_out = [&](glm::vec3 at, const char* name) {       // WLD-10: where to go, from afar
+                const float d = glm::length(glm::vec2(at.x - me.pos.x, at.z - me.pos.z));
+                if (world.away && d > 30.0f) ui.world_label(at + glm::vec3(0, 7.0f, 0), 0.5f, MUSTARD, std::string(name) + "\n" + format(tr("%d m"), int(std::lround(d))));
+            };
+            if (!s.contract.done) {
+                point_out(world.site, tr("BUILDING SITE"));
+                if (std::max(std::fabs(me.pos.x - world.site.x), std::fabs(me.pos.z - world.site.z)) < tune::YARD_HALF) point_out(world.base.spawn, tr("PARKING LOT"));
             }
             const Base& base = base_of(s);
             const struct { glm::vec3 at; const char* name; } signs[] = {
@@ -373,7 +391,7 @@ namespace rats::client {
                 const float marks = tube.right - 9 * tube.u;
                 if (is_generated(id)) ui.at(marks, middle, 13 * tube.u, 0.44f * tube.t, on ? PHOSPHOR : DIM, tr("NEW"), Face::Poster, Side::Middle);
                 else {
-                    const int stars = int(s.ledger.stars[id]) - 1;              // -1: never finished
+                    const int stars = int(s.ledger.stars[by_hand(id)]) - 1;              // -1: never finished
                     for (int i = 0; i < 3; i++)
                         ui.onion(marks + (float(i) - 1) * 5.5f * tube.u, middle + 0.2f * tube.u, 2.0f * tube.u, i < stars ? PHOSPHOR : faded(DIM, stars < 0 ? 0.25f : 0.5f), glm::vec4(0));
                 }
@@ -392,7 +410,7 @@ namespace rats::client {
                 ui.text_in(tube.left + 16 * tube.u, line_y, tube.right - tube.left - 16 * tube.u, 0.5f * tube.t, PHOSPHOR, value);
                 line_y += 6 * tube.u;
             };
-            fact(tr("Place"), tr(land_info(c.land).name));
+            fact(tr("Place"), place_of(c));
             fact(tr("Building"), trn(c.storeys, "%d floor", "%d floors") + ", " + trn(int(c.slots.size()), "%d panel", "%d panels") + ": " + plan_text(c));
             fact(tr("Pay"), c.deadline > 0 ? format(tr("%s in %s"), trn(c.base_pay, "%d bulble", "%d bulbles").c_str(), trn(int(c.deadline / 60), "%d minute", "%d minutes").c_str())
                                         : std::string(tr("none, but no deadline either")));
@@ -542,7 +560,7 @@ namespace rats::client {
             }
             ui.onion(x + w - 110 * k, y + 300 * k, 88 * k, faded(RED, 0.07f), glm::vec4(0));        // watermark
             ui.ribbon(ui.w / 2, y - 16 * k, 520 * k, 48 * k, RED, CREAM, 0.68f, tr("MINISTRY OF HOUSING OF THE SOVIET ONION"));
-            ui.at(ui.w / 2, y + 54 * k, w - 2 * m, 0.48f, FADED, format(tr("CONTRACT No. %d   -   category: %s"), c.number ? c.number : s.desk.contract + 1, tr(category_name(c.category))), Face::Body, Side::Middle);
+            ui.at(ui.w / 2, y + 54 * k, w - 2 * m, 0.48f, FADED, format(tr("CONTRACT No. %d   -   category: %s"), c.number ? c.number : by_hand(s.desk.contract) + 1, tr(category_name(c.category))), Face::Body, Side::Middle);
             ui.at(ui.w / 2, y + 86 * k, w - 2 * m, 0.88f, RED, title_of(c), Face::Poster, Side::Middle);
             ui.paragraph(x + m, y + 114 * k, w - 2 * m, 3, 0.5f, INK, telegram_of(c));
             const float step = (c.lamps.empty() ? 34 : 30) * k;
@@ -553,7 +571,7 @@ namespace rats::client {
                 line += step;
                 ui.rect(x + m, line - step / 2, w - 2 * m, k, faded(INK, 0.16f));
             };
-            row(tr("Place"), tr(land_info(c.land).name));
+            row(tr("Place"), place_of(c));
             row(tr("Building"), trn(c.storeys, "%d floor", "%d floors"));
             row(tr("Panels"), plan_text(c));
             row(tr("Concrete"), trn(int(c.slots.size()) * tune::BUCKETS_PER_PANEL, "%d bucket", "%d buckets"));
@@ -877,7 +895,7 @@ namespace rats::client {
             obituary(ui, me);
         }
         if (s.contract.done && !watching) results(ui, s);      // over the crosshair
-        if (app->camera.y < tune::WATER_LEVEL && ground_height(land_of(s), app->camera.x, app->camera.z) < tune::WATER_LEVEL)
+        if (app->camera.y < tune::WATER_LEVEL && ground_height(world_of(s), app->camera.x, app->camera.z) < tune::WATER_LEVEL)
             ui.rect(0, 0, ui.w, ui.h, {0.1f, 0.35f, 0.5f, 0.5f});
         if (me.breath < 0.98f && !watching) {
             const float w = 240 * ui.k, y = ui.h * 0.62f;

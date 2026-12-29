@@ -206,6 +206,13 @@ namespace rats::client {
             {{"Onion Meadows", "Zwiebelwiesen", "Prairies aux oignons", "Луковые луга", "Pajiștile cu ceapă"}},
             {{"The Far North", "Der hohe Norden", "Le Grand Nord", "Крайний Север", "Nordul îndepărtat"}},
             {{"The Dry Steppe", "Die trockene Steppe", "La steppe aride", "Сухая степь", "Stepa uscată"}},
+            {{"Onion City", "Zwiebelstadt", "Oignonville", "Лукоград", "Orașul Cepei"}},
+            {{"The Great Onion Bog", "Das große Zwiebelmoor", "Le Grand Marais aux oignons", "Большое луковое болото", "Marea mlaștină cu ceapă"}},
+            {{"site in the yard", "Baustelle im Hof", "chantier dans la cour", "стройка во дворе", "șantier în curte"}},
+            {{"site %d m from the yard", "Baustelle %d m vom Hof", "chantier à %d m de la cour", "стройка в %d м от двора", "șantier la %d m de curte"}},
+            {{"BUILDING SITE", "BAUSTELLE", "CHANTIER", "СТРОЙКА", "ȘANTIER"}},
+            {{"PARKING LOT", "PARKPLATZ", "PARKING", "СТОЯНКА", "PARCARE"}},
+            {{"%d m", "%d m", "%d m", "%d м", "%d m"}},
             {{"The Bureau", "Das Büro", "Le bureau", "Бюро", "Biroul"}},
 
             // --- the computer: machines and packing ---
@@ -396,6 +403,7 @@ namespace rats::client {
             {{"Monument to the Unknown Rat", "Denkmal der unbekannten Ratte", "Monument au rat inconnu", "Памятник неизвестной крысе", "Monumentul șobolanului necunoscut"}},
             {{"MONUMENT MUST BE HABITABLE. HOUSING PLAN IS BEHIND. COMBINE BOTH.", "DENKMAL MUSS BEWOHNBAR SEIN. WOHNUNGSPLAN IST IM RÜCKSTAND. BEIDES VERBINDEN.", "LE MONUMENT DOIT ÊTRE HABITABLE. LE PLAN LOGEMENT EST EN RETARD. COMBINER LES DEUX.", "ПАМЯТНИК ДОЛЖЕН БЫТЬ ЖИЛЫМ. ЖИЛИЩНЫЙ ПЛАН ОТСТАЁТ. СОВМЕСТИТЬ.", "MONUMENTUL TREBUIE SĂ FIE LOCUIBIL. PLANUL DE LOCUINȚE E ÎN URMĂ. COMBINAȚI-LE."}},
             {{"PLOT IS ACROSS THE RIVER.", "BAUPLATZ LIEGT ÜBER DEM FLUSS.", "LE TERRAIN EST DE L'AUTRE CÔTÉ DU FLEUVE.", "УЧАСТОК ЗА РЕКОЙ.", "TERENUL E PESTE RÂU."}},
+            {{"SITE IS DOWN THE ROAD. YARD IS FOR PARKING ONLY.", "BAUSTELLE LIEGT DIE STRASSE HINUNTER. HOF IST NUR ZUM PARKEN.", "LE CHANTIER EST PLUS LOIN SUR LA ROUTE. LA COUR SERT DE PARKING.", "СТРОЙКА ДАЛЬШЕ ПО ДОРОГЕ. ДВОР ТОЛЬКО ДЛЯ СТОЯНКИ.", "ȘANTIERUL E MAI JOS PE DRUM. CURTEA E DOAR PENTRU PARCARE."}},
             {{"HURRY.", "BEEILUNG.", "FAITES VITE.", "СРОЧНО.", "GRĂBIȚI-VĂ."}},
             {{"NO EXCUSES.", "KEINE AUSREDEN.", "PAS D'EXCUSES.", "ОТГОВОРКИ НЕ ПРИНИМАЮТСЯ.", "FĂRĂ SCUZE."}},
             {{"DO NOT REPLY.", "NICHT ANTWORTEN.", "NE PAS RÉPONDRE.", "НЕ ОТВЕЧАТЬ.", "NU RĂSPUNDEȚI."}},

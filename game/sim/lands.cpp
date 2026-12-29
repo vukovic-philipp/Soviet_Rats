@@ -67,12 +67,36 @@ namespace rats {
             bureau.base = meadow.base;            // only the spawn is used
             bureau.base.heaps.clear();
             bureau.base.spawn = {1.2f, 0.5f, 0.35f};
-            return {meadow, tundra, steppe, bureau};
+            // WLD-11, WLD-12: these two only exist as generated worlds, which bring a base of their own
+            LandInfo city{"Onion City", false, tune::YARD_HALF, meadow.base}, bog{"The Great Onion Bog", false, tune::YARD_HALF, meadow.base};
+            std::vector<LandInfo> lands{meadow, tundra, steppe, city, bog, bureau};
+            for (LandInfo& l : lands) l.base.shed = l.base.office;
+            return lands;
         }
     }
 
     const LandInfo& land_info(Land l) {
         static const std::vector<LandInfo> lands = make_lands();
         return lands[size_t(l) < lands.size() ? size_t(l) : 0];
+    }
+
+    const World& classic_world(Land l) {
+        static const std::vector<World> worlds = [] {
+            std::vector<World> out;
+            for (int i = 0; i < int(Land::Count); i++) {
+                World w;
+                w.land = Land(i);
+                w.base = land_info(w.land).base;
+                w.river = land_info(w.land).river;
+                if (w.river) {
+                    w.flow = {40.0f, 7.0f, 3.0f, 0.0f, 0.0f};
+                    w.bridge = bridge_centre();
+                }
+                if (w.land == Land::Tundra) w.lake = {FROZEN_LAKE, LAKE_RADIUS};
+                out.push_back(std::move(w));
+            }
+            return out;
+        }();
+        return worlds[size_t(l) < worlds.size() ? size_t(l) : 0];
     }
 }

@@ -1,6 +1,6 @@
 # Soviet Rats - Game Design Document
 
-Version 0.15 · 2026-12-29
+Version 0.16 · 2026-12-29
 
 This document is the single source of truth for what the game is. It is written to be worked from by AI agents
 as well as people. `AGENTS.md` says how to build and test. This file says what to build.
@@ -168,7 +168,7 @@ drum and a crate of lamps stand west of the building.
 | ELE-04 | **Laying.** A cable goes round corners: it bends where the plug was last in sight and straightens on the way back; behind the last pin (ELE-09) it pulls itself tight. It is `CABLE_LENGTH` long along its bends; at its end it holds the plug back and tears it from the paws of whoever goes on. A plug or lamp caught behind something is drawn in to the rat instead of slipping away. | MUST | H |
 | ELE-05 | **Shocks.** Whoever holds the plug of a cable with power on it, also when a friend throws the switch meanwhile, is knocked down and drops it. Nobody dies of it. So switch off first: the switch does not answer to whoever holds a plug, but a friend may throw it. A live plug sparks and has a sign. | MUST | H (rules), P (looks) |
 | ELE-06 | **Main switch.** Use toggles it. The contract completes only while every lamp burns. If a ceiling comes down its lamp falls too, the cables that ended there have loose ends again, and what hung on it goes dark. | MUST | H |
-| ELE-07 | About half of the generated contracts want lamps, never those across the river: one per storey and up to 1 / 2 / 3 more (small / medium / giant). Each adds `PAY_LAMP` and `LAMP_SECONDS`, rounded up to minutes. Numbers from before there were lamps mean what they always did. | MUST | H |
+| ELE-07 | About half of the generated contracts want lamps, never those across the river, on whichever map: one per storey and up to 1 / 2 / 3 more (small / medium / giant). Each adds `PAY_LAMP` and `LAMP_SECONDS`, rounded up to minutes. Numbers from before there were lamps mean what they always did. | MUST | H |
 | ELE-08 | Burning lamps light up the rooms around them (the three nearest to the camera). | SHOULD | P |
 | ELE-09 | **Pins.** Throw with a plug in the paws fixes the cable to the wall, ceiling or ground under the crosshair, within `PIN_REACH`; a ghost shows where. A pin stays until Rotate takes the last one back, or its panel falls. Plugs are not thrown. Rotate with empty paws at a lamp pulls its cable out again. | MUST | H (rules), P (feel) |
 | ELE-10 | **Canals.** A drill lies by the lamp crate wherever lamps are wanted. Holding Use with it at a built-in wall, ceiling or floor for `DRILL_SECONDS` drills a canal: not into the edge of an opening, nor where another part is behind it. Use at a canal with a plug in the paws leads the cable through; the plug sticks out on the other side until somebody takes it. Rotate, or Use at the canal it just came through, draws it back. | MUST | H (rules), P (feel) |
@@ -185,15 +185,24 @@ drum and a crate of lamps stand west of the building.
 | CON-06 | A sandbox "free yard" with every mold and no deadline. | SHOULD | H |
 | CON-07 | Categories. **1 small**: a bus stop or up to three rooms, one floor, 2 molds. **2 medium**: 1 to 2 floors, 9 to 46 panels, 3 molds. **3 giant**: 3 to 5 floors, 34 to 130 panels, 4 molds. **Holiday**: the free yard. All contracts are open from the start. | MUST | H |
 | CON-08 | `RETURN_SECONDS` after the inspection everybody is back in the bureau. The host can go back earlier from the pause menu, which gives the contract up. | MUST | H (return), P (menu) |
-| CON-09 | **Generated contracts.** Each category but the holiday offers `OFFERS` contracts nobody wrote, from little to much work. Ground plans of up to 4 x 3 rooms with courtyards, terraces and towers, windows and doors, land, plot, telegram, deadline, quality and pay all come from the contract's number. After every finished contract there are new ones; one that was given up stays. They have no best stars, the ledger counts them. | MUST | H (rules), P (fun) |
-| CON-10 | **Pay follows the work:** `PAY_PANEL` for every panel, `PAY_STOREY` % more for each storey further up, then a few per cent for a hard land, a high quality and a short deadline. The deadline is `PLAN_SECONDS` plus `PANEL_SECONDS` per panel, 15 % less to 20 % more. The plot across the river adds `PAY_ACROSS` and `ACROSS_SECONDS`. | MUST | H |
+| CON-09 | **Generated contracts.** Each category but the holiday offers `OFFERS` contracts nobody wrote, from little to much work. Ground plans of up to 4 x 3 rooms with courtyards, terraces and towers, windows and doors, land, world (WLD-08), telegram, deadline, quality and pay all come from the contract's number. After every finished contract there are new ones; one that was given up stays. They have no best stars, the ledger counts them. | MUST | H (rules), P (fun) |
+| CON-10 | **Pay follows the work:** `PAY_PANEL` for every panel, `PAY_STOREY` % more for each storey further up, then a few per cent for a hard land, a high quality and a short deadline. The deadline is `PLAN_SECONDS` plus `PANEL_SECONDS` per panel, 15 % less to 20 % more. A site that is away (WLD-10) adds `PAY_FAR` and `FAR_SECONDS`, one across the river `PAY_ACROSS` and `ACROSS_SECONDS`. | MUST | H |
 
 ### Generated contracts
 
 `game/sim/orders.cpp`. A generated contract is a pure function of its number (category, place on the board, seed), which is all that is
 on the wire and in saves. The ledger keeps one number for the whole board; a new playthrough starts with a random one.
-**What a number stands for must never change**, or saved sites no longer fit their buildings: a test pins one contract.
-Changes to names, sizes or dice need a new range of numbers beside the old one.
+**What a number stands for must never change**, or saved sites no longer fit their buildings: tests pin some of each kind.
+Changes to names, sizes, dice or `worldgen.cpp` need a new range of numbers beside the old one.
+
+| Bits of the number | Means |
+|---|---|
+| no bit above 28 | a contract by hand on its map drawn by hand (saves from before 0.16) |
+| 29, not 30 | the same contract in a generated world: its index in bits 24-28, the world in 0-23. The board offers these |
+| 30, bits 28-29 = 0 to 2 | generated, on a map drawn by hand (saves from before 0.16) |
+| 30, bits 28-29 = 3, 26-27 = 0 to 2 | generated, in a world of its own: category in 26-27, place on the board in 24-25, seed in 0-23. The board offers these |
+| 30, bits 26-29 all 1, 24-25 = 0 to 2 | generated, with lamps (ELE-07), on a map drawn by hand: category in 24-25, place in 22-23, seed in 0-21 (saves from before 0.16) |
+| 30, bits 24-29 all 1, 22-23 = 0 to 2 | generated, with lamps, in a world of its own: category in 22-23, place in 20-21, seed in 0-19. The board offers these |
 
 | Category | Ground plans (rooms) | Storeys |
 |---|---|---|
@@ -236,7 +245,7 @@ The ones written by hand. The number is the contract's place in `contracts()` (`
 
 ## 7. The lands (levels)
 
-Every contract is played in one of three lands. Each has a levelled, fenced operating base (`Base` in `game/sim/lands.cpp`):
+Every contract is played in one of five lands, in a world made for it (WLD-08). Each has a levelled, fenced operating base (`Base` in `game/sim/lands.cpp`):
 materials, tap, molds, vehicles, tools, debris container and the bureau's container from outside.
 
 | Land | Looks | Base |
@@ -244,6 +253,22 @@ materials, tap, molds, vehicles, tools, debris container and the bureau's contai
 | Onion Meadows | green hills, river, bridge, quarry | the yard below |
 | The Far North | snow, snowy pines, drifts, a frozen lake to drive on, crags | building in the west, supplies in the east |
 | The Dry Steppe | sand, banded mesas, saxaul, feather grass | supplies in the north, building in the south |
+| Onion City | level streets, towers, houses, shops, onion kiosks, lamps | any of the three above |
+| The Great Onion Bog | hummocks, shallow pools, dead trees, reeds, peat stacks, log roads, mist | any of the three above |
+
+### Generated worlds
+
+`game/sim/worldgen.cpp`. The maps of the first three lands drawn by hand (seed 0) are described below; only old saves still use them.
+
+| ID | Requirement | Pri | Check |
+|---|---|---|---|
+| WLD-08 | **A world of its own for every contract.** Relief, river, yard, building site, roads and plants are a pure function of the contract's number, so no two look alike, and host, guests and saves agree without sending any of it. | MUST | H (same number, same world; no two alike), P (looks) |
+| WLD-09 | **The site can always be reached by vehicle.** Yard, site and quarry are thrown at random, then a path search joins them by a road: dry, no steeper than the vehicles like, wide, free of anything solid. A plan without such a road is thrown again. | MUST | H (every vehicle drives it in every land) |
+| WLD-10 | **Near or away.** If the site is right beside the container, everything is in one yard of `YARD_HALF`, as before. If it is further away (`FAR_CHANCE` % of the worlds; in the meadow it may be across the river), the rats start on a fenced parking lot of `LOT_HALF` with bays for the vehicles, signs and a cigarette machine, but no container; the working yard with the container, materials, molds and tool rack stands around the site. A label shows the way to the site and, from there, back to the lot; computer and paper name the distance. | MUST | H (layout), P (does one find the way) |
+| WLD-11 | **Onion City**: a grid of level streets, 40 m from one to the next, that ends at fences; between them towers, houses, shops, kiosks and parks, more of them on the horizon. | MUST | H (streets free, houses apart), P (looks) |
+| WLD-12 | **The Great Onion Bog**: pools down to `BOG_FLOOR`, which a rat wades through and does not drown in. Yards and roads are dry. | MUST | H |
+
+### The maps drawn by hand
 
 The meadow: a levelled, fenced construction yard, `YARD_HALF` metres each way, origin at the centre, +Y up, in the middle of a
 hilly landscape of `WORLD_HALF` metres each way.
@@ -261,11 +286,11 @@ hilly landscape of `WORLD_HALF` metres each way.
 | WLD-02 | Trees, rocks, bushes and grass; everything but bushes and grass is solid. | SHOULD | P |
 | WLD-03 | A river deep enough to drown in, with a current, crossed by a bridge that carries the vehicles. The road leads over it to a quarry with sand and gravel heaps, and to a second building plot. | MUST | H |
 | WLD-04 | A dirt road (`site_road`) from the bridge to the second building plot, levelled and free of trees, so that every vehicle gets there without driving over grass. | SHOULD | H |
-| WLD-05 | Lands differ in height function, scenery, light, sky and base layout, and share the rules. Everything a contract needs stands on level ground inside the fence. Only the meadow has water. | MUST | H (layout), P (looks) |
-| SIT-02 | **Cigarette machine** under the window of the office container in every land, with two brands: *Rote Fackel* (red pack, a torch) and *Der Stahlmann* (steel blue pack, a man in a helmet). Use with empty paws in front of a drawer takes one, free of charge. The rat smokes it for `CIGARETTE_SECONDS` while it works; everybody sees it burn down to the filter and vanish. It goes out under water and is gone when the rat dies. | COULD | H (taking, burning down), P (looks) |
+| WLD-05 | Lands differ in height function, scenery, light, sky and base layout, and share the rules. Everything a contract needs stands on level ground inside a fence. Only the meadow has a river, only the bog has pools. | MUST | H (layout), P (looks) |
+| SIT-02 | **Cigarette machine** under the window of the office container in every land, and a second one standing by itself on the parking lot if the site is away (WLD-10), with two brands: *Rote Fackel* (red pack, a torch) and *Der Stahlmann* (steel blue pack, a man in a helmet). Use with empty paws in front of a drawer takes one, free of charge. The rat smokes it for `CIGARETTE_SECONDS` while it works; everybody sees it burn down to the filter and vanish. It goes out under water and is gone when the rat dies. | COULD | H (taking, burning down), P (looks) |
 | SIT-03 | **Smoking too much.** Every cigarette lit counts; a rat gets over one in `SMOKE_FADE`. Whoever lights one that takes it above `SMOKE_LIMIT` (the third in a row, or the fourth when each is smoked to the end) is unwell for `SICK_SECONDS`: the picture blurs, doubles and sways, and the rat coughs, which everybody hears and sees. Texts stay sharp. It passes by itself and costs nothing else. | COULD | H (when), P (looks, sound) |
-| SIT-01 | **Tool rack** on the yard side of the office container in every land: trowels hang on hooks, the buckets stand on a shelf below. Grab takes a trowel off; letting go of it within `HOOK_REACH` of a free hook hangs it up again. Trowels that are lost or scrapped return to a hook. | SHOULD | H |
-| WLD-07 | In every land the vehicles start parked beside the office container, clear of the tool rack and the rats' spawn, and each can drive out on its own. Where they are needed the rats have to take them. | MUST | H |
+| SIT-01 | **Tool rack** on the yard side of the office container in every land (`Base::shed`): trowels hang on hooks, the buckets stand on a shelf below. Grab takes a trowel off; letting go of it within `HOOK_REACH` of a free hook hangs it up again. Trowels that are lost or scrapped return to a hook. | SHOULD | H |
+| WLD-07 | In every land the vehicles start parked beside the office container, or on the parking lot (WLD-10), clear of the tool rack and the rats' spawn, and each can drive out on its own. Where they are needed the rats have to take them. | MUST | H |
 | WLD-06 | A construction site fence around the yard: wire panels in tube frames on rubber feet, an onion sign on each. You can see through it, but nothing gets through. | SHOULD | H |
 
 ## 7a. Vehicles
@@ -474,7 +499,7 @@ Invariants (do not break):
 | SPLATS / BLOBS | 24 / 16 | at most |
 | MAX_LAMPS / LAMP_DROP | 10 / 0.2 | per contract / m below the ceiling |
 | LAMP_SNAP / PLUG_SNAP | 0.6 / 0.5 | m |
-| CABLE_LENGTH / CABLE_PULL | 36 / 1200 | m / N |
+| CABLE_LENGTH / CABLE_PULL | 40 / 1200 | m / N |
 | CABLE_BENDS / LOOSE_CABLES / MAX_CABLES / MAX_CANALS | 32 / 4 / 16 / 32 | at most |
 | PIN_REACH / PIN_LIFT / DRILL_REACH | 2.6 / 0.04 / 2.2 | m |
 | DRILL_SECONDS | 1.5 | s |
@@ -511,6 +536,10 @@ Invariants (do not break):
 | NET_DATAGRAM | 1200 | bytes |
 | MAX_PLAYERS / VEHICLES | 4 / 4 | - |
 | YARD_HALF / OUTPOST_HALF / WORLD_HALF | 24 / 22.5 / 100 | m |
+| LOT_HALF | 16 | m |
+| FAR_CHANCE | 55 | % of the worlds |
+| PAY_FAR / FAR_SECONDS | 800 / 240 | bulbles / s |
+| BOG_FLOOR | -1.2 | m |
 | WATER_LEVEL | -0.8 | m |
 
 ## 14. Milestones
@@ -537,6 +566,9 @@ Implemented: every MUST and SHOULD requirement above. NET-07 and VEH-07 (LATER) 
 
 ## 17. Open questions for playtesting (P)
 
+- Is the way to a site that is away part of the fun or a chore? Is `FAR_CHANCE` right, and do `FAR_SECONDS` make up for it?
+- Does one find the site by label and road? Is it clear that the parking lot is only for parking?
+- Is wading through the bog a shortcut worth taking? Is the city too tight for the crane?
 - Are the BREAK_ strengths right? 120 kg break a mortared wall at about 3.2 m/s, a loose one at 1.4, a loose one under a roof at 2.4.
 - Are 36 to 65 panels in an hour or so realistic for 2 to 4 rats, or do giants need longer deadlines or bigger batches? Are generated ones of 130 panels in three hours still fun?
 - Is the computer readable on small windows, and is choosing with W/S/A/D obvious?
@@ -551,5 +583,5 @@ Implemented: every MUST and SHOULD requirement above. NET-07 and VEH-07 (LATER) 
 - Is the excavator worth driving compared to carrying sand by paw?
 - Is the crane fun for the operator, or should it move faster?
 - Is flinging mortar easy enough to aim, and does stirring the tub stay funny the third time?
-- Is dragging cables through a building fun or fiddly, are 36 m right, and do shocks make four rats laugh?
+- Is dragging cables through a building fun or fiddly, are 40 m right, and do shocks make four rats laugh?
 - Is tamping by jumping readable without a tutorial?
