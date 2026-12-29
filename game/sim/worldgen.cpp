@@ -574,7 +574,7 @@ namespace rats {
         }
 
         float reach_of(Decor d) {                    // of houses, from their middle
-            return d == Decor::Tower ? 8.5f : d == Decor::Block ? 7.0f : d == Decor::Shop ? 7.0f : d == Decor::Kiosk ? 2.6f : d == Decor::Lamp ? 1.2f : 0.0f;
+            return d == Decor::Tower ? 8.5f : d == Decor::House ? 7.0f : d == Decor::Shop ? 7.0f : d == Decor::Kiosk ? 2.6f : d == Decor::Lamp ? 1.2f : 0.0f;
         }
 
         // WLD-11: what stands in the blocks between the streets.
@@ -582,14 +582,14 @@ namespace rats {
             Dice dice{scramble(w.seed + 55u)};
             const float quarter = glm::half_pi<float>();
             const auto put = [&](Decor kind, float x, float z, float yaw) {
-                const float long_side = kind == Decor::Tower ? 6.6f : kind == Decor::Block ? 6.3f : kind == Decor::Shop ? 5.4f : 1.7f;
-                const float short_side = kind == Decor::Tower ? 6.6f : kind == Decor::Block ? 2.0f : kind == Decor::Shop ? 4.4f : 1.7f;
+                const float long_side = kind == Decor::Tower ? 6.6f : kind == Decor::House ? 6.3f : kind == Decor::Shop ? 5.4f : 1.7f;
+                const float short_side = kind == Decor::Tower ? 6.6f : kind == Decor::House ? 3.2f : kind == Decor::Shop ? 4.4f : 1.7f;
                 const bool turned = std::fabs(std::sin(yaw)) > 0.5f;
                 const float hx = turned ? short_side : long_side, hz = turned ? long_side : short_side;
                 for (float dx = -1.0f; dx <= 1.0f; dx += 0.25f)
                     for (float dz = -1.0f; dz <= 1.0f; dz += 0.25f) if (taken(w, x + dx * hx, z + dz * hz, 0.5f)) return;
                 for (const Placed& p : *out)
-                    if (const float r = reach_of(p.kind); r > 2.0f && std::max(std::fabs(p.pos.x - x) - hx, std::fabs(p.pos.z - z) - hz) < (p.kind == Decor::Block || kind == Decor::Block ? 2.2f : r)) return;
+                    if (const float r = reach_of(p.kind); r > 2.0f && std::max(std::fabs(p.pos.x - x) - hx, std::fabs(p.pos.z - z) - hz) < (p.kind == Decor::House || kind == Decor::House ? 3.4f : r)) return;
                 out->push_back({kind, {x, 0.0f, z}, yaw});
             };
             // the corner of the street grid can be read off any street
@@ -605,10 +605,10 @@ namespace rats {
                             put(Decor::Kiosk, x + 11.0f, z - 11.0f, 0.0f);
                             break;
                         case 1: case 2:                                          // houses around a yard
-                            put(Decor::Block, x, z - 12.5f, 0.0f);
-                            put(Decor::Block, x, z + 12.5f, glm::pi<float>());
-                            put(Decor::Block, x - 12.5f, z, quarter);
-                            put(Decor::Block, x + 12.5f, z, -quarter);
+                            put(Decor::House, x, z - 12.5f, 0.0f);
+                            put(Decor::House, x, z + 12.5f, glm::pi<float>());
+                            put(Decor::House, x - 12.5f, z, quarter);
+                            put(Decor::House, x + 12.5f, z, -quarter);
                             break;
                         case 3:                                                  // shops with a tower behind them
                             put(Decor::Shop, x - 7.0f, z - 10.5f, 0.0f);
@@ -616,7 +616,7 @@ namespace rats {
                             put(Decor::Tower, x, z + 8.0f, glm::pi<float>());
                             break;
                         case 4:                                                  // rows
-                            for (const float row : {-13.0f, -4.0f, 5.0f, 14.0f}) for (const float side : {-7.5f, 7.5f}) put(Decor::Block, x + side, z + row, 0.0f);
+                            for (const float row : {-13.0f, -4.0f, 5.0f, 14.0f}) for (const float side : {-7.5f, 7.5f}) put(Decor::House, x + side, z + row, 0.0f);
                             break;
                         default:                                                 // a park
                             put(Decor::Kiosk, x, z, 0.0f);
@@ -626,7 +626,7 @@ namespace rats {
             for (int side = 0; side < 4; side++)
                 for (float t = -88.0f; t <= 88.0f; t += 16.0f) {
                     const float edge = side % 2 ? 91.0f : -91.0f, yaw = side < 2 ? (side ? 0.0f : glm::pi<float>()) : side == 2 ? -quarter : quarter;
-                    const Decor kind = dice.chance(45) ? Decor::Tower : Decor::Block;
+                    const Decor kind = dice.chance(45) ? Decor::Tower : Decor::House;
                     side < 2 ? put(kind, t, edge, yaw) : put(kind, edge, t, yaw);
                 }
             // lamps on alternating sides

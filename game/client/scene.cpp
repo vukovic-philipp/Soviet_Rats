@@ -27,7 +27,7 @@ namespace rats::client {
             "bureau_window", "bureau_door", "bureau_lamp", "bureau_screen",
             "site_office", "foundation_long", "foundation_tile", "scaffold", "pine_snow", "snowdrift", "saxaul", "hay",
             "pine", "birch", "bush", "rock", "grass", "bridge",
-            "city_tower", "city_shop", "city_kiosk", "street_lamp", "bench", "snag", "reeds", "peat_stack", "parking_sign", "parking_bay",
+            "city_tower", "city_block", "city_shop", "city_kiosk", "street_lamp", "bench", "snag", "reeds", "peat_stack", "parking_sign", "parking_bay",
         };
         const char* const SOUNDS[] = {   // same order as rats::Sound
             "grab", "throw", "thud", "splash", "pour", "ding", "clunk", "squeak", "click", "jump", "tamp", "buzzer", "fanfare",
@@ -227,7 +227,7 @@ namespace rats::client {
             }
         }
 
-        void light_up(engine::Engine* e, Land land) {
+        void light_up(App* app, engine::Engine* e, Land land) {
             renderer::Renderer& r = e->renderer;
             const Look look = look_of(land);
             r.settings.sky = look.sky;
@@ -1002,7 +1002,7 @@ namespace rats::client {
 
     void draw_world(App* app, engine::Engine* e, const GameState& s, float dt) {
         Painter p{app, e};
-        light_up(e, land_of(s));                         // beacons add theirs every frame
+        light_up(app, e, land_of(s));                         // beacons add theirs every frame
         if (app->puff_level != level_of(s)) app->puffs.clear();
         app->puff_level = level_of(s);
         draw_steam(p, s, dt);
