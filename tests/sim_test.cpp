@@ -843,6 +843,14 @@ namespace {
             CHECK(y.s().players[0].dead <= 0.0f && y.s().players[0].knocked <= 0.0f);
         }
         {
+            Yard y;                                             // a high fall that does not kill does not flatten either
+            y.stand({12, 4.5f, 10}, 0.0f);
+            y.run(1.3f);
+            const Player& p = y.s().players[0];
+            CHECK((p.flags & PlayerGrounded) && p.pos.y < 1.5f);
+            CHECK(p.dead <= 0.0f && p.knocked <= 0.0f);
+        }
+        {
             Yard y;                                             // falls
             y.stand({12, 7.0f, 10}, 0.0f);
             y.run(1.5f);

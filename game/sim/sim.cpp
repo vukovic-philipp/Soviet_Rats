@@ -882,7 +882,6 @@ namespace rats {
             if (landed) {
                 tamp(sim, p.pos);
                 if (rt.motion.impact > FALL_KILL) kill(sim, i, Death::Fell);
-                else if (rt.motion.impact > FALL_KNOCK) knock(sim, i);
             }
         }
 
