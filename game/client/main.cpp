@@ -19,7 +19,7 @@ namespace {
         "  --lang en|de|fr|ru|ro   language of the interface\n"
         "  --assets <folder>\n"
         "  --screenshot <file.bmp> [--view menu|yard|site|crane|eyes|cab|seat|haul|truck|cargo|mold|river|hill|dacha|grave|invite|beacon|road|\n"
-        "                          bureau|computer|contracts|paper|packing|pool|shop|wide|rats|tundra|steppe|giant|climb|crash|container|sound|rack|driver|settings|game|picture|language|controls|keys|\n"
+        "                          bureau|computer|contracts|paper|packing|pool|shop|wide|rats|tundra|steppe|giant|order|order2|climb|crash|container|sound|rack|driver|settings|game|picture|language|controls|keys|\n"
         "                          signed|inspection|obituary|play|new|load|slot|join]   render a staged scene and quit\n"
         "  --seconds <n>           hidden window, quit after n seconds (automated checks)\n";
 
@@ -52,7 +52,10 @@ int main(int argc, char** argv) {
         const char* v = nullptr;
         if (is("--host")) {
             o.host = true;
-            if ((v = value())) o.level = SDL_clamp(std::atoi(v) - 1, 0, int(rats::contracts().size()) - 1);
+            if ((v = value())) {
+                o.level = std::atoi(v) - 1;
+                if (!rats::contract_exists(o.level)) o.level = SDL_clamp(o.level, 0, int(rats::contracts().size()) - 1);
+            }
         } else if (is("--join") && (v = value())) {
             o.join = true;
             o.address = v;
@@ -80,7 +83,8 @@ int main(int argc, char** argv) {
         const struct { const char* view; int level; } levels[] = {
             {"dacha", 4}, {"bureau", rats::BUREAU}, {"computer", rats::BUREAU}, {"contracts", rats::BUREAU}, {"paper", rats::BUREAU}, {"packing", rats::BUREAU},
             {"pool", rats::BUREAU}, {"shop", rats::BUREAU}, {"signed", rats::BUREAU}, {"wide", 13},
-            {"tundra", 8}, {"steppe", 11}, {"giant", 10}, {"climb", 10}, {"crash", 10}};
+            {"tundra", 8}, {"steppe", 11}, {"giant", 10}, {"climb", 10}, {"crash", 10},
+            {"order", rats::offer(5, rats::Category::Giant, 2)}, {"order2", rats::offer(5, rats::Category::Medium, 3)}};
         o.level = 2;
         for (const auto& l : levels) if (o.view == l.view) o.level = l.level;
     }

@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <fstream>
+#include <random>
 
 #include <glm/gtc/constants.hpp>
 
@@ -55,7 +56,7 @@ namespace rats::client {
                     if (shot != name) continue;
                     sim.state.desk.user = 0;
                     sim.state.desk.page = page;
-                    sim.state.desk.contract = page == DeskPage::Contracts ? 1 : 11;
+                    sim.state.desk.contract = page == DeskPage::Contracts ? offer(book.board, Category::Medium, 1) : page == DeskPage::Paper ? offer(book.board, Category::Giant, 1) : 11;
                 }
                 book.owned = 0b10111;
                 if (shot == "packing") {
@@ -76,7 +77,7 @@ namespace rats::client {
                 app->previous = app->current = sim.state;
                 return;
             }
-            if (shot == "tundra" || shot == "steppe" || shot == "giant" || shot == "climb" || shot == "crash") {
+            if (shot == "tundra" || shot == "steppe" || shot == "giant" || shot == "order" || shot == "order2" || shot == "climb" || shot == "crash") {
                 const Contract& plan = contract_of(sim.state);
                 sim_add_player(&sim, "Olga");
                 const size_t built = shot == "tundra" ? 16 : shot == "steppe" ? 24 : plan.slots.size();
@@ -478,7 +479,7 @@ namespace rats::client {
                 {"river", {24, 6, 24}, {48, -1, 8}}, {"hill", {-40, 14, 20}, {-62, 6, -22}}, {"dacha", {58, 6, 2}, {66, 2.5f, -14}},
                 {"beacon", {-4.0f, 7.0f, 2.0f}, {-4.0f, 0.8f, 15.0f}}, {"road", {52, 13, 25}, {68, 0, -2}},
                 {"bureau", {2.2f, 1.75f, 0.9f}, {-1.6f, 0.8f, -0.35f}}, {"tundra", {15, 11, 21}, {-3, 1, -1}}, {"steppe", {18, 9, 26}, {-1, 3, 3}},
-                {"giant", {17, 10, 27}, {-3, 5.5f, 0}}, {"climb", {17.5f, 7.5f, 8.5f}, {10, 4.5f, 1}}, {"crash", {17, 9, 19}, {5, 5, 0}},
+                {"giant", {17, 10, 27}, {-3, 5.5f, 0}}, {"order", {21, 13, 25}, {4, 3, 0}}, {"order2", {21, 13, 25}, {4, 3, 0}}, {"climb", {17.5f, 7.5f, 8.5f}, {10, 4.5f, 1}}, {"crash", {17, 9, 19}, {5, 5, 0}},
                 {"container", {-1.5f, 2.3f, 7.0f}, {4.0f, 0.4f, 13.5f}},
                 {"wide", {-1.0f, 5.2f, 13.5f}, {2.6f, 0.9f, 2.0f}}, {"rats", {5.0f, 1.25f, 11.0f}, {5.5f, 0.45f, 8.0f}}, {"rack", {-4.3f, 1.5f, 11.6f}, {-5.6f, 0.95f, 14.4f}},
                 {"driver", {-12.1f, 2.4f, 8.6f}, {-12.1f, 1.7f, 12.4f}}};
@@ -750,6 +751,7 @@ namespace rats::client {
         if (path.empty()) {
             app->playthrough = {new_name, 0, 0.0};
             if (!sim_create(app->sim.get(), BUREAU)) { app->sim.reset(); return false; }
+            app->sim->state.ledger.board = next_board(std::random_device{}());      // every bureau gets its own telegrams
         } else if (!load_playthrough(app, path)) {
             app->sim.reset();
             app->message = "This playthrough is damaged or from a newer version of the game.";

@@ -83,7 +83,12 @@ namespace rats::tune {
     constexpr int   BUCKETS = 4, TROWELS = 2;         // on the rack, at most
     constexpr int   WIDE_MOLDS = 1;                   // per site, at most
     constexpr int   MOLDS = 4;                        // at most; a contract says how many it gets
-    constexpr int   MAX_CONTRACTS = 32;
+    constexpr int   MAX_CONTRACTS = 32;               // written by hand
+    // CON-09, CON-10: generated contracts
+    constexpr int   OFFERS = 4;                       // on the board, per category
+    constexpr int   PAY_PANEL = 300, PAY_STOREY = 25; // bulbles; % more for every storey further up
+    constexpr int   PLAN_SECONDS = 420, PANEL_SECONDS = 84;        // deadline: once, and per panel
+    constexpr int   PAY_ACROSS = 2000, ACROSS_SECONDS = 900;       // more for the plot across the river
     constexpr int   ITEMS_PER_KIND = 12;
     constexpr int   MAX_PANELS = 20;                  // lying around; built-in ones do not count
     constexpr float YARD_HALF = 24.0f, OUTPOST_HALF = 22.5f;   // the fence: meadow, other lands

@@ -133,7 +133,8 @@ namespace {
         g.input[0].move_x = 0.0f;
         play(10);
         const int chosen = c.state.desk.contract;
-        CHECK(contracts()[size_t(chosen)].category == Category::Medium);
+        CHECK(is_generated(chosen) && c.state.ledger.board == g.sim.state.ledger.board);
+        CHECK(contract_at(chosen).category == Category::Medium);
         for (int i = 0; i < 2; i++) { g.input[0].presses[PressUse]++; play(10); }
         CHECK(c.state.desk.page == DeskPage::Packing && c.state.loadout.machine[0] == 1 && c.state.loadout.machine[2] == 0);
         CHECK(c.state.ledger.owned == tune::FIRST_FLEET);
@@ -141,7 +142,7 @@ namespace {
         play(10);
         CHECK(c.state.desk.signing > 0.0f);
         play(int(tune::SIGN_SECONDS * 60) + 60);
-        CHECK(!c.state.bureau && c.state.contract.id == chosen && c.state.slots.size() == contracts()[size_t(chosen)].slots.size());
+        CHECK(!c.state.bureau && c.state.contract.id == chosen && c.state.slots.size() == contract_at(chosen).slots.size());
         CHECK(p.level == chosen);
         CHECK(glm::distance(p.position, g.sim.state.players[1].pos) < 0.3f);
         g.input[0].move_y = 1.0f;

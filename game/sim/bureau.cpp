@@ -8,17 +8,17 @@ namespace rats::detail {
 
     namespace {
         // Moves the cursor: through the contracts of a category, or to the first one of the next category.
-        void browse(Desk& d, int up_down, int left_right) {
-            Category category = contracts()[d.contract].category;
+        void browse(Desk& d, const Ledger& book, int up_down, int left_right) {
+            Category category = contract_at(d.contract).category;
             if (left_right) {
                 const int n = int(Category::Count);
                 category = Category((int(category) + left_right + n) % n);
-                d.contract = uint8_t(contracts_in(category).front());
+                d.contract = offers_in(book, category).front();
                 return;
             }
-            const std::vector<int> list = contracts_in(category);
-            const int at = int(std::find(list.begin(), list.end(), int(d.contract)) - list.begin()), n = int(list.size());
-            d.contract = uint8_t(list[size_t((at + up_down + n) % n)]);
+            const std::vector<int> list = offers_in(book, category);
+            const int at = int(std::find(list.begin(), list.end(), d.contract) - list.begin()), n = int(list.size());
+            d.contract = list[size_t((at + up_down + n) % n)];
         }
 
         int direction(float axis) { return axis > 0.5f ? 1 : axis < -0.5f ? -1 : 0; }
@@ -27,7 +27,7 @@ namespace rats::detail {
     void desk_operate(Sim* sim, int player, const PlayerInput& in, const bool* pressed) {
         Desk& d = sim->state.desk;
         Ledger& book = sim->state.ledger;
-        const Contract& plan = contracts()[d.contract];
+        const Contract& plan = contract_at(d.contract);
         PlayerRuntime& rt = sim->players[player];
         const int x = direction(in.move_x), y = direction(in.move_y);
         const int step_x = x != rt.nav_x ? x : 0, step_y = y != rt.nav_y ? y : 0;      // once per push of the stick
@@ -50,7 +50,7 @@ namespace rats::detail {
             case DeskPage::Contracts:
                 if (back) open(DeskPage::Home, HomeContracts);
                 else if (ok) { open(DeskPage::Paper); sound = Sound::Grab; }
-                else if (step_x || step_y) browse(d, -step_y, step_x);
+                else if (step_x || step_y) browse(d, book, -step_y, step_x);
                 break;
             case DeskPage::Paper:
                 if (back) open(DeskPage::Contracts);
@@ -108,6 +108,6 @@ namespace rats::detail {
         Desk& d = sim->state.desk;
         if (d.signing <= 0.0f) return NO_LEVEL;
         d.signing -= DT;
-        return d.signing <= 0.0f ? int(d.contract) : NO_LEVEL;
+        return d.signing <= 0.0f ? d.contract : NO_LEVEL;
     }
 }

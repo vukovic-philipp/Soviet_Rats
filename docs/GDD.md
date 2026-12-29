@@ -1,6 +1,6 @@
 # Soviet Rats - Game Design Document
 
-Version 0.11 · 2026-12-29
+Version 0.12 · 2026-12-29
 
 This document is the single source of truth for what the game is. It is written to be worked from by AI agents
 as well as people. `AGENTS.md` says how to build and test. This file says what to build.
@@ -63,7 +63,7 @@ between two banners, a samovar, a radiator, a locked door, and a desk with an ol
 | ID | Requirement | Pri | Check |
 |---|---|---|---|
 | BUR-01 | Hosting starts in the bureau (`BUREAU` level). It is closed on all sides; the door is locked and buzzes. Nobody can leave it except by signing a contract. | MUST | H |
-| BUR-02 | One rat at a time sits down at the computer (Use). Its page CONTRACTS (BUR-05) lists them by category with place, plan, pay and best stars: up/down moves within a category, left/right changes it. Everybody else sees which contract is being looked at. Guests may choose and sign too. | MUST | H (rules), P (readable) |
+| BUR-02 | One rat at a time sits down at the computer (Use). Its page CONTRACTS (BUR-05) lists them by category, the new ones of CON-09 first, with place, plan, pay and best stars: up/down moves within a category, left/right changes it. Everybody else sees which contract is being looked at. Guests may choose and sign too. | MUST | H (rules), P (readable) |
 | BUR-03 | Use takes out the paper of the selected contract with order, panels, concrete, deadline, quality and pay. Throw puts it back. | MUST | H (rules), P (looks) |
 | BUR-05 | The computer has a front page with three entries: **contracts** (BUR-02), **motor pool** (SHOP-03) and **motor shop** (SHOP-04). Use opens, Throw goes back a page and, from the front page, stands up. | MUST | H (rules), P (readable) |
 | BUR-04 | Use on the paper opens the packing list (LOAD-01); Use there signs. After `SIGN_SECONDS` the site of the contract is loaded for everybody. | MUST | H |
@@ -134,14 +134,14 @@ Module size: width `PANEL_W`, height `PANEL_H`, thickness `PANEL_T`.
 |---|---|---|---|
 | ASM-01 | The building plan is a list of slots (type, position, yaw, storey). Unfilled slots show a translucent ghost. | MUST | H |
 | ASM-02 | A panel of the right type, released within `SNAP_DIST` and `SNAP_ANGLE_DEG` of its slot, snaps in and becomes static. | MUST | H |
-| ASM-03 | A slot is only open when the slots supporting it are filled (slab needs the walls below; upper walls need the slab). | MUST | H |
+| ASM-03 | A slot is only open when the slots supporting it are filled (slab needs the walls below; upper walls need the slab: in generated buildings the slabs they stand on, in the others the whole floor). | MUST | H |
 | ASM-04 | **Cable and hook** of the mobile crane (VEH-02), the only crane. Grab hooks or releases, Rotate steers the load by quarter turns. Loads swing. Everything but hand tools has lifting points: the middle one carries it level, the ones at the edges lift only that side. Rats can guide a hanging load by paw. | MUST | H |
 | ASM-05 | A placed panel is **loose** until mortared: use a trowel on it. | SHOULD | H |
 | ASM-06 | Mortared panels hold unless ASM-07 breaks them. The contract completes when every slot is filled and mortared (the free yard never does). | MUST | H |
 | ASM-07 | **Crash damage.** Anything not held by paws, above all a load on the crane, that runs into a placed part knocks it out if the energy of the blow, 1/2 m v2 of the speed towards the part, reaches its strength: `BREAK_LOOSE`, `BREAK_LOADED` (loose, but another part rests on it) or `BREAK_MORTARED`. Speed from above counts only `BREAK_FROM_ABOVE`, so that setting a load down is safe. The part becomes an ordinary physical thing again, is pushed over in the direction of the blow, and its mortar is gone. | MUST | H |
 | ASM-08 | **Collapse.** Parts that lose their footing come down too, mortared or not, storey by storey: a slab needs more than half of the walls it lies on, an upper wall needs a slab under it. A fallen part fits into a slot again once somebody has held or hoisted it. | MUST | H |
 | ASM-10 | **Wide parts** replace two separate parts of the same type that stand or lie next to each other in a row. Both slots must be open and empty. The part fills both, one pass of the trowel mortars both, and knocked out it leaves both. | MUST | H |
-| ASM-09 | Buildings of more than one storey have a scaffold with stairs at the east end, one landing per upper floor, so that rats reach every joint with a trowel. The walls in line with it have doors. | MUST | H |
+| ASM-09 | Buildings of more than one storey have a scaffold with stairs at the east end, one landing per upper floor, so that rats reach every joint with a trowel. The walls in line with it have doors. In buildings several rooms deep it stands at one of the rows, and doors lead from there into every room. | MUST | H |
 
 ## 6. Contract mode
 
@@ -153,12 +153,27 @@ Module size: width `PANEL_W`, height `PANEL_H`, thickness `PANEL_T`.
 | CON-04 | Inspection on completion: 0-3 onion stars from quality and time, pay in **bulbles**, a telegram from the Ministry. | MUST | H |
 | CON-05 | The ledger, best stars per contract, bulbles and machines, belongs to a playthrough and is saved with it on the host (SAV-01). | SHOULD | H |
 | CON-06 | A sandbox "free yard" with every mold and no deadline. | SHOULD | H |
-| CON-07 | Categories. **1 small**: a bus stop or a single room, 2 molds. **2 medium**: 1 to 2 floors, 3 molds. **3 giant**: 4 to 5 floors, 36 panels and more, 4 molds. **Holiday**: the free yard. All contracts are open from the start. | MUST | H |
+| CON-07 | Categories. **1 small**: a bus stop or up to three rooms, one floor, 2 molds. **2 medium**: 1 to 2 floors, 9 to 46 panels, 3 molds. **3 giant**: 3 to 5 floors, 34 to 130 panels, 4 molds. **Holiday**: the free yard. All contracts are open from the start. | MUST | H |
 | CON-08 | `RETURN_SECONDS` after the inspection everybody is back in the bureau. The host can go back earlier from the pause menu, which gives the contract up. | MUST | H (return), P (menu) |
+| CON-09 | **Generated contracts.** Each category but the holiday offers `OFFERS` contracts nobody wrote, from little to much work. Ground plans of up to 4 x 3 rooms with courtyards, terraces and towers, windows and doors, land, plot, telegram, deadline, quality and pay all come from the contract's number. After every finished contract there are new ones; one that was given up stays. They have no best stars, the ledger counts them. | MUST | H (rules), P (fun) |
+| CON-10 | **Pay follows the work:** `PAY_PANEL` for every panel, `PAY_STOREY` % more for each storey further up, then a few per cent for a hard land, a high quality and a short deadline. The deadline is `PLAN_SECONDS` plus `PANEL_SECONDS` per panel, 15 % less to 20 % more. The plot across the river adds `PAY_ACROSS` and `ACROSS_SECONDS`. | MUST | H |
+
+### Generated contracts
+
+`game/sim/orders.cpp`. A generated contract is a pure function of its number (category, place on the board, seed), which is all that is
+on the wire and in saves. The ledger keeps one number for the whole board; a new playthrough starts with a random one.
+**What a number stands for must never change**, or saved sites no longer fit their buildings: a test pins one contract.
+Changes to names, sizes or dice need a new range of numbers beside the old one.
+
+| Category | Ground plans (rooms) | Storeys |
+|---|---|---|
+| small | 1, 2 or 3 in a row, some with an open front | 1 |
+| medium | 2x1 to 4x2 | 1 to 2 |
+| giant | 2x2 to 4x3 | 3 to 5; at most 3 if 3 rooms deep, so that the ordinary crane reaches the middle |
 
 ### Contract list
 
-The number is the contract's place in `contracts()` (`game/sim/contracts.cpp`) plus one. Append only: it is on the wire and in the ledger.
+The ones written by hand. The number is the contract's place in `contracts()` (`game/sim/contracts.cpp`) plus one. Append only: it is on the wire and in the ledger.
 
 | # | Name | Category | Land | Plan | Deadline | Min quality | Pay |
 |---|---|---|---|---|---|---|---|
@@ -251,13 +266,13 @@ Catalogue (`machines()` in `game/sim/rules.cpp`; append only, it is on the wire 
 
 | Machine | Price | |
 |---|---|---|
-| mobile crane / long-boom crane | owned / 65000 | boom 16 / 21 m, faster hook |
-| cement truck / jumbo cement truck | owned / 40000 | 24 / 36 ingredients, mixes faster |
-| excavator / deep-scoop excavator | 12000 / 30000 | 4 / 8 scoops, faster |
-| cargo truck / express cargo truck | 8000 / 24000 | faster |
+| mobile crane / long-boom crane | owned / 90000 | boom 16 / 21 m, faster hook |
+| cement truck / jumbo cement truck | owned / 60000 | 24 / 36 ingredients, mixes faster |
+| excavator / deep-scoop excavator | 18000 / 45000 | 4 / 8 scoops, faster |
+| cargo truck / express cargo truck | 12000 / 36000 | faster |
 
-Prices are measured in work: no small contract pays for a machine by itself, the cargo truck is about two medium contracts away,
-the excavator three, a heavy machine takes at least one giant or a row of medium ones, and the whole catalogue several giants.
+Prices are measured in work (CON-10). Done well, an ordinary medium contract brings about 11000 and an ordinary giant about 40000: no small
+contract pays for a machine by itself, the cargo truck takes one or two medium ones, the excavator two, a heavy machine one to three giants.
 
 ## 7b. Death
 
@@ -415,7 +430,10 @@ Invariants (do not break):
 | BREAK_FROM_ABOVE | 0.35 | of the speed |
 | BREAK_MIN_SPEED | 0.8 | m/s |
 | SIGN_SECONDS / RETURN_SECONDS | 2 / 25 | s |
-| MOLDS / MAX_CONTRACTS | 4 / 32 | - |
+| MOLDS / MAX_CONTRACTS (by hand) | 4 / 32 | - |
+| OFFERS | 4 | per category |
+| PAY_PANEL / PAY_STOREY / PAY_ACROSS | 300 / 25 / 2000 | bulbles / % / bulbles |
+| PLAN_SECONDS / PANEL_SECONDS / ACROSS_SECONDS | 420 / 84 / 900 | s |
 | LATE_PENALTY_PER_MIN | 0.1 | of base pay |
 | CRANE_LIFT_SPEED | 1.8 | m/s |
 | CRANE_GRAB_RADIUS | 1.4 | m |
@@ -466,7 +484,7 @@ Implemented: every MUST and SHOULD requirement above. NET-07 and VEH-07 (LATER) 
 ## 17. Open questions for playtesting (P)
 
 - Are the BREAK_ strengths right? 120 kg break a mortared wall at about 3.2 m/s, a loose one at 1.4, a loose one under a roof at 2.4.
-- Are 36 to 65 panels in an hour or so realistic for 2 to 4 rats, or do giants need longer deadlines or bigger batches?
+- Are 36 to 65 panels in an hour or so realistic for 2 to 4 rats, or do giants need longer deadlines or bigger batches? Are generated ones of 130 panels in three hours still fun?
 - Is the computer readable on small windows, and is choosing with W/S/A/D obvious?
 - Is `RAT_CARRY_FORCE` right? One rat can drag a panel by one side, slowly.
 - Are the prices of machines right, and is the packing list a choice or a chore?

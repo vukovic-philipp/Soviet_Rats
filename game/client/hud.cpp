@@ -35,6 +35,17 @@ namespace rats::client {
             return out;
         }
 
+        // CON-09: generated contracts have a number behind the name and a last word in the telegram.
+        std::string title_of(const Contract& c) { return c.number ? format(tr("%s No. %d"), tr(c.name), c.number) : std::string(tr(c.name)); }
+        std::string telegram_of(const Contract& c) { return c.closing[0] ? std::string(tr(c.order)) + " " + tr(c.closing) : std::string(tr(c.order)); }
+
+        std::string finished_text(const Ledger& book) {
+            int finished = 0;
+            for (uint8_t stars : book.stars) finished += stars > 0;
+            const std::string all = format(tr("%d of %d finished"), finished, int(contracts().size()));
+            return book.orders ? all + ", " + trn(book.orders, "%d special order", "%d special orders") : all;
+        }
+
         // A small drawing of a panel, as seen from the front (slabs: from above, at an angle).
         void panel_icon(Ui& ui, Kind kind, float x, float y, float size, glm::vec4 c) {
             const float edge = 1.8f * ui.k;
@@ -74,7 +85,7 @@ namespace rats::client {
                 else if (!s.slots[i].mortared) loose++;
             }
             for (int n : all) kinds += n > 0;
-            const std::string telegram = ui.wrap(tr(c.order), 0.44f, w - 2 * m);
+            const std::string telegram = ui.wrap(telegram_of(c), 0.44f, w - 2 * m);
             const float lines = 1.0f + float(std::count(telegram.begin(), telegram.end(), '\n'));
             const float chips = y + (44 + lines * 14.1f + 12) * k;
             const bool note = loose || !missing;
@@ -86,7 +97,7 @@ namespace rats::client {
             ui.rect(x, y + 20 * k, w, 14 * k, RED);
             ui.rect(x, y + 34 * k, w, 2 * k, INK);
             ui.onion(x + 20 * k, y + 18 * k, 10 * k, MUSTARD, INK);
-            ui.at(x + 40 * k, y + 17 * k, w - 52 * k, 0.56f, CREAM, tr(c.name), Face::Poster);
+            ui.at(x + 40 * k, y + 17 * k, w - 52 * k, 0.56f, CREAM, title_of(c), Face::Poster);
             ui.text(x + m, y + 44 * k, 0.44f, FADED, telegram);
 
             // what is up and what is planned, one chip for every kind of panel
@@ -287,11 +298,9 @@ namespace rats::client {
 
         void page_home(const Tube& tube, const GameState& s) {            // BUR-05
             const Ledger& book = s.ledger;
-            int finished = 0;
-            for (uint8_t stars : book.stars) finished += stars > 0;
             tube.title(tr("What will it be, comrade?"));
             const struct { const char* name; std::string what; } rows[HomeRows] = {
-                {tr("CONTRACTS"), format(tr("%d of %d finished"), finished, int(contracts().size()))},
+                {tr("CONTRACTS"), finished_text(book)},
                 {tr("MOTOR POOL"), trn(int(pool_of(book).size()), "%d machine of our own", "%d machines of our own")},
                 {tr("MOTOR SHOP"), trn(int(shop_of(book).size()), "%d machine for sale", "%d machines for sale")}};
             for (int i = 0; i < HomeRows; i++) {
@@ -306,7 +315,7 @@ namespace rats::client {
         void page_contracts(const Tube& tube, const GameState& s) {
             Ui& ui = tube.ui;
             // CON-07: categories
-            const Contract& c = contracts()[s.desk.contract];
+            const Contract& c = contract_at(s.desk.contract);
             const char* tabs[] = {tr("1 SMALL"), tr("2 MEDIUM"), tr("3 GIANT"), tr("HOLIDAY")};
             const float tab = (tube.right - tube.left) / 4;
             for (int i = 0; i < 4; i++) {
@@ -316,19 +325,34 @@ namespace rats::client {
             }
 
             float y = tube.y0 + 22 * tube.u;
-            for (int id : contracts_in(c.category)) {
-                const Contract& k = contracts()[size_t(id)];
+            // a window of the list that follows the cursor
+            constexpr int SHOWN = 6;
+            const std::vector<int> list = offers_in(s.ledger, c.category);
+            const int n = int(list.size()), cursor = int(std::find(list.begin(), list.end(), s.desk.contract) - list.begin());
+            const int first = std::clamp(cursor - SHOWN / 2, 0, std::max(0, n - SHOWN)), last = std::min(n, first + SHOWN);
+            for (int row = first; row < last; row++) {
+                const int id = list[size_t(row)];
+                const Contract& k = contract_at(id);
                 const bool on = id == s.desk.contract;
-                const float middle = y + 2.9f * tube.u, ledge = 21 * tube.u;
+                const float middle = y + 2.7f * tube.u, ledge = 21 * tube.u;
                 if (on) {
-                    ui.box(tube.left, y - 0.8f * tube.u, tube.right - tube.left, 7.4f * tube.u, 1.2f * tube.u, {0.1f, 0.36f, 0.17f, 1});
+                    ui.box(tube.left, y - 0.4f * tube.u, tube.right - tube.left, 6.2f * tube.u, 1.2f * tube.u, {0.1f, 0.36f, 0.17f, 1});
                     ui.poly({{tube.left + 1.6f * tube.u, middle - 1.5f * tube.u}, {tube.left + 4 * tube.u, middle}, {tube.left + 1.6f * tube.u, middle + 1.5f * tube.u}}, PHOSPHOR);
                 }
-                ui.at(tube.left + 5.5f * tube.u, middle, tube.right - tube.left - 5.5f * tube.u - ledge, 0.52f * tube.t, on ? PHOSPHOR : DIM, tr(k.name));
-                const int stars = int(s.ledger.stars[id]) - 1;                  // -1: never finished
-                for (int i = 0; i < 3; i++)
-                    ui.onion(tube.right - (14.5f - 5.5f * float(i)) * tube.u, middle + 0.2f * tube.u, 2.0f * tube.u, i < stars ? PHOSPHOR : faded(DIM, stars < 0 ? 0.25f : 0.5f), glm::vec4(0));
-                y += 7.8f * tube.u;
+                ui.at(tube.left + 5.5f * tube.u, middle, tube.right - tube.left - 5.5f * tube.u - ledge, 0.52f * tube.t, on ? PHOSPHOR : DIM, title_of(k));
+                const float marks = tube.right - 9 * tube.u;
+                if (is_generated(id)) ui.at(marks, middle, 13 * tube.u, 0.44f * tube.t, on ? PHOSPHOR : DIM, tr("NEW"), Face::Poster, Side::Middle);
+                else {
+                    const int stars = int(s.ledger.stars[id]) - 1;              // -1: never finished
+                    for (int i = 0; i < 3; i++)
+                        ui.onion(marks + (float(i) - 1) * 5.5f * tube.u, middle + 0.2f * tube.u, 2.0f * tube.u, i < stars ? PHOSPHOR : faded(DIM, stars < 0 ? 0.25f : 0.5f), glm::vec4(0));
+                }
+                y += 6.4f * tube.u;
+            }
+            if (n > SHOWN) {                                                    // how far down the list we are
+                const float top = tube.y0 + 22 * tube.u, room = 37.5f * tube.u;
+                ui.rect(tube.right - 0.8f * tube.u, top, 0.8f * tube.u, room, faded(DIM, 0.3f));
+                ui.rect(tube.right - 0.8f * tube.u, top + room * float(first) / float(n), 0.8f * tube.u, room * float(SHOWN) / float(n), PHOSPHOR);
             }
 
             ui.rect(tube.left, tube.y0 + 61 * tube.u, tube.right - tube.left, 0.4f * tube.u, DIM);
@@ -383,10 +407,10 @@ namespace rats::client {
 
         void page_packing(const Tube& tube, const GameState& s) {        // LOAD-01
             Ui& ui = tube.ui;
-            const Contract& c = contracts()[s.desk.contract];
+            const Contract& c = contract_at(s.desk.contract);
             const Loadout& l = s.loadout;
             tube.title(tr("PACKING LIST"));
-            ui.at(tube.right, tube.y0 + 15 * tube.u, tube.width() * 0.55f, 0.5f * tube.t, DIM, tr(c.name), Face::Body, Side::Right);
+            ui.at(tube.right, tube.y0 + 15 * tube.u, tube.width() * 0.55f, 0.5f * tube.t, DIM, title_of(c), Face::Body, Side::Right);
             for (int i = 0; i < LoadRows; i++) {
                 const bool on = s.desk.row == i;
                 const float middle = tube.line(21.5f + 6.6f * float(i), 6.6f, on);
@@ -440,7 +464,7 @@ namespace rats::client {
 
         // BUR-03: the contract itself, on paper, to be signed.
         void contract_paper(Ui& ui, const GameState& s) {
-            const Contract& c = contracts()[s.desk.contract];
+            const Contract& c = contract_at(s.desk.contract);
             const float k = ui.k, w = 560 * k, h = 540 * k, x = ui.w / 2 - w / 2, y = ui.h / 2 - h / 2 + 6 * k, m = 34 * k;
             ui.card(x, y, w, h);
             for (float inset : {10.0f, 14.0f}) {                    // printed frame
@@ -453,9 +477,9 @@ namespace rats::client {
             }
             ui.onion(x + w - 110 * k, y + 300 * k, 88 * k, faded(RED, 0.07f), glm::vec4(0));        // watermark
             ui.ribbon(ui.w / 2, y - 16 * k, 520 * k, 48 * k, RED, CREAM, 0.68f, tr("MINISTRY OF HOUSING OF THE SOVIET ONION"));
-            ui.at(ui.w / 2, y + 54 * k, w - 2 * m, 0.48f, FADED, format(tr("CONTRACT No. %d   -   category: %s"), int(s.desk.contract) + 1, tr(category_name(c.category))), Face::Body, Side::Middle);
-            ui.at(ui.w / 2, y + 86 * k, w - 2 * m, 0.88f, RED, tr(c.name), Face::Poster, Side::Middle);
-            ui.paragraph(x + m, y + 114 * k, w - 2 * m, 3, 0.5f, INK, tr(c.order));
+            ui.at(ui.w / 2, y + 54 * k, w - 2 * m, 0.48f, FADED, format(tr("CONTRACT No. %d   -   category: %s"), c.number ? c.number : s.desk.contract + 1, tr(category_name(c.category))), Face::Body, Side::Middle);
+            ui.at(ui.w / 2, y + 86 * k, w - 2 * m, 0.88f, RED, title_of(c), Face::Poster, Side::Middle);
+            ui.paragraph(x + m, y + 114 * k, w - 2 * m, 3, 0.5f, INK, telegram_of(c));
             float line = y + 188 * k;
             const auto row = [&](const char* key, const std::string& value) {
                 ui.at(x + m, line, 122 * k, 0.5f, FADED, key);
@@ -624,15 +648,15 @@ namespace rats::client {
             ui.ribbon(x + w / 2, y - 24 * k, w - 30 * k, 48 * k, RED, CREAM, 0.85f, f.top.info.name);
             if (!f.good) { ui.paragraph(x + 24 * k, y + 50 * k, w - 48 * k, 5, 0.55f, INK, tr("This playthrough is damaged or from a newer version of the game.")); return; }
             const Ledger& book = f.top.ledger;
-            int stars = 0, finished = 0;
-            for (uint8_t s : book.stars) if (s) { finished++; stars += s - 1; }
+            int stars = 0;
+            for (uint8_t s : book.stars) if (s) stars += s - 1;
             char date[32] = "-";
             const std::time_t saved = std::time_t(f.top.info.saved);
             if (const std::tm* t = std::localtime(&saved)) std::strftime(date, sizeof(date), "%Y-%m-%d  %H:%M", t);
             const bool site = f.top.level != BUREAU;
             const std::pair<const char*, std::string> lines[] = {
-                {tr("Place"), site ? tr(contracts()[size_t(f.top.level)].name) : tr("in the bureau")},
-                {site ? tr("Standing") : tr("Contracts"), site ? format("%d / %d", f.top.placed, int(contracts()[size_t(f.top.level)].slots.size())) : format(tr("%d of %d finished"), finished, int(contracts().size()))},
+                {tr("Place"), site ? title_of(contract_at(f.top.level)) : std::string(tr("in the bureau"))},
+                {site ? tr("Standing") : tr("Contracts"), site ? format("%d / %d", f.top.placed, int(contract_at(f.top.level).slots.size())) : finished_text(book)},
                 {tr("Stars"), format("%d", stars)}, {tr("Cash"), trn(book.bulbles, "%d bulble", "%d bulbles")},
                 {tr("Machines"), format("%d", int(pool_of(book).size()))}, {tr("Played"), clock_text(f.top.info.played)}, {tr("Saved"), date}};
             float at = y + 52 * k;
@@ -715,7 +739,7 @@ namespace rats::client {
                 const bool about = d.page == DeskPage::Contracts || d.page == DeskPage::Paper || d.page == DeskPage::Packing;
                 const char* doing = d.signing > 0.0f ? tr("SIGNED. Get your hats.") : d.page == DeskPage::Paper ? tr("reading the contract")
                                   : d.page == DeskPage::Packing ? tr("packing") : d.page == DeskPage::Pool ? tr("MOTOR POOL") : d.page == DeskPage::Shop ? tr("MOTOR SHOP") : "";
-                const std::string first = about ? tr(contracts()[d.contract].name) : *doing ? doing : tr("reading the front page");
+                const std::string first = about ? title_of(contract_at(d.contract)) : *doing ? doing : tr("reading the front page");
                 ui.world_label(BUREAU_SCREEN + glm::vec3(0, 0.35f, 0), 0.45f, LIME, first + (about && *doing ? std::string("\n") + doing : std::string()));
             }
             else

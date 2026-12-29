@@ -22,7 +22,7 @@ namespace rats::client {
             "beacon_base", "beacon_dome", "beacon_beam",
             "bureau", "bureau_desk", "bureau_stool", "bureau_banners", "bureau_carpet", "bureau_map", "bureau_cabinet", "bureau_table",
             "bureau_window", "bureau_door", "bureau_lamp", "bureau_screen",
-            "site_office", "foundation_long", "scaffold", "pine_snow", "snowdrift", "saxaul", "hay",
+            "site_office", "foundation_long", "foundation_tile", "scaffold", "pine_snow", "snowdrift", "saxaul", "hay",
             "pine", "birch", "bush", "rock", "grass", "bridge",
         };
         const char* const SOUNDS[] = {   // same order as rats::Sound

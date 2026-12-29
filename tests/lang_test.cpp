@@ -111,6 +111,7 @@ int main() {
     CHECK(scan("game/client/settings.cpp") > 1);
     for (int k = 0; k < KeyCount; k++) want(key_info(k).name, "key");
     for (const Contract& c : contracts()) { want(c.name, "contract"); want(c.order, "contract"); want(category_name(c.category), "category"); }
+    for (const char* text : order_texts()) want(text, "generated contract");
     for (int i = 0; i < int(Land::Count); i++) want(land_info(Land(i)).name, "land");
     for (int i = 0; i < int(Kind::Count); i++) want(kind_name(Kind(i)), "thing");
     for (int i = 0; i < tune::VEHICLES; i++) want(vehicle_name(i), "vehicle");

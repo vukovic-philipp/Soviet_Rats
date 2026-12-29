@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iomanip>
+#include <limits>
 #include <map>
 #include <sstream>
 
@@ -119,8 +120,13 @@ namespace rats {
                 if (word == "name") top.info.name = printable(l.rest());
                 else if (word == "saved") { if (!(l.in >> top.info.saved)) return false; }
                 else if (word == "played") { if (!(l.in >> top.info.played) || !std::isfinite(top.info.played)) return false; }
-                else if (word == "level") top.level = l.number(BUREAU, contracts_known - 1);
+                else if (word == "level") {
+                    top.level = l.number(BUREAU, std::numeric_limits<int>::max());
+                    if (top.level != BUREAU && !contract_exists(top.level)) l.good = false;
+                }
                 else if (word == "bulbles") top.ledger.bulbles = l.number(0, 2000000000);
+                else if (word == "board") { if (!(l.in >> top.ledger.board)) return false; }
+                else if (word == "orders") top.ledger.orders = l.number(0, 2000000000);
                 else if (word == "owned") top.ledger.owned = uint8_t(l.number(0, 255) | FIRST_FLEET);
                 else if (word == "stars") {
                     const int id = l.number(0, contracts_known - 1);
@@ -213,6 +219,8 @@ namespace rats {
 
         out << "SovietRats " << SAVE_VERSION << "\nname " << printable(info.name) << "\nsaved " << info.saved << "\nplayed " << std::lround(info.played) << '\n';
         out << "level " << level_of(s) << "\nbulbles " << s.ledger.bulbles << "\nowned " << int(s.ledger.owned) << '\n';
+        if (s.ledger.board) out << "board " << s.ledger.board << '\n';
+        if (s.ledger.orders) out << "orders " << s.ledger.orders << '\n';
         for (size_t i = 0; i < contracts().size(); i++)
             if (s.ledger.stars[i]) out << "stars " << i << ' ' << int(s.ledger.stars[i]) - 1 << '\n';
         if (s.bureau) { out << "end\n"; return out.str(); }
@@ -284,7 +292,7 @@ namespace rats {
         if (!parse(text, &in)) return false;
         const int level = in.top.level;
         if (level != BUREAU) {
-            const Contract& c = contracts()[size_t(level)];
+            const Contract& c = contract_at(level);
             clamp_loadout(&in.loadout, c);
             // every mold needs its thing on casters, of the right size
             for (int i = 0; i < in.loadout.molds + in.loadout.wide; i++) {
@@ -300,6 +308,7 @@ namespace rats {
         GameState& s = sim->state;
         s.ledger = in.top.ledger;
         *info = in.top.info;
+        if (!s.ledger.board) s.ledger.board = next_board(uint32_t(info->saved));      // saved before there were boards
         if (level == BUREAU) return true;
 
         while (!s.props.empty()) sim_remove_prop(sim, s.props.back().id);
@@ -384,7 +393,7 @@ namespace rats {
         for (int i : in.parked)
             if (i < VEHICLES && s.vehicles[i].model) physics::body_put_to_rest(&sim->world, sim->vehicles[i].body.body);
 
-        const uint8_t id = s.contract.id;
+        const int32_t id = s.contract.id;
         s.contract = in.contract;
         s.contract.id = id;
         sim->next_id = uint16_t(in.next);

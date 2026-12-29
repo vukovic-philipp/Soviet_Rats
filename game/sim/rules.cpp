@@ -56,7 +56,7 @@ namespace rats {
     // --- the yard ---------------------------------------------------------------------------------
     int level_of(const GameState& s) { return s.bureau ? BUREAU : int(s.contract.id); }
     Land land_of(const GameState& s) { return s.bureau ? Land::Bureau : contract_of(s).land; }
-    const Contract& contract_of(const GameState& s) { return contracts()[std::min(size_t(s.contract.id), contracts().size() - 1)]; }
+    const Contract& contract_of(const GameState& s) { return contract_at(s.contract.id); }
     const Base& base_of(const GameState& s) { return land_info(land_of(s)).base; }
     glm::vec3 spawn_point(const GameState& s, int player) {
         return base_of(s).spawn + glm::vec3(s.bureau ? float(player / 2) * 0.8f : float(player) - 1.5f, 0.0f, s.bureau ? float(player % 2) * -0.7f : 0.0f);
@@ -70,11 +70,13 @@ namespace rats {
                     {"bureau_map", {1.25f, 0, -1.27f}}, {"bureau_cabinet", {2.35f, 0, -1.29f}}, {"bureau_lamp", {-0.2f, 2.23f, 0}},
                     {"bureau_window", {0.0f, 0, 1.28f}}, {"bureau_table", {2.0f, 0, 1.29f}, 1.0f, glm::pi<float>()}, {"bureau_door", {2.97f, 0, 0}}};
         }
-        const Contract& c = contracts()[size_t(level)];
+        const Contract& c = contract_at(level);
         const LandInfo& land = land_info(c.land);
         const Base& b = land.base;
         out = {{"pile_cement", b.cement}, {"rebar_rack", b.rebar}, {"tap", b.tap}, {"tool_rack", rack_at(b)},
-               {"scrap_bin", b.scrap}, {"site_office", b.office}, {foundation_model(c), c.site}};
+               {"scrap_bin", b.scrap}, {"site_office", b.office}};
+        if (c.pads.empty()) out.push_back({foundation_model(c), c.site});
+        for (const glm::vec3& pad : c.pads) out.push_back({"foundation_tile", pad});
         if (land.river) out.push_back({"bridge", bridge_centre()});
         for (const Heap& h : b.heaps) out.push_back({h.kind == Kind::Sand ? "pile_sand" : "pile_gravel", h.pos, h.scale});
         for (const glm::vec3& plot : b.plots) if (plot != c.site) out.push_back({"foundation", plot});
@@ -100,7 +102,7 @@ namespace rats {
             }
             return;
         }
-        const Land where = contracts()[size_t(level)].land;
+        const Land where = contract_at(level).land;
         const std::vector<glm::vec3>& land = terrain_mesh(where).verts;
         std::vector<uint32_t> index(land.size());
         for (size_t i = 0; i < index.size(); i++) index[i] = uint32_t(i);
@@ -267,14 +269,14 @@ namespace rats {
 
     const std::vector<Machine>& machines() {
         static const std::vector<Machine> list = {
-            {"mobile crane", VehicleKind::Crane, 1, 30000, "Lifts anything the bureau has ever cast."},
-            {"cement truck", VehicleKind::Truck, 1, 20000, "Mixes on the way. Do not fall in."},
-            {"excavator", VehicleKind::Digger, 1, 12000, "Four sacks of sand in one scoop."},
-            {"cargo truck", VehicleKind::Cargo, 1, 8000, "Carries panels and molds to the building."},
-            {"long-boom crane", VehicleKind::Crane, 2, 65000, "Reaches 21 metres and winds its rope faster."},
-            {"jumbo cement truck", VehicleKind::Truck, 2, 40000, "Half as much again in the drum, and it turns faster."},
-            {"deep-scoop excavator", VehicleKind::Digger, 2, 30000, "Eight sacks in one scoop, and quicker on its tracks."},
-            {"express cargo truck", VehicleKind::Cargo, 2, 24000, "The same bed with a much larger engine."},
+            {"mobile crane", VehicleKind::Crane, 1, 45000, "Lifts anything the bureau has ever cast."},
+            {"cement truck", VehicleKind::Truck, 1, 30000, "Mixes on the way. Do not fall in."},
+            {"excavator", VehicleKind::Digger, 1, 18000, "Four sacks of sand in one scoop."},
+            {"cargo truck", VehicleKind::Cargo, 1, 12000, "Carries panels and molds to the building."},
+            {"long-boom crane", VehicleKind::Crane, 2, 90000, "Reaches 21 metres and winds its rope faster."},
+            {"jumbo cement truck", VehicleKind::Truck, 2, 60000, "Half as much again in the drum, and it turns faster."},
+            {"deep-scoop excavator", VehicleKind::Digger, 2, 45000, "Eight sacks in one scoop, and quicker on its tracks."},
+            {"express cargo truck", VehicleKind::Cargo, 2, 36000, "The same bed with a much larger engine."},
         };
         return list;
     }

@@ -142,7 +142,7 @@ namespace rats {
             w.u16(slot.prop);
             w.u8(slot.mortared);
         }
-        w.u8(s.contract.id);
+        w.i32(s.contract.id);
         w.f32(s.contract.time);
         w.u8(s.contract.done);
         w.u8(s.contract.stars);
@@ -154,9 +154,13 @@ namespace rats {
         w.u8(s.desk.user);
         w.u8(uint8_t(s.desk.page));
         w.u8(s.desk.row);
-        w.u8(s.desk.contract);
+        w.i32(s.desk.contract);
         w.unit(s.desk.signing / tune::SIGN_SECONDS);
-        if (s.bureau) for (uint8_t stars : s.ledger.stars) w.u8(stars);      // only the computer shows them
+        if (s.bureau) {                                   // only the computer shows them
+            for (uint8_t stars : s.ledger.stars) w.u8(stars);
+            w.u32(s.ledger.board);
+            w.i32(s.ledger.orders);
+        }
         w.i32(s.ledger.bulbles);
         w.u8(s.ledger.owned);
         for (uint8_t m : s.loadout.machine) w.u8(m);
@@ -256,7 +260,7 @@ namespace rats {
             slot.mortared = r.u8() != 0;
             s.slots.push_back(slot);
         }
-        s.contract.id = r.u8();
+        s.contract.id = r.i32();
         s.contract.time = r.f32();
         s.contract.done = r.u8() != 0;
         s.contract.stars = r.u8();
@@ -268,15 +272,19 @@ namespace rats {
         s.desk.user = r.u8();
         s.desk.page = DeskPage(std::min<uint8_t>(r.u8(), uint8_t(DeskPage::Count) - 1));
         s.desk.row = r.u8();
-        s.desk.contract = r.u8();
+        s.desk.contract = r.i32();
         s.desk.signing = r.unit() * tune::SIGN_SECONDS;
-        if (s.bureau) for (uint8_t& stars : s.ledger.stars) stars = std::min<uint8_t>(r.u8(), 4);
+        if (s.bureau) {
+            for (uint8_t& stars : s.ledger.stars) stars = std::min<uint8_t>(r.u8(), 4);
+            s.ledger.board = r.u32();
+            s.ledger.orders = r.i32();
+        }
         s.ledger.bulbles = r.i32();
         s.ledger.owned = r.u8();
         for (uint8_t& m : s.loadout.machine) m = std::min<uint8_t>(r.u8(), 2);
         for (uint8_t* n : {&s.loadout.molds, &s.loadout.wide, &s.loadout.buckets, &s.loadout.trowels}) *n = std::min<uint8_t>(r.u8(), 9);
-        if (s.contract.id >= contracts().size() || s.desk.contract >= contracts().size()) return false;
-        if (s.slots.size() != (s.bureau ? 0 : contracts()[s.contract.id].slots.size())) return false;
+        if (!r.ok() || !contract_exists(s.contract.id) || !contract_exists(s.desk.contract)) return false;
+        if (s.slots.size() != (s.bureau ? 0 : contract_at(s.contract.id).slots.size())) return false;
 
         s.event_seq = r.u32();
         const int events = r.u8();
@@ -581,7 +589,7 @@ namespace rats {
         p->position = start;
         for (uint32_t& v : p->vehicles) v = physics::INVALID_BODY;
         if (level == BUREAU) return true;
-        const Base& base = land_info(contracts()[size_t(level)].land).base;
+        const Base& base = land_info(contract_at(level).land).base;
         for (int i = 0; i < tune::VEHICLES; i++) {
             const std::vector<physics::BoxPart> parts = vehicle_shape(i);
             physics::BoxBodyDesc d;

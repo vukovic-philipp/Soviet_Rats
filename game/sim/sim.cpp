@@ -654,7 +654,9 @@ namespace rats {
                 st.home = RETURN_SECONDS;
                 Ledger& book = sim->state.ledger;
                 book.bulbles += st.pay;
-                book.stars[st.id] = std::max(book.stars[st.id], uint8_t(st.stars + 1));
+                if (is_generated(st.id)) book.orders++;
+                else book.stars[st.id] = std::max(book.stars[st.id], uint8_t(st.stars + 1));
+                book.board = next_board(book.board);           // CON-09: new telegrams wait in the bureau
                 emit(sim, Sound::Fanfare, c.site);
             }
         }
@@ -683,11 +685,16 @@ namespace rats {
         bool level_open(Sim* sim, int level) {
             if (!physics::world_create(&sim->world, physics::WorldConfig{{0.0f, -9.81f, 0.0f}, 4096})) return false;
             GameState& s = sim->state;
-            level = std::min(level, int(contracts().size()) - 1);
+            if (level >= 0 && !contract_exists(level)) level = 0;
             s.bureau = level < 0;
-            s.contract.id = uint8_t(std::max(0, level));
+            s.contract.id = std::max(0, level);
             build_level(&sim->world, level_of(s));
-            if (s.bureau) return true;
+            if (s.bureau) {
+                // the cursor stays on the last contract if that is still on offer
+                const std::vector<int> list = offers_in(s.ledger, contract_at(s.desk.contract).category);
+                if (std::find(list.begin(), list.end(), s.desk.contract) == list.end()) s.desk.contract = list.front();
+                return true;
+            }
 
             physics::world_set_impact_speed(&sim->world, BREAK_MIN_SPEED);
             const Contract& c = contract_of(s);

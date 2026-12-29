@@ -13,27 +13,19 @@ namespace rats {
         constexpr float PITCH = PANEL_PITCH;                  // distance between room centres
         constexpr float SIDE = glm::half_pi<float>();
 
-        int add(Contract& c, Kind kind, float x, float z, float yaw, int storey, std::vector<int> supports = {}) {
-            const float base = c.site.y + yard::FOUNDATION_TOP + float(storey) * STOREY;
-            const float y = kind == Kind::PanelSlab ? base + PANEL_H + SLAB_T / 2 : base + PANEL_H / 2;
-            c.slots.push_back({kind, {c.site.x + x, y, c.site.z + z}, yaw, storey, std::move(supports)});
-            c.storeys = std::max(c.storeys, storey + 1);
-            return int(c.slots.size()) - 1;
-        }
-
         // Rooms first..last of a row of `total`, sharing the walls between them, one slab on each.
         // tall: rats climb the scaffold at the east end and walk through, so those walls have doors.
         std::vector<int> add_floor(Contract& c, int storey, int total, int first, int last, bool tall, const std::vector<int>& below) {
             const float h = PITCH / 2;
             const auto x = [&](int room) { return (float(room) - float(total - 1) / 2.0f) * PITCH; };
             std::vector<int> north, south, cross, roofs;
-            for (int r = first; r <= last; r++) north.push_back(add(c, Kind::PanelWindow, x(r), -h, 0, storey, below));
-            for (int r = first; r <= last; r++) south.push_back(add(c, storey ? Kind::PanelWindow : Kind::PanelDoor, x(r), h, 0, storey, below));
+            for (int r = first; r <= last; r++) north.push_back(add_slot(c, Kind::PanelWindow, x(r), -h, 0, storey, below));
+            for (int r = first; r <= last; r++) south.push_back(add_slot(c, storey ? Kind::PanelWindow : Kind::PanelDoor, x(r), h, 0, storey, below));
             for (int r = first; r <= last + 1; r++)
-                cross.push_back(add(c, tall && r > first ? Kind::PanelDoor : Kind::PanelWall, x(r) - h, 0, SIDE, storey, below));
+                cross.push_back(add_slot(c, tall && r > first ? Kind::PanelDoor : Kind::PanelWall, x(r) - h, 0, SIDE, storey, below));
             for (int r = first; r <= last; r++) {
                 const size_t k = size_t(r - first);
-                roofs.push_back(add(c, Kind::PanelSlab, x(r), 0, 0, storey, {north[k], south[k], cross[k], cross[k + 1]}));
+                roofs.push_back(add_slot(c, Kind::PanelSlab, x(r), 0, 0, storey, {north[k], south[k], cross[k], cross[k + 1]}));
             }
             return roofs;
         }
@@ -47,9 +39,9 @@ namespace rats {
         // One room; the walls clockwise from the north.
         void add_room(Contract& c, Kind north, Kind east, Kind south, Kind west) {
             const float h = PITCH / 2;
-            const int n = add(c, north, 0, -h, 0, 0), s = add(c, south, 0, h, 0, 0);
-            const int w = add(c, west, -h, 0, SIDE, 0), e = add(c, east, h, 0, SIDE, 0);
-            add(c, Kind::PanelSlab, 0, 0, 0, 0, {n, s, w, e});
+            const int n = add_slot(c, north, 0, -h, 0, 0), s = add_slot(c, south, 0, h, 0, 0);
+            const int w = add_slot(c, west, -h, 0, SIDE, 0), e = add_slot(c, east, h, 0, SIDE, 0);
+            add_slot(c, Kind::PanelSlab, 0, 0, 0, 0, {n, s, w, e});
         }
 
         Contract order(const char* name, const char* telegram, Category category, Land land, float minutes, float quality, int pay, glm::vec3 site) {
@@ -62,7 +54,7 @@ namespace rats {
             c.min_quality = quality;
             c.base_pay = pay;
             c.site = site;
-            c.molds = category == Category::Small ? 2 : category == Category::Medium ? 3 : 4;
+            c.molds = molds_for(category);
             return c;
         }
 
@@ -76,10 +68,10 @@ namespace rats {
                 "COMRADES WAIT IN RAIN STOP BUILD SHELTER STOP THREE WALLS ONE ROOF STOP",
                 Category::Small, Land::Meadow, 10, 0.30f, 800, meadow);
             {
-                const int back = add(shelter, Kind::PanelWall, 0, -h, 0, 0);
-                const int left = add(shelter, Kind::PanelWall, -h, 0, SIDE, 0);
-                const int right = add(shelter, Kind::PanelWall, h, 0, SIDE, 0);
-                add(shelter, Kind::PanelSlab, 0, 0, 0, 0, {back, left, right});
+                const int back = add_slot(shelter, Kind::PanelWall, 0, -h, 0, 0);
+                const int left = add_slot(shelter, Kind::PanelWall, -h, 0, SIDE, 0);
+                const int right = add_slot(shelter, Kind::PanelWall, h, 0, SIDE, 0);
+                add_slot(shelter, Kind::PanelSlab, 0, 0, 0, 0, {back, left, right});
             }
             list.push_back(shelter);
 
@@ -122,12 +114,12 @@ namespace rats {
                 "ROAD ARRIVES NEXT DECADE STOP PASSENGERS ALREADY QUEUEING STOP BUILD WIDE SHELTER STOP",
                 Category::Small, Land::Steppe, 16, 0.40f, 2000, steppe);
             {
-                const int b0 = add(nowhere, Kind::PanelWall, -h, -h, 0, 0), b1 = add(nowhere, Kind::PanelWindow, h, -h, 0, 0);
-                const int w = add(nowhere, Kind::PanelWall, -PITCH, 0, SIDE, 0);
-                const int m = add(nowhere, Kind::PanelDoor, 0, 0, SIDE, 0);
-                const int e = add(nowhere, Kind::PanelWall, PITCH, 0, SIDE, 0);
-                add(nowhere, Kind::PanelSlab, -h, 0, 0, 0, {b0, w, m});
-                add(nowhere, Kind::PanelSlab, h, 0, 0, 0, {b1, m, e});
+                const int b0 = add_slot(nowhere, Kind::PanelWall, -h, -h, 0, 0), b1 = add_slot(nowhere, Kind::PanelWindow, h, -h, 0, 0);
+                const int w = add_slot(nowhere, Kind::PanelWall, -PITCH, 0, SIDE, 0);
+                const int m = add_slot(nowhere, Kind::PanelDoor, 0, 0, SIDE, 0);
+                const int e = add_slot(nowhere, Kind::PanelWall, PITCH, 0, SIDE, 0);
+                add_slot(nowhere, Kind::PanelSlab, -h, 0, 0, 0, {b0, w, m});
+                add_slot(nowhere, Kind::PanelSlab, h, 0, 0, 0, {b1, m, e});
             }
             list.push_back(nowhere);
 
@@ -169,19 +161,29 @@ namespace rats {
                 "ONIONS PREFER THE DARK STOP NO WINDOWS STOP WALLS MAY BE CAST IN ONE PIECE STOP BRING THE WIDE MOLD STOP",
                 Category::Medium, Land::Meadow, 18, 0.45f, 3400, meadow);
             {
-                const int n0 = add(depot, Kind::PanelWall, -h, -h, 0, 0), n1 = add(depot, Kind::PanelWall, h, -h, 0, 0);
-                const int s0 = add(depot, Kind::PanelDoor, -h, h, 0, 0), s1 = add(depot, Kind::PanelDoor, h, h, 0, 0);
-                const int w = add(depot, Kind::PanelWall, -PITCH, 0, SIDE, 0);
-                const int m = add(depot, Kind::PanelDoor, 0, 0, SIDE, 0);
-                const int e = add(depot, Kind::PanelWall, PITCH, 0, SIDE, 0);
-                add(depot, Kind::PanelSlab, -h, 0, 0, 0, {n0, s0, w, m});
-                add(depot, Kind::PanelSlab, h, 0, 0, 0, {n1, s1, m, e});
+                const int n0 = add_slot(depot, Kind::PanelWall, -h, -h, 0, 0), n1 = add_slot(depot, Kind::PanelWall, h, -h, 0, 0);
+                const int s0 = add_slot(depot, Kind::PanelDoor, -h, h, 0, 0), s1 = add_slot(depot, Kind::PanelDoor, h, h, 0, 0);
+                const int w = add_slot(depot, Kind::PanelWall, -PITCH, 0, SIDE, 0);
+                const int m = add_slot(depot, Kind::PanelDoor, 0, 0, SIDE, 0);
+                const int e = add_slot(depot, Kind::PanelWall, PITCH, 0, SIDE, 0);
+                add_slot(depot, Kind::PanelSlab, -h, 0, 0, 0, {n0, s0, w, m});
+                add_slot(depot, Kind::PanelSlab, h, 0, 0, 0, {n1, s1, m, e});
                 depot.rooms = 2;
             }
             list.push_back(depot);
             return list;
         }
     }
+
+    int add_slot(Contract& c, Kind kind, float x, float z, float yaw, int storey, std::vector<int> supports) {
+        const float base = c.site.y + yard::FOUNDATION_TOP + float(storey) * STOREY;
+        const float y = kind == Kind::PanelSlab ? base + PANEL_H + SLAB_T / 2 : base + PANEL_H / 2;
+        c.slots.push_back({kind, {c.site.x + x, y, c.site.z + z}, yaw, storey, std::move(supports)});
+        c.storeys = std::max(c.storeys, storey + 1);
+        return int(c.slots.size()) - 1;
+    }
+
+    int molds_for(Category category) { return category == Category::Small ? 2 : category == Category::Medium ? 3 : 4; }
 
     const std::vector<Contract>& contracts() {
         static const std::vector<Contract> list = make_contracts();
@@ -205,7 +207,7 @@ namespace rats {
     std::vector<glm::vec3> scaffold_modules(const Contract& c) {
         std::vector<glm::vec3> out;
         const float x = c.site.x + float(c.rooms) * PITCH / 2 + PANEL_T / 2 + SCAFFOLD_GAP;
-        for (int s = 0; s + 1 < c.storeys; s++) out.push_back({x, c.site.y + yard::FOUNDATION_TOP + float(s) * STOREY, c.site.z});
+        for (int s = 0; s + 1 < c.storeys; s++) out.push_back({x, c.site.y + yard::FOUNDATION_TOP + float(s) * STOREY, c.site.z + c.stairs});
         return out;
     }
 

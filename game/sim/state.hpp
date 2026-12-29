@@ -122,7 +122,7 @@ namespace rats {
     };
 
     struct ContractState {
-        uint8_t id = 0;            // index into contracts()
+        int32_t id = 0;            // see contract_at()
         float time = 0.0f;
         bool done = false;
         uint8_t stars = 0;
@@ -149,7 +149,7 @@ namespace rats {
         uint8_t user = NOBODY;
         DeskPage page = DeskPage::Home;
         uint8_t row = 0;           // chosen line of the page
-        uint8_t contract = 0;      // the one under the cursor
+        int32_t contract = 0;      // the one under the cursor
         float signing = 0.0f;      // seconds until the site is loaded, once signed
     };
 
@@ -158,6 +158,8 @@ namespace rats {
         uint8_t stars[tune::MAX_CONTRACTS] = {};   // best so far + 1, 0 = never finished
         int32_t bulbles = 0;
         uint8_t owned = tune::FIRST_FLEET;         // a bit per entry of machines()
+        uint32_t board = 0;                        // CON-09: decides which generated contracts are on offer
+        int32_t orders = 0;                        // generated contracts finished
     };
 
     enum class Sound : uint8_t { Grab, Throw, Thud, Splash, Pour, Ding, Clunk, Squeak, Click, Jump, Tamp, Buzzer, Fanfare, Splat, Dig, Engine, Horn, Count };

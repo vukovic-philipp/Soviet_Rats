@@ -167,13 +167,29 @@ namespace rats {
         int base_pay = 0;
         glm::vec3 site{0.0f};       // middle of the foundation
         int molds = 2;
-        int rooms = 1;              // in a row, decides foundation and scaffold
+        int rooms = 1;              // in a row, west to east: decides foundation and scaffold
+        float stairs = 0.0f;        // z of the scaffold, from the middle of the building
+        std::vector<glm::vec3> pads;   // a piece of foundation under each room, or none: foundation_model
+        int number = 0;             // CON-09: printed behind the name of a generated one, 0 = written by hand
+        const char* closing = "";   // and the last words of its telegram
         int storeys = 1;
         std::vector<Slot> slots;
     };
 
+    // The ones written by hand. Everything that has the number of a contract asks contract_at, which knows the rest too.
     const std::vector<Contract>& contracts();
     std::vector<int> contracts_in(Category category);
+    int molds_for(Category category);
+    int add_slot(Contract& c, Kind kind, float x, float z, float yaw, int storey, std::vector<int> supports = {});   // its index
+
+    // --- generated contracts (CON-09, orders.cpp) -------------------------------------------------
+    bool is_generated(int id);
+    bool contract_exists(int id);                     // numbers from saves and from the wire
+    const Contract& contract_at(int id);
+    int offer(uint32_t board, Category category, int place);         // number of the contract at this place of a board
+    uint32_t next_board(uint32_t board);
+    std::vector<int> offers_in(const Ledger& book, Category category);   // what the computer lists: new ones first
+    std::vector<const char*> order_texts();           // all names and telegrams, for the translations
     const char* category_name(Category c);
     const char* foundation_model(const Contract& c);
     // ASM-09: one module per storey rats have to climb, at the east end of the building.

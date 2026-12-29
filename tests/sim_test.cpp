@@ -1,7 +1,10 @@
 // Headless checks for the H requirements of docs/GDD.md. Each test names the IDs it covers.
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <set>
+#include <string>
 
 #include <glm/gtc/constants.hpp>
 
@@ -15,6 +18,8 @@ namespace {
     constexpr float WEST = -glm::half_pi<float>();   // yaw facing -X
     constexpr float EAST = glm::half_pi<float>();
     constexpr float PANEL_PITCH = tune::SLAB_W;      // between the middles of two rooms
+
+    constexpr uint32_t PINNED = 2755608318u;                  // of a generated contract, see test_generated_contracts
 
     struct Yard {
         Sim sim;
@@ -1211,7 +1216,9 @@ namespace {
             y.in[0].move_x = y.in[0].move_y = 0.0f;
             y.run(0.1f);
         };
-        const std::vector<int> small = contracts_in(Category::Small), giant = contracts_in(Category::Giant);
+        const std::vector<int> small = contracts_in(Category::Small);
+        const std::vector<int> offered = offers_in(y.s().ledger, Category::Small), giant = offers_in(y.s().ledger, Category::Giant);
+        CHECK(offered.size() == small.size() + tune::OFFERS && is_generated(offered[0]) && offered.back() == small.back());
         // the front page first (BUR-05)
         CHECK(y.s().desk.page == DeskPage::Home && y.s().desk.row == HomeContracts);
         push(0, -1);
@@ -1227,7 +1234,7 @@ namespace {
         CHECK(y.s().desk.contract == small[1]);
         push(0, 1);
         push(0, 1);
-        CHECK(y.s().desk.contract == small.back());
+        CHECK(y.s().desk.contract == offered[tune::OFFERS - 1]);
         push(1, 0);
         push(1, 0);
         CHECK(y.s().desk.contract == giant[0]);
@@ -1245,7 +1252,7 @@ namespace {
         const uint32_t heard = y.s().event_seq;
         y.run(tune::SIGN_SECONDS + 0.2f);
         CHECK(!y.s().bureau && y.s().contract.id == giant[1]);
-        CHECK(y.s().slots.size() == contracts()[size_t(giant[1])].slots.size());
+        CHECK(y.s().slots.size() == contract_at(giant[1]).slots.size());
         CHECK(y.s().event_seq >= heard && y.s().desk.user == NOBODY);
         for (int p = 0; p < 4; p++) CHECK(y.s().players[p].active && glm::distance(y.s().players[p].pos, spawn_point(y.s(), p)) < 0.6f);
 
@@ -1325,6 +1332,153 @@ namespace {
         for (const Land land : {Land::Tundra, Land::Steppe})             // no water there, so nobody drowns
             for (float x = -98.0f; x < 99.0f; x += 3.7f)
                 for (float z = -98.0f; z < 99.0f; z += 3.7f) CHECK(ground_height(land, x, z) >= 0.0f);
+    }
+
+    // Everything about a generated contract that can go wrong on paper, for thousands of them.
+    void test_generated_contracts() {   // CON-07, CON-09, CON-10, ASM-03, ASM-09
+        int cheapest = 1 << 30, across = 0, terraces = 0;
+        for (const int m : shop_of(Ledger{})) cheapest = std::min(cheapest, machines()[size_t(m)].price);
+        std::set<std::string> plans[3];
+        std::set<int> pays;
+        bool lands[3] = {};
+        uint32_t board = 1;
+        constexpr int BOARDS = 400;
+        for (int n = 0; n < BOARDS; n++, board = next_board(board)) {
+            for (int k = 0; k < 3; k++) {
+                std::set<std::string> names;
+                for (int place = 0; place < tune::OFFERS; place++) {
+                    const int id = offer(board, Category(k), place);
+                    CHECK(is_generated(id) && contract_exists(id));
+                    const Contract& c = contract_at(id);
+                    const int before = g_failures, panels = int(c.slots.size());
+                    names.insert(c.name);
+                    pays.insert(c.base_pay);
+                    lands[int(c.land)] = true;
+                    CHECK(c.category == Category(k) && c.number >= 100 && c.closing[0]);
+                    CHECK(int(scaffold_modules(c).size()) == c.storeys - 1);
+                    if (k == 0) CHECK(c.storeys == 1 && panels >= 4 && panels <= 13);
+                    if (k == 1) CHECK(c.storeys <= 2 && panels >= 9 && panels <= 46);
+                    if (k == 2) CHECK(c.storeys >= 3 && c.storeys <= 5 && panels >= 34 && panels <= 130);
+
+                    // pay follows the work, within what hurry, quality and land add
+                    const float each = float(c.base_pay) / float(panels);
+                    CHECK(c.site == yard::DACHA || (each >= 240.0f && each <= 600.0f));
+                    if (k == 0) CHECK(c.base_pay * 3 / 2 < cheapest);
+                    CHECK(c.deadline >= 600.0f && c.deadline <= 4.0f * 3600.0f && c.min_quality >= 0.3f && c.min_quality <= 0.65f);
+                    across += c.site == yard::DACHA;
+
+                    std::string plan;
+                    glm::vec3 low(1e9f), high(-1e9f);
+                    for (int i = 0; i < panels; i++) {
+                        const Slot& a = c.slots[size_t(i)];
+                        plan += char('0' + int(a.kind));
+                        plan += std::to_string(int(std::lround((a.pos.x - c.site.x) * 10))) + "," + std::to_string(int(std::lround((a.pos.z - c.site.z) * 10))) + ";";
+                        low = glm::min(low, a.pos);
+                        high = glm::max(high, a.pos);
+                        for (int s : a.supports) CHECK(s >= 0 && s < i);                    // can be built in this order
+                        CHECK(a.supports.empty() == (a.storey == 0 && a.kind != Kind::PanelSlab));
+                        CHECK(carriers(c, i).size() == a.supports.size());                  // waits for what it stands on, no more
+                        if (a.kind == Kind::PanelSlab) CHECK(a.supports.size() >= 3);
+                        for (int j = 0; j < i; j++) CHECK(glm::distance(a.pos, c.slots[size_t(j)].pos) > 0.9f);
+                    }
+                    plans[k].insert(plan);
+
+                    // from the stairs, or the first room, through doors into every room of every storey
+                    for (int s = 0; s < c.storeys; s++) {
+                        std::vector<glm::vec3> rooms;
+                        for (const Slot& a : c.slots) if (a.storey == s && a.kind == Kind::PanelSlab) rooms.push_back(a.pos);
+                        const auto door = [&](glm::vec3 at) {
+                            for (const Slot& a : c.slots)
+                                if (a.storey == s && a.kind == Kind::PanelDoor && glm::length(glm::vec2(a.pos.x - at.x, a.pos.z - at.z)) < 0.1f) return true;
+                            return false;
+                        };
+                        std::vector<bool> seen(rooms.size(), false);
+                        size_t start = 0;
+                        if (c.storeys > 1) {
+                            const glm::vec3 stair = scaffold_modules(c)[0];
+                            for (size_t i = 0; i < rooms.size(); i++)
+                                if (glm::length(glm::vec2(rooms[i].x - stair.x, rooms[i].z - stair.z)) < 2.0f) start = i;
+                            CHECK(std::fabs(rooms[start].z - stair.z) < 0.01f && door(rooms[start] + glm::vec3(PANEL_PITCH / 2, 0, 0)));
+                        }
+                        std::vector<size_t> open = {start};
+                        seen[start] = true;
+                        while (!open.empty()) {
+                            const size_t at = open.back();
+                            open.pop_back();
+                            for (size_t i = 0; i < rooms.size(); i++)
+                                if (!seen[i] && glm::distance(rooms[i], rooms[at]) < PANEL_PITCH + 0.1f && door((rooms[i] + rooms[at]) * 0.5f)) { seen[i] = true; open.push_back(i); }
+                        }
+                        CHECK(std::find(seen.begin(), seen.end(), false) == seen.end());
+                        if (s) terraces += rooms.size() < size_t(std::count_if(c.slots.begin(), c.slots.end(), [&](const Slot& a) { return a.storey == s - 1 && a.kind == Kind::PanelSlab; }));
+                    }
+
+                    // the building, its foundation and its stairs leave the base alone and stand on level ground
+                    const Base& b = land_info(c.land).base;
+                    const float east = c.storeys > 1 ? 2.3f : 0.8f;
+                    const auto away = [&](glm::vec3 at) {
+                        const float dx = std::max({low.x - 0.8f - at.x, 0.0f, at.x - high.x - east}), dz = std::max({low.z - 0.8f - at.z, 0.0f, at.z - high.z - (c.storeys > 1 ? 3.4f : 0.8f)});
+                        return std::sqrt(dx * dx + dz * dz);
+                    };
+                    if (c.site != yard::DACHA) {
+                        for (int i = 0; i < c.molds; i++) CHECK(away(b.mold_home[i]) > 1.42f);
+                        for (int i = 0; i < tune::VEHICLES; i++) CHECK(away(b.parking[i]) > 3.0f);
+                        for (const glm::vec3& at : {b.cement, b.sand, b.gravel, b.rebar, b.tap, b.scrap, rack_at(b)}) CHECK(away(at) > 1.5f);
+                        for (int p = 0; p < tune::MAX_PLAYERS; p++) CHECK(away(b.spawn + glm::vec3(float(p) - 1.5f, 0, 0)) > 0.5f);
+                    }
+                    for (float x : {low.x - 0.8f, high.x + east})
+                        for (float z : {low.z - 0.8f, high.z + 0.8f}) CHECK(std::fabs(ground_height(c.land, x, z) - c.site.y) < 0.05f);
+
+                    // VEH-02: the ordinary crane, standing 3 m from the north or south front, sets every part from above
+                    for (const Slot& a : c.slots) {
+                        const float up = a.pos.y + 2.4f - BOOM_PIVOT.y, out = std::min(a.pos.z - low.z, high.z - a.pos.z) + 3.0f;
+                        CHECK(std::sqrt(up * up + out * out) < tune::BOOM_MAX);
+                    }
+                    if (g_failures != before) { std::fprintf(stderr, "contract %d (%s, %d panels, land %d)\n", id, c.name, panels, int(c.land)); return; }
+                }
+                CHECK(names.size() == size_t(tune::OFFERS));                                // no board offers the same thing twice
+            }
+        }
+        CHECK(across > 5 && terraces > 100 && lands[0] && lands[1] && lands[2]);
+        CHECK(plans[0].size() > 30 && plans[1].size() > BOARDS * 3 && plans[2].size() > BOARDS * 39 / 10 && pays.size() > 150);
+        for (const int bad : {-1, 14, 1 << 29, 1 << 30 | 3 << 28, 0x7FFFFFFF}) CHECK(!contract_exists(bad));
+
+        // Saved sites name their contract by number: what a number stands for must never change.
+        const Contract& c = contract_at(offer(7, Category::Giant, 1));
+        uint32_t sum = uint32_t(c.base_pay) * 31u + uint32_t(c.deadline) + uint32_t(c.land);
+        for (const Slot& a : c.slots) sum = sum * 16777619u ^ (uint32_t(a.kind) << 20 ^ uint32_t(std::lround(a.pos.x * 50.0f) + 5000) << 8 ^ uint32_t(std::lround(a.pos.z * 50.0f) + 5000));
+        if (sum != PINNED) std::fprintf(stderr, "the pinned contract is now %uu\n", sum);
+        CHECK(sum == PINNED);
+    }
+
+    // The same in the world: nothing starts inside something, the crew gets paid, the board changes, the site survives saving.
+    void test_generated_contracts_are_built() {   // CON-09, SAV-01
+        for (const uint32_t board : {3u, 4u}) for (int k = 0; k < 3; k++) for (int place = 0; place < tune::OFFERS; place++) {
+            const int id = offer(board, Category(k), place);
+            Yard y(id);
+            const Contract& c = contract_at(id);
+            CHECK(y.s().contract.id == id && &contract_of(y.s()) == &c);
+            std::vector<glm::vec3> before;
+            for (const Prop& p : y.s().props) before.push_back(p.pos);
+            y.run(1.0f);
+            for (size_t i = 0; i < before.size(); i++) CHECK(glm::distance(glm::vec2(y.s().props[i].pos.x, y.s().props[i].pos.z), glm::vec2(before[i].x, before[i].z)) < 0.12f);
+            build(y, 0, int(c.slots.size()) - 1, true);
+            if (place == 3) {
+                Sim again;
+                Playthrough info;
+                CHECK(save_read(&again, save_write(y.sim, {"x", 1, 0.0}), &info));
+                CHECK(again.state.contract.id == id && again.state.slots.size() == c.slots.size() && again.state.slots[0].mortared);
+                sim_destroy(&again);
+            }
+            const uint32_t old = y.s().ledger.board;
+            build(y, int(c.slots.size()) - 1, int(c.slots.size()), true);
+            y.run(0.1f);
+            CHECK(y.s().contract.done && standing(y) == int(c.slots.size()));
+            CHECK(y.s().ledger.orders == 1 && y.s().ledger.bulbles == y.s().contract.pay && y.s().contract.pay > c.base_pay);
+            CHECK(y.s().ledger.board != old);
+            CHECK(sim_load(&y.sim, BUREAU));
+            const std::vector<int> list = offers_in(y.s().ledger, c.category);
+            CHECK(std::find(list.begin(), list.end(), id) == list.end() && y.s().desk.contract == list[0]);      // something new
+        }
     }
 
     void test_climbing_the_scaffold() {   // ASM-09
@@ -1731,6 +1885,8 @@ namespace {
         y.park(int(VehicleKind::Cargo), {-14, 0.1f, 18}, 1.2f);
         s.vehicles[int(VehicleKind::Cargo)].beacon = true;
         s.ledger.bulbles = 4321;
+        s.ledger.board = 77;
+        s.ledger.orders = 5;
         s.ledger.owned = 0b11110011;
         s.ledger.stars[2] = 3;
         s.contract.deaths = 2;
@@ -1783,7 +1939,7 @@ namespace {
             CHECK(a.vehicles[i].model == b.vehicles[i].model && a.vehicles[i].beacon == b.vehicles[i].beacon && glm::distance(a.vehicles[i].pos, b.vehicles[i].pos) < 0.001f);
         CHECK(b.vehicles[1].mixer.count[IngSand] == 3 && b.vehicles[2].loads == 5 && b.vehicles[2].load == Kind::Gravel);
         CHECK(b.vehicles[0].hoist.attached == load && b.contract.deaths == 2 && std::fabs(b.contract.time - a.contract.time) < 0.01f);
-        CHECK(b.ledger.owned == a.ledger.owned && b.ledger.bulbles == 4321);
+        CHECK(b.ledger.owned == a.ledger.owned && b.ledger.bulbles == 4321 && b.ledger.board == 77 && b.ledger.orders == 5);
         CHECK(save_write(again, {"Olga's brigade", 1766900000, 754.0}) == text);          // nothing got lost on the way
 
         // what lay still goes on lying still, even a panel that only leans somewhere
@@ -1890,7 +2046,7 @@ int main(int argc, char** argv) {
         T(test_wide_parts), T(test_loadout), T(test_motor_shop), T(test_saves), T(test_damaged_saves),
         T(test_terrain), T(test_run_over), T(test_seats), T(test_bridge), T(test_site_road), T(test_beacons), T(test_mold_on_the_truck), T(test_mobile_molds),
         T(test_loading_the_truck_by_paw), T(test_hitboxes_match_the_models),
-        T(test_bureau), T(test_back_to_the_bureau), T(test_categories_and_lands), T(test_climbing_the_scaffold),
+        T(test_bureau), T(test_back_to_the_bureau), T(test_categories_and_lands), T(test_climbing_the_scaffold), T(test_generated_contracts), T(test_generated_contracts_are_built),
         T(test_crane_reaches_the_fifth_floor), T(test_crashes_break_the_building), T(test_collapse)};
     int n = 0;
     for (const auto& t : tests) {
