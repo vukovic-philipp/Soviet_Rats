@@ -858,6 +858,23 @@ namespace {
         }
     }
 
+    void test_seats() {   // VEH-01: where the driver looks does not turn the seat, the excavator's house does
+        Yard y;
+        y.drive(int(VehicleKind::Digger));
+        const auto ahead = [&](int k) { return vehicle_seat(y.s(), k) * glm::vec3(0, 0, -1); };
+        const glm::vec3 before = ahead(2);
+        const glm::vec3 eye = vehicle_eye(y.s(), 2);
+        y.in[0].yaw = 2.5f;
+        y.in[0].pitch = 0.6f;
+        y.run(1.0f);
+        CHECK(std::fabs(y.s().players[0].yaw - 2.5f) < 0.01f);
+        CHECK(glm::distance(ahead(2), before) < 0.02f && glm::distance(vehicle_eye(y.s(), 2), eye) < 0.02f);
+        y.s().vehicles[2].swing = EAST;
+        CHECK(glm::dot(ahead(2), y.s().vehicles[2].rot * glm::vec3(1, 0, 0)) > 0.99f);
+        y.s().vehicles[0].swing = EAST;                                // the crane's boom turns behind the cab
+        CHECK(glm::dot(ahead(0), y.s().vehicles[0].rot * glm::vec3(0, 0, -1)) > 0.99f);
+    }
+
     void test_run_over() {   // DTH-02
         Yard y(0, 2);
         y.park(1, {-5.0f, 0.1f, 8.0f}, EAST);                          // a clear lane in front of the parked ones
@@ -1852,7 +1869,7 @@ int main(int argc, char** argv) {
         T(test_things_hang_from_where_they_are_held), T(test_panel_needs_two), T(test_dispenser_and_scrap), T(test_debris_container), T(test_vehicles_wait_at_the_container), T(test_tool_rack), T(test_site_fence),
         T(test_snap_and_order), T(test_mortar_and_loose_panels), T(test_knockdown), T(test_players_come_and_go),
         T(test_wide_parts), T(test_loadout), T(test_motor_shop), T(test_saves), T(test_damaged_saves),
-        T(test_terrain), T(test_run_over), T(test_bridge), T(test_site_road), T(test_beacons), T(test_mold_on_the_truck), T(test_mobile_molds),
+        T(test_terrain), T(test_run_over), T(test_seats), T(test_bridge), T(test_site_road), T(test_beacons), T(test_mold_on_the_truck), T(test_mobile_molds),
         T(test_loading_the_truck_by_paw), T(test_hitboxes_match_the_models),
         T(test_bureau), T(test_back_to_the_bureau), T(test_categories_and_lands), T(test_climbing_the_scaffold),
         T(test_crane_reaches_the_fifth_floor), T(test_crashes_break_the_building), T(test_collapse)};

@@ -94,7 +94,7 @@ namespace rats::client {
             return {cheering ? "cheer" : "idle", 1.0f};
         }
 
-        void draw_rat(Painter& p, int index, const Player& player, const Prop* held, bool cheering, float dt) {
+        void draw_rat(Painter& p, const GameState& s, int index, const Player& player, const Prop* held, bool cheering, float dt) {
             const renderer::RegisteredModel* model = renderer::assets_find_model(&p.e->assets, "rat");
             if (!model || !model->skeleton) return;
             const anim::Skeleton& bones = *model->skeleton;
@@ -127,8 +127,18 @@ namespace rats::client {
 
             // looks where the player looks, and reaches there with a load
             const int head = anim::find_joint(bones, "head");
+            const bool seated = !down && player.vehicle < tune::VEHICLES;
+            const glm::quat seat = seated ? vehicle_seat(s, player.vehicle) : glm::quat(1, 0, 0, 0);
+            float look = 0.0f;
+            if (seated) {
+                // VEH-01: the body sits still, only the head turns, as far as a neck allows. Eased, because it has
+                // to change sides when the view passes behind the back.
+                const glm::vec3 ahead = seat * glm::vec3(0, 0, -1);
+                look = glm::clamp(std::remainder(player.yaw - std::atan2(ahead.x, -ahead.z), glm::two_pi<float>()), -1.25f, 1.25f);
+            }
+            a.look = seated && !p.app->options.staged() ? a.look + (look - a.look) * (1.0f - std::exp(-10.0f * dt)) : look;
             if (!down) {
-                pose[size_t(head)].rot = pose[size_t(head)].rot * about(X, glm::clamp(player.pitch, -0.7f, 0.7f));
+                pose[size_t(head)].rot = pose[size_t(head)].rot * yaw_quat(a.look) * about(X, glm::clamp(player.pitch, -0.7f, 0.7f));
                 if (held)
                     for (const char* arm : {"arm.L", "arm.R"}) {
                         glm::quat& q = pose[size_t(anim::find_joint(bones, arm))].rot;
@@ -141,6 +151,10 @@ namespace rats::client {
 
             glm::vec3 root = player.pos - glm::vec3(0, tune::RAT_FEET, 0);
             glm::quat facing = yaw_quat(player.yaw);
+            if (seated) {                                    // leans with the vehicle on a slope
+                facing = seat;
+                root = vehicle_eye(s, player.vehicle) - seat * glm::vec3(0, tune::RAT_EYE + tune::RAT_FEET, 0);
+            }
             glm::vec3 stretch(1.0f);
             if (down) {
                 facing = facing * about(X, glm::half_pi<float>());
@@ -646,7 +660,7 @@ namespace rats::client {
             const Prop* held = find_prop(s, player.held);
             const bool own_eyes = i == app->local && player.dead <= 0.0f && app->mode != Mode::Menu && glm::distance(app->camera, player.pos) < 1.2f + (s.desk.user == i ? 2.0f : 0.0f);
             if (own_eyes) draw_own_arms(p, player, held);
-            else draw_rat(p, i, player, held, s.contract.done && s.contract.stars > 0, dt);
+            else draw_rat(p, s, i, player, held, s.contract.done && s.contract.stars > 0, dt);
         }
     }
 }

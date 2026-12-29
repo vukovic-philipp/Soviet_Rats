@@ -397,6 +397,10 @@ namespace rats {
             default: return from_vehicle(v, yaw_quat(v.swing) * glm::vec3(-0.45f, 1.85f, -0.15f));
         }
     }
+    glm::quat vehicle_seat(const GameState& s, int i) {
+        const Vehicle& v = s.vehicles[i];
+        return VehicleKind(i) == VehicleKind::Digger ? v.rot * yaw_quat(v.swing) : v.rot;
+    }
     glm::vec3 vehicle_closest(const Vehicle& v, int i, glm::vec3 p) {
         return from_vehicle(v, closest_in(vehicle_shape(i), glm::inverse(v.rot) * (p - v.pos)));
     }

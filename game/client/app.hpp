@@ -55,6 +55,7 @@ namespace rats::client {
     };
 
     struct RatAnim {
+        float look = 0.0f;                 // at the wheel: how far the head is turned to the side
         anim::Animator body, arms;
         float busy = 0.0f;                 // how much the arms follow their own clip
         std::vector<float> arm_mask;

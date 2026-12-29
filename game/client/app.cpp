@@ -176,6 +176,17 @@ namespace rats::client {
             const std::string& view = app->options.view;
             if (view == "beacon" || view == "haul")
                 for (Vehicle& v : sim.state.vehicles) v.beacon = true;
+            if (view == "driver") {                    // two drivers looking opposite ways
+                const float looks[tune::VEHICLES] = {-0.55f, 1.2f, 0.0f, 0.0f};
+                for (int i = 0; i < 2; i++) {
+                    sim.state.players[i].vehicle = uint8_t(i);
+                    sim.state.vehicles[i].driver = uint8_t(i);
+                    PlayerInput in;
+                    in.yaw = looks[i];
+                    sim_set_input(&sim, i, in);
+                }
+                for (int i = 0; i < 10; i++) sim_step(&sim);
+            }
             if (view == "cab" || view == "crane" || view == "seat" || view == "haul") {
                 PlayerInput in;
                 Player& me = sim.state.players[0];
@@ -469,7 +480,8 @@ namespace rats::client {
                 {"bureau", {2.2f, 1.75f, 0.9f}, {-1.6f, 0.8f, -0.35f}}, {"tundra", {15, 11, 21}, {-3, 1, -1}}, {"steppe", {18, 9, 26}, {-1, 3, 3}},
                 {"giant", {17, 10, 27}, {-3, 5.5f, 0}}, {"climb", {17.5f, 7.5f, 8.5f}, {10, 4.5f, 1}}, {"crash", {17, 9, 19}, {5, 5, 0}},
                 {"container", {-1.5f, 2.3f, 7.0f}, {4.0f, 0.4f, 13.5f}},
-                {"wide", {-1.0f, 5.2f, 13.5f}, {2.6f, 0.9f, 2.0f}}, {"rats", {5.0f, 1.25f, 11.0f}, {5.5f, 0.45f, 8.0f}}, {"rack", {-4.3f, 1.5f, 11.6f}, {-5.6f, 0.95f, 14.4f}}};
+                {"wide", {-1.0f, 5.2f, 13.5f}, {2.6f, 0.9f, 2.0f}}, {"rats", {5.0f, 1.25f, 11.0f}, {5.5f, 0.45f, 8.0f}}, {"rack", {-4.3f, 1.5f, 11.6f}, {-5.6f, 0.95f, 14.4f}},
+                {"driver", {-12.1f, 2.4f, 8.6f}, {-12.1f, 1.7f, 12.4f}}};
             for (const auto& shot : shots) {
                 if (app->options.view != shot.name) continue;
                 const glm::vec3 d = glm::normalize(shot.at - shot.eye);

@@ -92,6 +92,7 @@ namespace rats {
     std::vector<physics::BoxPart> vehicle_shape(int vehicle);
     std::vector<physics::WheelDesc> vehicle_wheels(int vehicle);
     glm::vec3 vehicle_eye(const GameState& s, int vehicle);      // the driver's eyes
+    glm::quat vehicle_seat(const GameState& s, int vehicle);     // where the seat faces; the digger's turns with its house
     glm::vec3 vehicle_closest(const Vehicle& v, int vehicle, glm::vec3 p);
     glm::vec3 boom_tip(const Vehicle& v);                        // mobile crane
     glm::vec3 chute_tip(const Vehicle& v);                       // cement truck

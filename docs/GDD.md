@@ -223,7 +223,7 @@ hilly landscape of `WORLD_HALF` metres each way.
 
 | ID | Requirement | Pri | Check |
 |---|---|---|---|
-| VEH-01 | Wheeled or tracked physics vehicles, one driver each. **Third-person** camera circling the vehicle with the mouse; it turns along with the vehicle and its boom or arm, and moves in when something static is behind it. Throw switches between driving and the tool. | MUST | H (driving), P (camera) |
+| VEH-01 | Wheeled or tracked physics vehicles, one driver each. **Third-person** camera circling the vehicle with the mouse; it turns along with the vehicle and its boom or arm, and moves in when something static is behind it. The driver sits still and faces the way the seat does; only the head follows the view. Throw switches between driving and the tool. | MUST | H (driving), P (camera) |
 | VEH-02 | **Mobile crane.** Boom swings, luffs and extends; same cable and hooking as ASM-04; the chassis feels the load. It reaches over a fifth storey; a long boom swings slower (`BOOM_TIP_SPEED`), and the camera rises with the hook. | MUST | H |
 | VEH-03 | **Cement truck.** The only mixer, `TRUCK_CAPACITY` ingredients; loaded through the hopper at the back by paw or excavator. | MUST | H |
 | VEH-04 | Its chute swings and pours straight into a mold or bucket below. | MUST | H |
