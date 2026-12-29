@@ -444,6 +444,14 @@ namespace spaghetti::physics {
         w->impl->sys.GetBodyInterface().AddForce(JPH::BodyID(handle), JPH::Vec3(f.x, f.y, f.z), JPH::RVec3(p.x, p.y, p.z));
     }
 
+    bool body_awake(World* w, uint32_t handle) {
+        return w->impl->sys.GetBodyInterface().IsActive(JPH::BodyID(handle));
+    }
+
+    void body_put_to_rest(World* w, uint32_t handle) {
+        w->impl->sys.GetBodyInterface().DeactivateBody(JPH::BodyID(handle));
+    }
+
     void body_activate(World* w, uint32_t handle) {
         w->impl->sys.GetBodyInterface().ActivateBody(JPH::BodyID(handle));
     }

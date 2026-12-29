@@ -1715,12 +1715,34 @@ namespace {
         CHECK(b.ledger.owned == a.ledger.owned && b.ledger.bulbles == 4321);
         CHECK(save_write(again, {"Olga's brigade", 1766900000, 754.0}) == text);          // nothing got lost on the way
 
+        // what lay still goes on lying still, even a panel that only leans somewhere
+        std::vector<uint16_t> resting;
+        for (const Prop& p : a.props)
+            if (!(p.flags & (PropSlotted | PropHung | PropOnCrane)) && !physics::body_awake(&y.sim.world, y.sim.bodies[p.id].handle)) resting.push_back(p.id);
+        CHECK(!resting.empty());
+        for (uint16_t id : resting) CHECK(!physics::body_awake(&again.world, again.bodies[id].handle));
+
         // both go on, and nothing jumps
         sim_add_player(&again, "tester");
         for (int i = 0; i < 120; i++) { sim_step(&y.sim); sim_step(&again); }
         same(0.1f);
+        for (uint16_t id : resting) CHECK(glm::distance(find_prop(a, id)->pos, find_prop(b, id)->pos) < 0.005f);
         CHECK(b.molds[0].cure > 0.25f && b.vehicles[0].hoist.attached == load);
         CHECK(sim_spawn_prop(&again, Kind::Cement, {0, 3, 16}) == sim_spawn_prop(&y.sim, Kind::Cement, {0, 3, 16}));
+        sim_destroy(&again);
+
+        // resting is not frozen: a push wakes it
+        CHECK(save_read(&again, text, &info));
+        const uint16_t sleeper = resting.front();
+        physics::body_add_impulse_at(&again.world, again.bodies[sleeper].handle, glm::vec3(0, 400.0f, 0), find_prop(again.state, sleeper)->pos);
+        const float height = find_prop(again.state, sleeper)->pos.y;
+        for (int i = 0; i < 10; i++) sim_step(&again);
+        CHECK(find_prop(again.state, sleeper)->pos.y > height + 0.05f);
+        sim_destroy(&again);
+        // a save from before there was such a line still loads
+        const size_t from = text.find("resting"), to = text.find("drum ");
+        CHECK(from < to && to != std::string::npos);
+        CHECK(save_read(&again, std::string(text).erase(from, to - from), &info));
         sim_destroy(&again);
 
         // in the bureau there is only the ledger

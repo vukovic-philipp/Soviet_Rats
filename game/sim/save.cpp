@@ -44,6 +44,7 @@ namespace rats {
             std::map<int, std::pair<int, bool>> slots;      // slot: prop, mortared
             SavedMold molds[MOLDS];
             SavedVehicle vehicles[VEHICLES];
+            std::vector<int> resting, parked;               // things and vehicles that lay or stood still
             Mixer mixer;
             int loads = 0;
             Kind load = Kind::Sand;
@@ -177,6 +178,9 @@ namespace rats {
                     v.reach = l.real(0.0f, HEAVY_BOOM_MAX);
                     v.beacon = l.number(0, 1);
                     v.known = true;
+                } else if (word == "resting" || word == "parked") {
+                    std::vector<int>& list = word == "parked" ? out->parked : out->resting;
+                    while (!(l.in >> std::ws).eof() && l.good && list.size() < MAX_SAVED_PROPS) list.push_back(l.number(0, 65535));
                 } else if (word == "drum") {
                     Mixer& m = out->mixer;
                     m.state = MixerState(l.number(0, int(MixerState::Ready)));
@@ -243,6 +247,17 @@ namespace rats {
             turn(v.rot);
             out << ' ' << v.swing << ' ' << v.lift << ' ' << v.reach << ' ' << v.beacon << '\n';
         }
+        // Without this, everything would settle anew after loading, and what only just leans somewhere would slip.
+        physics::World* world = const_cast<physics::World*>(&sim.world);
+        out << "resting";
+        for (const Prop& p : s.props) {
+            const auto body = sim.bodies.find(p.id);
+            if (body != sim.bodies.end() && !(p.flags & (PropSlotted | PropHung | PropHeld | PropOnCrane)) && !physics::body_awake(world, body->second.handle)) out << ' ' << p.id;
+        }
+        out << "\nparked";
+        for (int i = 0; i < VEHICLES; i++)
+            if (s.vehicles[i].model && !physics::body_awake(world, sim.vehicles[i].body.body)) out << ' ' << i;
+        out << '\n';
         const Mixer& drum = s.vehicles[int(VehicleKind::Truck)].mixer;
         out << "drum " << int(drum.state);
         for (uint8_t n : drum.count) out << ' ' << int(n);
@@ -361,6 +376,14 @@ namespace rats {
                 h.hook = load->pos + load->rot * in.grip;
             }
         }
+        // last, because placing things wakes them
+        for (int id : in.resting) {
+            const Prop* p = find_prop(s, uint16_t(id));
+            if (p && !(p->flags & (PropSlotted | PropHung | PropOnCrane))) physics::body_put_to_rest(&sim->world, sim->bodies[p->id].handle);
+        }
+        for (int i : in.parked)
+            if (i < VEHICLES && s.vehicles[i].model) physics::body_put_to_rest(&sim->world, sim->vehicles[i].body.body);
+
         const uint8_t id = s.contract.id;
         s.contract = in.contract;
         s.contract.id = id;

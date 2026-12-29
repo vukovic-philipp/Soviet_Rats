@@ -60,6 +60,9 @@ namespace spaghetti::physics {
     // Force (N) applied at a world space point for the next step. Wakes the body.
     void body_add_force_at(World* w, uint32_t handle, glm::vec3 force, glm::vec3 world_point);
     void body_activate(World* w, uint32_t handle);
+    // At rest: the solver leaves it alone until something touches or pushes it. Static bodies are never awake.
+    bool body_awake(World* w, uint32_t handle);
+    void body_put_to_rest(World* w, uint32_t handle);
     // Impulses change the velocity at once, so several pulls on one body can be solved one after another.
     void body_add_impulse_at(World* w, uint32_t handle, glm::vec3 impulse, glm::vec3 world_point);
     void body_add_angular_impulse(World* w, uint32_t handle, glm::vec3 impulse);

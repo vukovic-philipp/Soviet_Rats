@@ -181,7 +181,7 @@ The number is the contract's place in `contracts()` (`game/sim/contracts.cpp`) p
 
 | ID | Requirement | Pri | Check |
 |---|---|---|---|
-| SAV-01 | A **playthrough** is one bureau with its ledger and the site it is working on. Saved with it: every thing and where it lies, the building and its mortar, what is in molds, drum and buckets, vehicles, the load on the hook, time and deaths. Not saved: rats (they start at the spawn) and what they hold (it falls). | MUST | H |
+| SAV-01 | A **playthrough** is one bureau with its ledger and the site it is working on. Saved with it: every thing, where it lies and whether it lies still, the building and its mortar, what is in molds, drum and buckets, vehicles, the load on the hook, time and deaths. Not saved: rats (they start at the spawn) and what they hold (it falls). | MUST | H |
 | SAV-02 | Saves are text (`game/sim/save.cpp`) with a version. Damaged ones and those of a newer version are refused with a message, never loaded in part. | MUST | H |
 | SAV-03 | They lie in `userData/Playtroughs/<name>.sav`, one file each; `userData/settings.cfg` is beside them (UI-02). `userData` is the folder of that name beside the game if there is one, otherwise in the user's data folder; `--user-data` names another. Ledgers and settings of older versions are taken over once, their files stay. | MUST | P |
 | SAV-04 | The host saves by itself: on arriving in the bureau or on a site, when something is earned or bought, every `AUTOSAVE_SECONDS`, and on leaving. The pause screen saves on demand. Guests save nothing. | MUST | P |
