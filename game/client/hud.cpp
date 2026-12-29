@@ -887,7 +887,7 @@ namespace rats::client {
         }
 
         if (app->show_help && !s.bureau) {
-            const std::string help = tr("1. Cement truck, hopper at the back: 1 cement, 2 sand, 2 gravel, 1 water\n"
+            std::string help = tr("1. Cement truck, hopper at the back: 1 cement, 2 sand, 2 gravel, 1 water\n"
                                "2. Start the drum, then pour from the chute or fill buckets there\n"
                                "3. Mold: drop in rebar, then 2 buckets of concrete\n"
                                "4. Jump on it, open the steam, demold\n"
@@ -895,6 +895,11 @@ namespace rats::client {
                                "6. Scoop mortar with a trowel and fling it at the yellow marks\n"
                                "Loads that crash into the building knock parts out, mortar or not.\n"
                                "Heavy things kill. F1 hides this   F5 respawn   Esc menu");
+            if (!contract_of(s).lamps.empty()) {               // after the six steps
+                size_t at = 0;
+                for (int i = 0; i < 6 && at != std::string::npos; i++) at = help.find('\n', at + 1);
+                if (at != std::string::npos) help.insert(at, std::string("\n") + tr("7. Hang lamps, run cables to them from the drum, then the main switch. Power bites!"));
+            }
             help_card(ui, with_keys(help));
         }
         if (app->mode == Mode::Hosting && !app->options.staged())

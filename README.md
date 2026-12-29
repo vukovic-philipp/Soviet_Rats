@@ -3,7 +3,7 @@
 A physics co-op game for 2 to 4 rats in hard hats who build prefabricated apartment blocks for the
 **Soviet Onion**, an invented state with a great many onions and very little patience.
 
-You see the yard through a rat's eyes, and your vehicle from outside. Mix concrete, reinforce the mold, pour, stamp out the bubbles, steam it, crane the panel into place, mortar it.
+You see the yard through a rat's eyes, and your vehicle from outside. Mix concrete, reinforce the mold, pour, stamp out the bubbles, steam it, crane the panel into place, fling mortar into the joints, hang the lamps and throw the main switch.
 
 ![The build site](docs/screenshot.png)
 
@@ -81,7 +81,11 @@ continues, starts, loads or deletes playthroughs. They lie in the folder `userDa
    Molds have casters: grab one to push it, or put it on a truck and cast where you build.
    The **wide mold** (2x1) takes four buckets and casts two neighbouring panels in one piece.
 6. Pull the mold lever to demold. Drag the panel together, or lift it with the mobile crane, into a blue ghost.
-7. Take a trowel from the rack on the blue container (the buckets are there too) and press **E** on the panel.
+7. Take a trowel from the rack on the blue container (the buckets are there too), press **E** at the mortar tub beside it and fling
+   the mortar at the yellow marks with the **right mouse button**: a panel holds once all its joints are full. When the tub runs low, throw in
+   1 cement, 2 sand and a bucket of water and swirl the trowel around in it. Mortar also sticks to faces.
+8. Some buildings want light. Take a lamp from the crate and let go of it under the ceiling, press **E** at the drum for a cable, drag it in
+   and press **E** at the lamp; cables also run from lamp to lamp. Then throw the main switch. Never hold a plug while the power is on.
 
 ## Weight
 

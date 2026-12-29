@@ -1,6 +1,6 @@
 # Soviet Rats - Game Design Document
 
-Version 0.13 · 2026-12-29
+Version 0.14 · 2026-12-29
 
 This document is the single source of truth for what the game is. It is written to be worked from by AI agents
 as well as people. `AGENTS.md` says how to build and test. This file says what to build.
@@ -48,7 +48,7 @@ The only borrowed idea is the architecture: mass-produced five-storey panel hous
 
 ```
 bureau: choose and sign a contract (BUR) -> site is loaded -> read order -> [ load mold with rebar -> mix concrete -> pour -> tamp -> cure -> demold ]
-                              -> haul panel -> place in slot -> fling mortar into the joints -> state inspection -> pay + stars
+                              -> haul panel -> place in slot -> fling mortar into the joints -> hang lamps, run cables, power on (ELE) -> state inspection -> pay + stars
                               -> back to the bureau
 ```
 
@@ -139,7 +139,7 @@ Module size: width `PANEL_W`, height `PANEL_H`, thickness `PANEL_T`.
 | ASM-03 | A slot is only open when the slots supporting it are filled (slab needs the walls below; upper walls need the slab: in generated buildings the slabs they stand on, in the others the whole floor). | MUST | H |
 | ASM-04 | **Cable and hook** of the mobile crane (VEH-02), the only crane. Grab hooks or releases, Rotate steers the load by quarter turns. Loads swing. Everything but hand tools has lifting points: the middle one carries it level, the ones at the edges lift only that side. Rats can guide a hanging load by paw. | MUST | H |
 | ASM-05 | A placed panel is **loose** until mortared: every joint of it needs mortar (ASM-12). | SHOULD | H |
-| ASM-06 | Mortared panels hold unless ASM-07 breaks them. The contract completes when every slot is filled and mortared (the free yard never does). | MUST | H |
+| ASM-06 | Mortared panels hold unless ASM-07 breaks them. The contract completes when every slot is filled and mortared and every lamp burns (ELE-06); the free yard never does. | MUST | H |
 | ASM-07 | **Crash damage.** Anything not held by paws, above all a load on the crane, that runs into a placed part knocks it out if the energy of the blow, 1/2 m v2 of the speed towards the part, reaches its strength: `BREAK_LOOSE`, `BREAK_LOADED` (loose, but another part rests on it) or `BREAK_MORTARED`. Speed from above counts only `BREAK_FROM_ABOVE`, so that setting a load down is safe. The part becomes an ordinary physical thing again, is pushed over in the direction of the blow, and its mortar is gone. | MUST | H |
 | ASM-08 | **Collapse.** Parts that lose their footing come down too, mortared or not, storey by storey: a slab needs more than half of the walls it lies on, an upper wall needs a slab under it. A fallen part fits into a slot again once somebody has held or hoisted it. | MUST | H |
 | ASM-10 | **Wide parts** replace two separate parts of the same type that stand or lie next to each other in a row. Both slots must be open and empty. The part fills both, holds once the joints of both have mortar (there is none where it goes on in the middle), and knocked out it leaves both. | MUST | H |
@@ -155,12 +155,28 @@ By paw and trowel only, no vehicle is needed.
 | ASM-12 | **Flinging.** Use at the tub loads the trowel in the paws with up to `TROWEL_DOLLOPS`. Throw flings one of them; it flies in an arc, sticks where it lands and fills every joint within `MORTAR_SPLASH`, also those of the neighbours. Walls have joints at both ends and the foot (doors: no foot), slabs on every wall they lie on. Yellow marks show the open ones to whoever holds a trowel. An empty trowel is thrown as before. | MUST | H (rules), P (fun) |
 | ASM-13 | Mortar in the face covers the eyes for `MUD_SECONDS`. It hurts nobody. | SHOULD | H (hit), P (looks) |
 
+### 5.6 Electricity
+
+By paw only, no vehicle is needed. Contracts say which ceilings want a lamp; on those sites a post with the main switch, a cable
+drum and a crate of lamps stand west of the building.
+
+| ID | Requirement | Pri | Check |
+|---|---|---|---|
+| ELE-01 | **Lamp places.** A contract can ask for lamps under some of its slabs, at least one on every storey, at most `MAX_LAMPS`. The switch post, drum and crate are only there if it does, on level ground and clear of everything else. | MUST | H |
+| ELE-02 | **Hanging.** Use at the crate takes a lamp. Let go of, or thrown, within `LAMP_SNAP` of a free place under a placed slab, it clicks in. Whoever carries one sees the free places. | MUST | H (rules), P (looks) |
+| ELE-03 | **Cables.** Use with empty paws at the drum or at a hanging lamp takes the end of a new cable; Use at another lamp plugs it in. A plug that comes to a lamp by itself (thrown, dropped) within `PLUG_SNAP` plugs in too. Lamps can be joined one after the other; everything joined to the mains in any way has power. Use at the drum winds a cable up again. At most `LOOSE_CABLES` loose ends at a time: taking one more winds up the oldest that nobody holds. | MUST | H |
+| ELE-04 | **Laying.** A cable goes round corners: it bends where the plug was last in sight and straightens on the way back. It is `CABLE_LENGTH` long along its bends; at its end it holds the plug back and tears it from the paws of whoever goes on. A plug or lamp caught behind something is drawn in to the rat instead of slipping away. | MUST | H |
+| ELE-05 | **Shocks.** Whoever holds the plug of a cable with power on it, also when a friend throws the switch meanwhile, is knocked down and drops it. Nobody dies of it. So switch off first, or throw the plug. A live plug sparks and has a sign. | MUST | H (rules), P (looks) |
+| ELE-06 | **Main switch.** Use toggles it. The contract completes only while every lamp burns. If a ceiling comes down its lamp falls too, the cables that ended there have loose ends again, and what hung on it goes dark. | MUST | H |
+| ELE-07 | About half of the generated contracts want lamps, never those across the river: one per storey and up to 1 / 2 / 3 more (small / medium / giant). Each adds `PAY_LAMP` and `LAMP_SECONDS`, rounded up to minutes. Numbers from before there were lamps mean what they always did. | MUST | H |
+| ELE-08 | Burning lamps light up the rooms around them (the three nearest to the camera). | SHOULD | P |
+
 ## 6. Contract mode
 
 | ID | Requirement | Pri | Check |
 |---|---|---|---|
 | CON-01 | The contract is chosen and signed in the bureau (BUR-02 to BUR-04). Each has a plan, a deadline, a minimum average quality, a base pay. | MUST | H |
-| CON-02 | A HUD order slip shows remaining panels per type, time left and current average quality. | MUST | P |
+| CON-02 | A HUD order slip shows remaining panels per type, lamps, time left and current average quality. | MUST | P |
 | CON-03 | Missing the deadline does not end the contract; pay drops by `LATE_PENALTY_PER_MIN`. | MUST | H |
 | CON-04 | Inspection on completion: 0-3 onion stars from quality and time, pay in **bulbles**, a telegram from the Ministry. | MUST | H |
 | CON-05 | The ledger, best stars per contract, bulbles and machines, belongs to a playthrough and is saved with it on the host (SAV-01). | SHOULD | H |
@@ -194,7 +210,7 @@ The ones written by hand. The number is the contract's place in `contracts()` (`
 | 3 | Communal Stairwell Block A | medium | meadow | 2 rooms side by side, roof | 20 min | 0.50 | 2800 |
 | 4 | Five-Year Plan in One Afternoon | medium | meadow | 2 storeys, 2 rooms each | 30 min | 0.55 | 6000 |
 | 5 | Dacha for the Deputy Onion | small | meadow | 1 room on the plot across the river | 30 min | 0.45 | 5000 |
-| 6 | Free Yard | holiday | meadow | plan of contract 4, never finished (CON-06) | none | 0.00 | 0 |
+| 6 | Free Yard | holiday | meadow | plan of contract 4 with 4 lamps, never finished (CON-06) | none | 0.00 | 0 |
 | 7 | Warming Hut No. 7 | small | tundra | 1 room | 14 min | 0.40 | 1800 |
 | 8 | Bus Stop Where No Bus Goes | small | steppe | 2 bays: 5 walls, 2 slabs | 16 min | 0.40 | 2000 |
 | 9 | Polar Station Onion-4 | medium | tundra | 3 rooms, 1 more on top | 32 min | 0.50 | 6500 |
@@ -203,12 +219,14 @@ The ones written by hand. The number is the contract's place in `contracts()` (`
 | 12 | House of a Thousand Onions | giant | steppe | 5 storeys, 2 rooms each: 45 panels | 75 min | 0.55 | 22000 |
 | 13 | Northern Colossus | giant | tundra | 5 storeys, 3 rooms each: 65 panels | 100 min | 0.55 | 34000 |
 | 14 | Onion Depot No. 3 | medium | meadow | 2 rooms, no windows: walls and doors in pairs, 2 slabs. Made for the wide mold | 18 min | 0.45 | 3400 |
+| 15 | Reading Room for the Night Shift | small | meadow | 1 room, 1 lamp | 17 min | 0.40 | 1900 |
+| 16 | Substation "Eternal Onion" | medium | steppe | 2 storeys, 2 rooms each, 4 lamps | 36 min | 0.50 | 7200 |
 
 ### Playthroughs
 
 | ID | Requirement | Pri | Check |
 |---|---|---|---|
-| SAV-01 | A **playthrough** is one bureau with its ledger and the site it is working on. Saved with it: every thing, where it lies and whether it lies still, the building and its mortar, what is in molds, drum and buckets, vehicles, the load on the hook, time and deaths. Not saved: rats (they start at the spawn) and what they hold (it falls). | MUST | H |
+| SAV-01 | A **playthrough** is one bureau with its ledger and the site it is working on. Saved with it: every thing, where it lies and whether it lies still, the building and its mortar, lamps, cables and the main switch, what is in molds, drum and buckets, vehicles, the load on the hook, time and deaths. Not saved: rats (they start at the spawn) and what they hold (it falls). | MUST | H |
 | SAV-02 | Saves are text (`game/sim/save.cpp`) with a version. Damaged ones and those of a newer version are refused with a message, never loaded in part. | MUST | H |
 | SAV-03 | They lie in `userData/Playtroughs/<name>.sav`, one file each; `userData/settings.cfg` is beside them (UI-02). `userData` is the folder of that name beside the game if there is one, otherwise in the user's data folder; `--user-data` names another. Ledgers and settings of older versions are taken over once, their files stay. | MUST | P |
 | SAV-04 | The host saves by itself: on arriving in the bureau or on a site, when something is earned or bought, every `AUTOSAVE_SECONDS`, and on leaving. The pause screen saves on demand. Guests save nothing. | MUST | P |
@@ -320,7 +338,7 @@ contract pays for a machine by itself, the cargo truck takes one or two medium o
 ## 9. Audio
 
 Synthesised by `tools/make_sounds.py`, original only: grab, throw, drop/thud, splash, pour, ding (cured, mixed),
-clunk (snap), squeak, click, jump, tamp, buzzer, fanfare, splat, dig, engine start, air horn, air brake, cough, slap (mortar).
+clunk (snap), squeak, click, jump, tamp, buzzer, fanfare, splat, dig, engine start, air horn, air brake, cough, slap (mortar), zap.
 Loops: drum, steam, hydraulics, tyres, tracks, reversing alarm, and one engine per vehicle, played faster for higher revs; wind with birds.
 
 | ID | Requirement | Pri | Check |
@@ -452,6 +470,11 @@ Invariants (do not break):
 | FLING_SPEED / FLING_LIFT / FLING_SECONDS | 10 / 1 / 0.2 | m/s / m/s upwards / s |
 | MORTAR_SPLASH / MUD_SECONDS | 0.6 / 5 | m / s |
 | SPLATS / BLOBS | 24 / 16 | at most |
+| MAX_LAMPS / LAMP_DROP | 10 / 0.2 | per contract / m below the ceiling |
+| LAMP_SNAP / PLUG_SNAP | 0.6 / 0.5 | m |
+| CABLE_LENGTH / CABLE_PULL | 36 / 1200 | m / N |
+| CABLE_BENDS / LOOSE_CABLES / MAX_CABLES | 16 / 4 / 16 | at most |
+| PAY_LAMP / LAMP_SECONDS | 200 / 75 | bulbles / s, per lamp |
 | SNAP_DIST / SNAP_ANGLE_DEG | 0.6 / 20 | m / deg |
 | BREAK_LOOSE / BREAK_LOADED / BREAK_MORTARED | 110 / 350 / 600 | J |
 | BREAK_FROM_ABOVE | 0.35 | of the speed |
@@ -501,7 +524,7 @@ Invariants (do not break):
 ## 15. Out of scope
 
 Voice chat, matchmaking, destructible concrete fracture, interior furnishing,
-utilities (plumbing, wiring), console ports.
+plumbing, electricity beyond lamps and their cables, console ports.
 
 ## 16. Status (2026-12-29)
 
@@ -524,4 +547,5 @@ Implemented: every MUST and SHOULD requirement above. NET-07 and VEH-07 (LATER) 
 - Is the excavator worth driving compared to carrying sand by paw?
 - Is the crane fun for the operator, or should it move faster?
 - Is flinging mortar easy enough to aim, and does stirring the tub stay funny the third time?
+- Is dragging cables through a building fun or fiddly, are 36 m right, and do shocks make four rats laugh?
 - Is tamping by jumping readable without a tutorial?

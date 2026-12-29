@@ -1907,7 +1907,8 @@ namespace {
             CHECK(take());
             y.press(PressGrab);
         }
-        CHECK(take() == 0 && power.cables.size() == size_t(tune::LOOSE_CABLES) + 1);
+        const uint16_t oldest = power.cables[1].plug;
+        CHECK(take() && power.cables.size() == size_t(tune::LOOSE_CABLES) + 1 && !find_prop(y.s(), oldest));       // never stuck without one
     }
 
     void test_cable_has_an_end() {   // ELE-04

@@ -169,8 +169,15 @@ namespace rats::detail {
         GameState& s = sim->state;
         const Player& p = s.players[player];
         int loose = 0;
-        for (const Cable& c : s.power.cables) loose += c.to == LOOSE;
-        if (loose >= LOOSE_CABLES || s.power.cables.size() >= size_t(MAX_CABLES)) { emit(sim, Sound::Buzzer, p.pos); return; }
+        uint16_t forgotten = 0;                                  // the oldest one nobody holds makes room, wherever it got to
+        for (const Cable& c : s.power.cables) {
+            if (c.to != LOOSE) continue;
+            loose++;
+            const Prop* plug = find_prop(s, c.plug);
+            if (!forgotten && plug && !(plug->flags & PropHeld)) forgotten = c.plug;
+        }
+        if (loose >= LOOSE_CABLES && forgotten) erase_cable(sim, forgotten);
+        else if (loose >= LOOSE_CABLES) { emit(sim, Sound::Buzzer, p.pos); return; }
         Cable c;
         c.from = int8_t(from);
         c.plug = sim_spawn_prop(sim, Kind::Plug, eye_of(p) + forward_of(p.yaw) * 0.25f, yaw_quat(p.yaw));
