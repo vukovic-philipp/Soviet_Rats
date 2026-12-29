@@ -344,7 +344,7 @@ namespace rats::client {
                 const float marks = tube.right - 9 * tube.u;
                 if (is_generated(id)) ui.at(marks, middle, 13 * tube.u, 0.44f * tube.t, on ? PHOSPHOR : DIM, tr("NEW"), Face::Poster, Side::Middle);
                 else {
-                    const int stars = int(s.ledger.stars[id]) - 1;              // -1: never finished
+                    const int stars = int(s.ledger.stars[by_hand(id)]) - 1;              // -1: never finished
                     for (int i = 0; i < 3; i++)
                         ui.onion(marks + (float(i) - 1) * 5.5f * tube.u, middle + 0.2f * tube.u, 2.0f * tube.u, i < stars ? PHOSPHOR : faded(DIM, stars < 0 ? 0.25f : 0.5f), glm::vec4(0));
                 }
@@ -513,7 +513,7 @@ namespace rats::client {
             }
             ui.onion(x + w - 110 * k, y + 300 * k, 88 * k, faded(RED, 0.07f), glm::vec4(0));        // watermark
             ui.ribbon(ui.w / 2, y - 16 * k, 520 * k, 48 * k, RED, CREAM, 0.68f, tr("MINISTRY OF HOUSING OF THE SOVIET ONION"));
-            ui.at(ui.w / 2, y + 54 * k, w - 2 * m, 0.48f, FADED, format(tr("CONTRACT No. %d   -   category: %s"), c.number ? c.number : s.desk.contract + 1, tr(category_name(c.category))), Face::Body, Side::Middle);
+            ui.at(ui.w / 2, y + 54 * k, w - 2 * m, 0.48f, FADED, format(tr("CONTRACT No. %d   -   category: %s"), c.number ? c.number : by_hand(s.desk.contract) + 1, tr(category_name(c.category))), Face::Body, Side::Middle);
             ui.at(ui.w / 2, y + 86 * k, w - 2 * m, 0.88f, RED, title_of(c), Face::Poster, Side::Middle);
             ui.paragraph(x + m, y + 114 * k, w - 2 * m, 3, 0.5f, INK, telegram_of(c));
             float line = y + 188 * k;

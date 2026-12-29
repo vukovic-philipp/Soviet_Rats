@@ -11,6 +11,7 @@
 #include "test.hpp"
 #include "save.hpp"
 #include "sim_internal.hpp"
+#include "worldgen.hpp"
 
 using namespace rats;
 
@@ -1315,9 +1316,9 @@ namespace {
             y.in[0].move_x = y.in[0].move_y = 0.0f;
             y.run(0.1f);
         };
-        const std::vector<int> small = contracts_in(Category::Small);
         const std::vector<int> offered = offers_in(y.s().ledger, Category::Small), giant = offers_in(y.s().ledger, Category::Giant);
-        CHECK(offered.size() == small.size() + tune::OFFERS && is_generated(offered[0]) && offered.back() == small.back());
+        const std::vector<int> small(offered.begin() + tune::OFFERS, offered.end());       // those written by hand
+        CHECK(small.size() == contracts_in(Category::Small).size() && is_generated(offered[0]) && by_hand(small.back()) == contracts_in(Category::Small).back());
         // the front page first (BUR-05)
         CHECK(y.s().desk.page == DeskPage::Home && y.s().desk.row == HomeContracts);
         push(0, -1);
@@ -1392,7 +1393,7 @@ namespace {
         const int pay = y.s().contract.pay;
         CHECK(y.s().ledger.stars[6] == 4 && y.s().ledger.bulbles == pay && pay > 0);
         y.run(tune::RETURN_SECONDS + 0.2f);
-        CHECK(y.s().bureau && y.s().desk.contract == 6);
+        CHECK(y.s().bureau && by_hand(y.s().desk.contract) == 6);
         CHECK(y.s().ledger.stars[6] == 4 && y.s().ledger.bulbles == pay);
         CHECK(y.s().players[1].active && std::fabs(y.s().players[1].pos.x) < BUREAU_HALF.x);
         CHECK(sim_load(&y.sim, 0));                                       // a second site after the first
@@ -1451,19 +1452,19 @@ namespace {
     }
 
     // Everything about a generated contract that can go wrong on paper, for thousands of them.
-    void test_generated_contracts() {   // CON-07, CON-09, CON-10, ASM-03, ASM-09
+    void check_generated_contracts(bool old) {
         int cheapest = 1 << 30, across = 0, terraces = 0;
         for (const int m : shop_of(Ledger{})) cheapest = std::min(cheapest, machines()[size_t(m)].price);
         std::set<std::string> plans[3];
         std::set<int> pays;
-        bool lands[3] = {};
+        bool lands[int(Land::Count)] = {};
         uint32_t board = 1;
         constexpr int BOARDS = 400;
         for (int n = 0; n < BOARDS; n++, board = next_board(board)) {
             for (int k = 0; k < 3; k++) {
                 std::set<std::string> names;
                 for (int place = 0; place < tune::OFFERS; place++) {
-                    const int id = offer(board, Category(k), place);
+                    const int id = old ? old_offer(board, Category(k), place) : offer(board, Category(k), place);
                     CHECK(is_generated(id) && contract_exists(id));
                     const Contract& c = contract_at(id);
                     const int before = g_failures, panels = int(c.slots.size());
@@ -1478,10 +1479,11 @@ namespace {
 
                     // pay follows the work, within what hurry, quality and land add
                     const float each = float(c.base_pay) / float(panels);
-                    CHECK(c.site == yard::DACHA || (each >= 240.0f && each <= 600.0f));
+                    const bool far = c.world ? c.world->away : c.site == yard::DACHA;
+                    CHECK(far || (each >= 240.0f && each <= 600.0f));
                     if (k == 0) CHECK(c.base_pay * 3 / 2 < cheapest);
                     CHECK(c.deadline >= 600.0f && c.deadline <= 4.0f * 3600.0f && c.min_quality >= 0.3f && c.min_quality <= 0.65f);
-                    across += c.site == yard::DACHA;
+                    across += far;
 
                     std::string plan;
                     glm::vec3 low(1e9f), high(-1e9f);
@@ -1529,20 +1531,20 @@ namespace {
                     }
 
                     // the building, its foundation and its stairs leave the base alone and stand on level ground
-                    const Base& b = land_info(c.land).base;
+                    const Base& b = world_at(id).base;
                     const float east = c.storeys > 1 ? 2.3f : 0.8f;
                     const auto away = [&](glm::vec3 at) {
                         const float dx = std::max({low.x - 0.8f - at.x, 0.0f, at.x - high.x - east}), dz = std::max({low.z - 0.8f - at.z, 0.0f, at.z - high.z - (c.storeys > 1 ? 3.4f : 0.8f)});
                         return std::sqrt(dx * dx + dz * dz);
                     };
-                    if (c.site != yard::DACHA) {
+                    if (c.world || !far) {
                         for (int i = 0; i < c.molds; i++) CHECK(away(b.mold_home[i]) > 1.42f);
                         for (int i = 0; i < tune::VEHICLES; i++) CHECK(away(b.parking[i]) > 3.0f);
                         for (const glm::vec3& at : {b.cement, b.sand, b.gravel, b.rebar, b.tap, b.scrap, rack_at(b)}) CHECK(away(at) > 1.5f);
                         for (int p = 0; p < tune::MAX_PLAYERS; p++) CHECK(away(b.spawn + glm::vec3(float(p) - 1.5f, 0, 0)) > 0.5f);
                     }
-                    for (float x : {low.x - 0.8f, high.x + east})
-                        for (float z : {low.z - 0.8f, high.z + 0.8f}) CHECK(std::fabs(ground_height(c.land, x, z) - c.site.y) < 0.05f);
+                    if (!c.world || n % 25 == 0) for (float x : {low.x - 0.8f, high.x + east})
+                        for (float z : {low.z - 0.8f, high.z + 0.8f}) CHECK(std::fabs(ground_height(world_at(id), x, z) - c.site.y) < 0.05f);
 
                     // VEH-02: the ordinary crane, standing 3 m from the north or south front, sets every part from above
                     for (const Slot& a : c.slots) {
@@ -1554,16 +1556,156 @@ namespace {
                 CHECK(names.size() == size_t(tune::OFFERS));                                // no board offers the same thing twice
             }
         }
-        CHECK(across > 5 && terraces > 100 && lands[0] && lands[1] && lands[2]);
+        CHECK(across > 5 && terraces > 100);
+        for (int l = 0; l < int(Land::Bureau); l++) CHECK(lands[l] || (old && l > int(Land::Steppe)));
         CHECK(plans[0].size() > 30 && plans[1].size() > BOARDS * 3 && plans[2].size() > BOARDS * 39 / 10 && pays.size() > 150);
-        for (const int bad : {-1, 14, 1 << 29, 1 << 30 | 3 << 28, 0x7FFFFFFF}) CHECK(!contract_exists(bad));
+    }
+    void test_generated_contracts() { check_generated_contracts(false); }   // CON-07, CON-09, CON-10, ASM-03, ASM-09
+    void test_old_generated_contracts() {   // the same for the numbers in old saves
+        check_generated_contracts(true);
+        for (const int bad : {-1, int(contracts().size()), 1 << 29 | 31 << 24, 1 << 30 | 15 << 26, 0x7FFFFFFF}) CHECK(!contract_exists(bad) && by_hand(bad) < 0);
 
         // Saved sites name their contract by number: what a number stands for must never change.
-        const Contract& c = contract_at(offer(7, Category::Giant, 1));
+        const Contract& c = contract_at(old_offer(7, Category::Giant, 1));
         uint32_t sum = uint32_t(c.base_pay) * 31u + uint32_t(c.deadline) + uint32_t(c.land);
         for (const Slot& a : c.slots) sum = sum * 16777619u ^ (uint32_t(a.kind) << 20 ^ uint32_t(std::lround(a.pos.x * 50.0f) + 5000) << 8 ^ uint32_t(std::lround(a.pos.z * 50.0f) + 5000));
         if (sum != PINNED) std::fprintf(stderr, "the pinned contract is now %uu\n", sum);
         CHECK(sum == PINNED);
+    }
+
+    // Everything about a world that can go wrong on paper.
+    void test_worlds() {   // WLD-08 .. WLD-10
+        const auto level = [](const World& w, glm::vec3 at) { return std::fabs(ground_height(w, at.x, at.z) - at.y) < 0.01f; };
+        for (int l = 0; l < int(Land::Bureau); l++) {
+            std::set<std::pair<int, int>> homes, sites;
+            int far = 0, over = 0;
+            constexpr int SEEDS = 120;
+            for (uint32_t seed = 1; seed <= SEEDS; seed++) {
+                const Land land = Land(l);
+                const std::shared_ptr<const World> made = make_world(land, seed * 7919u, 1 + int(seed % 4), 1 + int(seed % 3));
+                const World& w = *made;
+                const int before = g_failures;
+                const Base& b = w.base;
+                homes.insert({int(w.yards[0].middle.x), int(w.yards[0].middle.z)});
+                sites.insert({int(w.site.x), int(w.site.z)});
+                far += w.away;
+                over += w.across;
+                CHECK(!w.roads.empty() && w.yards.size() == (w.away ? 2u : 1u));                  // the plan worked out
+                CHECK(w.across == (w.river && (river_centre(w, w.site.z) < w.site.x) != (river_centre(w, b.office.z) < b.office.x)));
+
+                // yards are level, and everything stands inside of the right one
+                const Fenced& home = w.yards.front();
+                const Fenced& work = w.yards.back();
+                const auto within = [](const Fenced& f, glm::vec3 at) { return std::max(std::fabs(at.x - f.middle.x), std::fabs(at.z - f.middle.z)) < f.half - 1.5f; };
+                for (const glm::vec3& at : {b.cement, b.sand, b.gravel, b.rebar, b.tap, b.scrap, b.shed, w.site}) CHECK(level(w, at) && within(work, at));
+                for (const glm::vec3& at : b.mold_home) CHECK(level(w, at) && within(work, at));
+                for (const glm::vec3& at : b.parking) CHECK(level(w, at) && within(home, at));
+                CHECK(level(w, b.office) && within(home, b.office) && within(home, b.spawn) && glm::distance(b.office, b.spawn) < 9.0f);
+                if (w.away) CHECK(glm::distance(home.middle, work.middle) > 45.0f);
+                else CHECK(b.shed == b.office);
+
+                // roads: gentle, dry, free, and the first one joins the two yards
+                for (const Road& road : w.roads) {
+                    CHECK(road.line.size() == road.height.size());
+                    for (size_t i = 0; i + 1 < road.line.size(); i++) {
+                        const glm::vec2 d = glm::normalize(road.line[i + 1] - road.line[i]);
+                        for (float t = 0.0f; t < 1.0f; t += 0.25f) {
+                            const glm::vec2 a = glm::mix(road.line[i], road.line[i + 1], t);
+                            const bool bridge = w.river && std::fabs(a.x - w.bridge.x) < BRIDGE_HALF + 1.0f && std::fabs(a.y - w.bridge.z) < 0.5f;
+                            if (bridge) continue;
+                            const float here = ground_height(w, a.x, a.y);
+                            CHECK(here > tune::WATER_LEVEL + 0.4f && here < 8.0f);
+                            CHECK(std::fabs(ground_height(w, a.x + d.x, a.y + d.y) - here) < 0.3f);
+                            for (float side : {-2.0f, 2.0f}) CHECK(std::fabs(ground_height(w, a.x - d.y * side, a.y + d.x * side) - here) < 0.6f);
+                        }
+                    }
+                }
+                if (w.away) CHECK(std::max(std::fabs(w.roads[0].line.back().x - work.middle.x), std::fabs(w.roads[0].line.back().y - work.middle.z)) < work.half + 0.1f);
+                for (const Placed& p : scenery(w)) {
+                    if (!decor_solid(p.kind) || p.kind == Decor::Banner) continue;
+                    CHECK(!on_a_road(w, p.pos.x, p.pos.z, 0.3f));
+                    if (p.kind == Decor::Fence) continue;
+                    for (const Fenced& f : w.yards) CHECK(std::max(std::fabs(p.pos.x - f.middle.x), std::fabs(p.pos.z - f.middle.z)) > f.half);
+                }
+
+                // the same number is the same world
+                const std::shared_ptr<const World> again = make_world(land, seed * 7919u, 1 + int(seed % 4), 1 + int(seed % 3));
+                for (float x = -90.0f; x < 95.0f; x += 23.0f) CHECK(ground_height(*again, x, -x * 0.7f) == ground_height(w, x, -x * 0.7f));
+                CHECK(again->site == w.site && scenery(*again).size() == scenery(w).size());
+                if (g_failures != before) { std::fprintf(stderr, "world of land %d, seed %u, away %d\n", l, seed * 7919u, int(w.away)); return; }
+            }
+            CHECK(homes.size() > SEEDS / 2 && sites.size() > SEEDS * 3 / 4);                      // no two alike
+            CHECK(far > SEEDS / 4 && far < SEEDS * 4 / 5 && (over > 0) == (Land(l) == Land::Meadow));
+        }
+    }
+
+    // WLD-10: every vehicle gets from its parking spot to the site, on the road.
+    void test_worlds_are_driven() {
+        for (int l = 0; l < int(Land::Bureau); l++) for (int k = 0; k < tune::VEHICLES; k++) {
+            // a small contract in this land with a site that is away
+            int id = 0;
+            for (uint32_t board = 10u + uint32_t(k) * 1000u; !id; board++) {
+                const int candidate = offer(board, Category::Small, 1);
+                const Contract& c = contract_at(candidate);
+                if (c.land == Land(l) && c.world->away && (Land(l) != Land::Meadow || c.world->across == (k % 2 == 0))) id = candidate;
+            }
+            Yard y(id);
+            const World& w = world_of(y.s());
+            const Fenced& home = w.yards[0];
+            // forward into the lane, along it to the gate, then the road
+            std::vector<glm::vec2> route;
+            const glm::vec2 gate = w.roads[0].line.front(), middle(home.middle.x, home.middle.z), from = gate - middle;
+            const float out = std::fabs(from.x) > std::fabs(from.y) ? 0.0f : 1.0f;
+            if (out > 0.0f) route.push_back({home.middle.x + (w.base.parking[k].x - home.middle.x) * 0.5f, home.middle.z - 6.5f});
+            for (const glm::vec2& p : w.roads[0].line) route.push_back(p);
+            rats::detail::vehicle_enter(&y.sim, 0, k);
+            const glm::vec2 inward = glm::normalize(glm::vec2(w.yards[1].middle.x, w.yards[1].middle.z) - route.back());
+            route.push_back(route.back() + inward * 4.0f);
+            size_t next = 0;
+            float worst = 0.0f;
+            const float reach = VehicleKind(k) == VehicleKind::Digger ? 2.0f : 4.0f;
+            for (int i = 0; i < 150 * 60 && next < route.size(); i++) {
+                const Vehicle& v = y.s().vehicles[k];
+                const glm::vec2 at(v.pos.x, v.pos.z), to = route[next] - at;
+                if (glm::length(to) < reach) { next++; continue; }
+                const glm::vec3 f = v.rot * glm::vec3(0, 0, -1);
+                const float error = std::remainder(std::atan2(to.x, -to.y) - std::atan2(f.x, -f.z), glm::two_pi<float>());
+                y.in[0].move_x = glm::clamp(error * 2.0f, -1.0f, 1.0f);
+                y.in[0].move_y = glm::length(v.vel) > 4.5f ? 0.0f : 0.6f;
+                if (std::max(std::fabs(at.x - home.middle.x), std::fabs(at.y - home.middle.z)) > home.half + 2.0f) worst = std::max(worst, road_distance(w.roads[0], at.x, at.y));
+                y.run(1.0f / 60.0f);
+            }
+            const bool arrived = next == route.size() && worst < SITE_ROAD_HALF;
+            if (!arrived) std::fprintf(stderr, "land %d, the %s: %d of %d points, %.1f m off the road\n", l, vehicle_name(k), int(next), int(route.size()), double(worst));
+            CHECK(arrived);
+        }
+    }
+
+    // WLD-08: the contracts written by hand come with a world of their own; the building stays the same.
+    void test_contracts_by_hand_elsewhere() {
+        for (int i = 0; i < int(contracts().size()); i++) {
+            const Contract& plan = contracts()[size_t(i)];
+            for (uint32_t seed = 1; seed < 6; seed++) {
+                const int id = in_a_world(i, seed * 1000u);
+                CHECK(contract_exists(id) && !is_generated(id) && by_hand(id) == i);
+                const Contract& c = contract_at(id);
+                CHECK(c.world && c.land == plan.land && c.slots.size() == plan.slots.size() && c.site == c.world->site);
+                for (size_t k = 0; k < c.slots.size(); k++) CHECK(glm::distance(c.slots[k].pos - c.site, plan.slots[k].pos - plan.site) < 0.001f && c.slots[k].kind == plan.slots[k].kind);
+                if (plan.site == yard::DACHA) CHECK(c.world->across);
+                if (plan.category == Category::Holiday) CHECK(!c.world->away);
+            }
+        }
+        // finished somewhere, counted where it belongs
+        const int id = in_a_world(1, 5u);
+        Yard y(id);
+        build(y, 0, int(y.s().slots.size()), true);
+        y.run(0.1f);
+        CHECK(y.s().contract.done && y.s().ledger.stars[1] == 4 && y.s().ledger.orders == 0);
+        // and the save comes back to the same place
+        Sim again;
+        Playthrough info;
+        CHECK(save_read(&again, save_write(y.sim, {"x", 1, 0.0}), &info) && again.state.contract.id == id && world_of(again.state).site == contract_of(y.s()).site);
+        sim_destroy(&again);
     }
 
     // The same in the world: nothing starts inside something, the crew gets paid, the board changes, the site survives saving.
@@ -2172,7 +2314,7 @@ int main(int argc, char** argv) {
         T(test_wide_parts), T(test_loadout), T(test_motor_shop), T(test_saves), T(test_damaged_saves),
         T(test_terrain), T(test_run_over), T(test_seats), T(test_bridge), T(test_site_road), T(test_beacons), T(test_horns), T(test_mold_on_the_truck), T(test_mobile_molds),
         T(test_loading_the_truck_by_paw), T(test_hitboxes_match_the_models),
-        T(test_bureau), T(test_back_to_the_bureau), T(test_categories_and_lands), T(test_climbing_the_scaffold), T(test_generated_contracts), T(test_generated_contracts_are_built),
+        T(test_bureau), T(test_back_to_the_bureau), T(test_categories_and_lands), T(test_climbing_the_scaffold), T(test_generated_contracts), T(test_old_generated_contracts), T(test_worlds), T(test_worlds_are_driven), T(test_contracts_by_hand_elsewhere), T(test_generated_contracts_are_built),
         T(test_crane_reaches_the_fifth_floor), T(test_crashes_break_the_building), T(test_collapse)};
     int n = 0;
     for (const auto& t : tests) {

@@ -67,7 +67,9 @@ namespace rats {
             bureau.base = meadow.base;            // only the spawn is used
             bureau.base.heaps.clear();
             bureau.base.spawn = {1.2f, 0.5f, 0.35f};
-            return {meadow, tundra, steppe, bureau};
+            std::vector<LandInfo> lands{meadow, tundra, steppe, bureau};
+            for (LandInfo& l : lands) l.base.shed = l.base.office;
+            return lands;
         }
     }
 

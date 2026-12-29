@@ -666,7 +666,7 @@ namespace rats {
                 Ledger& book = sim->state.ledger;
                 book.bulbles += st.pay;
                 if (is_generated(st.id)) book.orders++;
-                else book.stars[st.id] = std::max(book.stars[st.id], uint8_t(st.stars + 1));
+                else { uint8_t& best = book.stars[by_hand(st.id)]; best = std::max(best, uint8_t(st.stars + 1)); }
                 book.board = next_board(book.board);           // CON-09: new telegrams wait in the bureau
                 emit(sim, Sound::Fanfare, c.site);
             }
@@ -703,7 +703,12 @@ namespace rats {
             if (s.bureau) {
                 // the cursor stays on the last contract if that is still on offer
                 const std::vector<int> list = offers_in(s.ledger, contract_at(s.desk.contract).category);
-                if (std::find(list.begin(), list.end(), s.desk.contract) == list.end()) s.desk.contract = list.front();
+                const int same = by_hand(s.desk.contract);
+                if (std::find(list.begin(), list.end(), s.desk.contract) == list.end()) {
+                    // one written by hand is still there, but in another world now
+                    const auto moved = std::find_if(list.begin(), list.end(), [&](int id) { return same >= 0 && by_hand(id) == same; });
+                    s.desk.contract = moved == list.end() ? list.front() : *moved;
+                }
                 return true;
             }
 

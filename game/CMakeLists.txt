@@ -2,6 +2,7 @@
 add_library(rats_sim STATIC
         sim/lands.cpp
         sim/terrain.cpp
+        sim/worldgen.cpp
         sim/contracts.cpp
         sim/orders.cpp
         sim/rules.cpp

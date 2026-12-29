@@ -6,6 +6,7 @@
 #include <glm/gtc/constants.hpp>
 
 #include "rules.hpp"
+#include "worldgen.hpp"
 
 namespace rats {
     using namespace tune;
@@ -91,12 +92,13 @@ namespace rats {
         const std::vector<float>& grid(const World& world) {
             Ground& ground = ground_of(world);
             if (ground.heights.empty()) {
+                const bool classic = world.seed == 0;
                 float (*const shape)(float, float) = world.land == Land::Tundra ? tundra : world.land == Land::Steppe ? steppe : meadow;
                 ground.heights.resize(size_t((CELLS + 1) * (CELLS + 1)));
                 for (int j = 0; j <= CELLS; j++)
                     for (int i = 0; i <= CELLS; i++) {
                         const float x = float(i) * TERRAIN_CELL - WORLD_HALF, z = float(j) * TERRAIN_CELL - WORLD_HALF;
-                        ground.heights[size_t(j * (CELLS + 1) + i)] = shape(x, z);
+                        ground.heights[size_t(j * (CELLS + 1) + i)] = classic ? shape(x, z) : world_height(world, x, z);
                     }
             }
             return ground.heights;
@@ -280,7 +282,8 @@ namespace rats {
         Ground& ground = ground_of(world);
         if (!ground.planted) {
             ground.planted = true;
-            if (world.land == Land::Meadow) ground.scenery = meadow_scenery();
+            if (world.seed) ground.scenery = world_scenery(world);
+            else if (world.land == Land::Meadow) ground.scenery = meadow_scenery();
             else if (world.land != Land::Bureau) ground.scenery = outpost_scenery(world.land);
         }
         return ground.scenery;

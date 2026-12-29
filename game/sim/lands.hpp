@@ -17,7 +17,8 @@ namespace rats {
     struct Base {
         glm::vec3 cement, sand, gravel, rebar, tap;
         glm::vec3 mold_home[tune::MOLDS];
-        glm::vec3 scrap, office, spawn;
+        glm::vec3 scrap, office, spawn;     // office: the container of the bureau from outside
+        glm::vec3 shed;                     // the container the tool rack hangs on: the same one, unless the site is away (WLD-10)
         glm::vec3 parking[tune::VEHICLES];
         float parking_yaw[tune::VEHICLES];
         std::vector<glm::vec3> plots;       // building plots with a foundation of their own, used or not
@@ -62,6 +63,8 @@ namespace rats {
         River flow;
         glm::vec3 bridge{0.0f};             // with a river
         Lake lake;
+        glm::vec3 hill{0.0f};               // generated: a landmark, y is its height, 0 = none
+        float hills = 0.0f, grain = 1.0f;   // generated: height and size of the ordinary ones
         glm::vec3 quarry{0.0f};
         bool has_quarry = false;
         mutable std::shared_ptr<Ground> ground;

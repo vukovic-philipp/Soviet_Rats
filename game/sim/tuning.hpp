@@ -97,6 +97,9 @@ namespace rats::tune {
     constexpr int   MAX_PANELS = 20;                  // lying around; built-in ones do not count
     constexpr float YARD_HALF = 24.0f, OUTPOST_HALF = 22.5f;   // the fence: meadow, other lands
     constexpr float WORLD_HALF = 100.0f;
+    constexpr float LOT_HALF = 16.0f;                 // WLD-10: the yard as a parking lot
+    constexpr int   PAY_FAR = 800, FAR_SECONDS = 240;  // CON-10: for a site that is away
+    constexpr int   FAR_CHANCE = 55;                  // % of the worlds in which the site is away from the container
     constexpr float WATER_LEVEL = -0.8f;
 
     constexpr unsigned short NET_PORT = 27015;

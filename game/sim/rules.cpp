@@ -57,7 +57,11 @@ namespace rats {
     int level_of(const GameState& s) { return s.bureau ? BUREAU : int(s.contract.id); }
     Land land_of(const GameState& s) { return s.bureau ? Land::Bureau : contract_of(s).land; }
     const Contract& contract_of(const GameState& s) { return contract_at(s.contract.id); }
-    const World& world_at(int level) { return classic_world(level == BUREAU ? Land::Bureau : contract_at(level).land); }
+    const World& world_at(int level) { 
+        if (level == BUREAU) return classic_world(Land::Bureau);
+        const Contract& c = contract_at(level);
+        return c.world ? *c.world : classic_world(c.land);
+    }
     const World& world_of(const GameState& s) { return world_at(level_of(s)); }
     const Base& base_of(const GameState& s) { return world_of(s).base; }
     glm::vec3 spawn_point(const GameState& s, int player) {
@@ -77,6 +81,7 @@ namespace rats {
         const Base& b = world.base;
         out = {{"pile_cement", b.cement}, {"rebar_rack", b.rebar}, {"tap", b.tap}, {"tool_rack", rack_at(b)}, {"cigarette_machine", machine_at(b)},
                {"scrap_bin", b.scrap}, {"site_office", b.office}};
+        if (world.away) out.push_back({"site_office", b.shed});
         if (c.pads.empty()) out.push_back({foundation_model(c), c.site});
         for (const glm::vec3& pad : c.pads) out.push_back({"foundation_tile", pad});
         if (world.river) out.push_back({"bridge", world.bridge});
@@ -86,7 +91,7 @@ namespace rats {
         return out;
     }
 
-    glm::vec3 rack_at(const Base& b) { return b.office + glm::vec3(0.0f, 0.0f, -1.1f); }
+    glm::vec3 rack_at(const Base& b) { return b.shed + glm::vec3(0.0f, 0.0f, -1.1f); }
     glm::vec3 hook_at(const Base& b, int i) { return rack_at(b) + glm::vec3(-0.35f + 0.7f * float(i), 1.15f, -0.14f); }
     glm::vec3 machine_at(const Base& b) { return b.office + glm::vec3(-1.62f, 0.0f, -1.1f); }
     glm::vec3 drawer_at(const Base& b, Brand brand) { return machine_at(b) + glm::vec3(brand == Brand::RoteFackel ? 0.225f : -0.225f, 0.34f, -0.25f); }

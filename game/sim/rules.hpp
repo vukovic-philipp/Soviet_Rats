@@ -183,6 +183,7 @@ namespace rats {
         const char* closing = "";   // and the last words of its telegram
         int storeys = 1;
         std::vector<Slot> slots;
+        std::shared_ptr<const World> world;   // WLD-08; none: the map of the land drawn by hand
     };
 
     // The ones written by hand. Everything that has the number of a contract asks contract_at, which knows the rest too.
@@ -192,9 +193,17 @@ namespace rats {
     int add_slot(Contract& c, Kind kind, float x, float z, float yaw, int storey, std::vector<int> supports = {});   // its index
 
     // --- generated contracts (CON-09, orders.cpp) -------------------------------------------------
+    // Numbers (all of them fit into 32 bits, on the wire and in saves):
+    //   0 .. 31        written by hand, on the map drawn by hand
+    //   bit 29         written by hand, in a world of its own: place in contracts(), seed of the world
+    //   bit 30         generated; 0..2 in the two bits below: the first kind, on the maps drawn by hand. Only in old saves.
+    //                  3 in the two bits below: in a world of its own
     bool is_generated(int id);
+    int by_hand(int id);                              // the place in contracts() and in the ledger, -1 if generated
+    int in_a_world(int by_hand, uint32_t seed);       // the same contract somewhere else
     bool contract_exists(int id);                     // numbers from saves and from the wire
     const Contract& contract_at(int id);
+    int old_offer(uint32_t board, Category category, int place);     // CON-09 before there were worlds; for the tests
     int offer(uint32_t board, Category category, int place);         // number of the contract at this place of a board
     uint32_t next_board(uint32_t board);
     std::vector<int> offers_in(const Ledger& book, Category category);   // what the computer lists: new ones first
