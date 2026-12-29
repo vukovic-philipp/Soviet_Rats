@@ -403,7 +403,7 @@ namespace rats::client {
             {{"Monument to the Unknown Rat", "Denkmal der unbekannten Ratte", "Monument au rat inconnu", "Памятник неизвестной крысе", "Monumentul șobolanului necunoscut"}},
             {{"MONUMENT MUST BE HABITABLE. HOUSING PLAN IS BEHIND. COMBINE BOTH.", "DENKMAL MUSS BEWOHNBAR SEIN. WOHNUNGSPLAN IST IM RÜCKSTAND. BEIDES VERBINDEN.", "LE MONUMENT DOIT ÊTRE HABITABLE. LE PLAN LOGEMENT EST EN RETARD. COMBINER LES DEUX.", "ПАМЯТНИК ДОЛЖЕН БЫТЬ ЖИЛЫМ. ЖИЛИЩНЫЙ ПЛАН ОТСТАЁТ. СОВМЕСТИТЬ.", "MONUMENTUL TREBUIE SĂ FIE LOCUIBIL. PLANUL DE LOCUINȚE E ÎN URMĂ. COMBINAȚI-LE."}},
             {{"PLOT IS ACROSS THE RIVER.", "BAUPLATZ LIEGT ÜBER DEM FLUSS.", "LE TERRAIN EST DE L'AUTRE CÔTÉ DU FLEUVE.", "УЧАСТОК ЗА РЕКОЙ.", "TERENUL E PESTE RÂU."}},
-            {{"SITE IS DOWN THE ROAD. YARD IS FOR PARKING ONLY.", "BAUSTELLE LIEGT DIE STRASSE HINUNTER. HOF IST NUR ZUM PARKEN.", "LE CHANTIER EST PLUS LOIN SUR LA ROUTE. LA COUR SERT DE PARKING.", "СТРОЙКА ДАЛЬШЕ ПО ДОРОГЕ. ДВОР ТОЛЬКО ДЛЯ СТОЯНКИ.", "ȘANTIERUL E MAI JOS PE DRUM. CURTEA E DOAR PENTRU PARCARE."}},
+            {{"SITE IS DOWN THE ROAD. BRING EVERYTHING ALONG.", "BAUSTELLE LIEGT DIE STRASSE HINUNTER. ALLES SELBST MITBRINGEN.", "LE CHANTIER EST PLUS LOIN SUR LA ROUTE. TOUT EST À APPORTER.", "СТРОЙКА ДАЛЬШЕ ПО ДОРОГЕ. ВСЁ ПРИВОЗИТЬ С СОБОЙ.", "ȘANTIERUL E MAI JOS PE DRUM. ADUCEȚI TOTUL CU VOI."}},
             {{"HURRY.", "BEEILUNG.", "FAITES VITE.", "СРОЧНО.", "GRĂBIȚI-VĂ."}},
             {{"NO EXCUSES.", "KEINE AUSREDEN.", "PAS D'EXCUSES.", "ОТГОВОРКИ НЕ ПРИНИМАЮТСЯ.", "FĂRĂ SCUZE."}},
             {{"DO NOT REPLY.", "NICHT ANTWORTEN.", "NE PAS RÉPONDRE.", "НЕ ОТВЕЧАТЬ.", "NU RĂSPUNDEȚI."}},

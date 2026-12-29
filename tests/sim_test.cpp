@@ -382,7 +382,7 @@ namespace {
             const Base& b = base_of(y.s());
             const Player& me = y.s().players[0];
             for (const Brand brand : {Brand::RoteFackel, Brand::DerStahlmann}) {
-                y.stand(glm::vec3(drawer_at(b.shed, brand).x, b.shed.y, machine_at(b.shed).z - 0.95f), glm::pi<float>());
+                y.stand(glm::vec3(drawer_at(b, brand).x, b.office.y, machine_at(b).z - 0.95f), glm::pi<float>());
                 const Interaction it = find_interaction(y.s(), 0);
                 CHECK(it.act == Act::Cigarette && Brand(it.index) == brand);
                 y.press(PressUse);
@@ -400,27 +400,70 @@ namespace {
         }
     }
 
-    void test_one_container_when_away() {   // WLD-10, SIT-02: the lot has a cigarette machine but no container, the site has both
-        for (int l = 0; l < int(Land::Bureau); l++) {
+    void test_everything_waits_on_the_lot() {   // WLD-10, SIT-01, SIT-02: away from the parking lot there is nothing but the building place
+        for (int l = 0; l < int(Land::Bureau); l++) for (const Category category : {Category::Small, Category::Giant}) {
             int id = 0;
             for (uint32_t board = 1; !id; board++)
-                if (const int k = offer(board, Category::Small, 1); contract_at(k).land == Land(l) && contract_at(k).world->away) id = k;
+                if (const int k = offer(board, category, 1); contract_at(k).land == Land(l) && contract_at(k).world->away) id = k;
             Yard y(id);
-            const Base& b = base_of(y.s());
+            y.s().loadout.wide = 1;
+            sim_load(&y.sim, id);
+            y.run(0.5f);
+            const World& w = world_at(id);
+            const Base& b = w.base;
+            const auto inside = [](const Fenced& f, glm::vec3 at) { return std::max(std::fabs(at.x - f.middle.x), std::fabs(at.z - f.middle.z)) < f.half - 1.0f; };
             int containers = 0, machines = 0;
             for (const StaticThing& t : level_things(id)) {
-                containers += std::string(t.model) == "site_office";
-                machines += std::string(t.model) == "cigarette_machine";
-                if (std::string(t.model) == "site_office") CHECK(t.pos == b.shed);
+                const std::string name = t.model;
+                containers += name == "site_office";
+                machines += name == "cigarette_machine";
+                const bool of_the_building = name.starts_with("foundation") || name == "scaffold" || name == "power_post" || name == "cable_drum" || name == "lamp_crate";
+                CHECK(inside(w.yards[1], t.pos) == of_the_building);
+                if (!of_the_building && name != "bridge" && t.scale == 1.0f) CHECK(inside(w.yards[0], t.pos));        // heaps of the quarry are larger
             }
-            CHECK(containers == 1 && machines == 2);
-            for (const glm::vec3& at : {b.office, b.shed})
-                for (const Brand brand : {Brand::RoteFackel, Brand::DerStahlmann}) {
-                    y.stand(glm::vec3(drawer_at(at, brand).x, at.y, machine_at(at).z - 0.95f), glm::pi<float>());
-                    y.s().players[0].smokes = Brand::None;
-                    y.press(PressUse);
-                    CHECK(y.s().players[0].smokes == brand);
-                }
+            CHECK(containers == 1 && machines == 1);
+
+            // what was packed is there too, and stays where it is
+            bool wide = false;
+            std::vector<glm::vec3> before;
+            for (const Prop& p : y.s().props) {
+                before.push_back(p.pos);
+                wide = wide || p.kind == Kind::MoldWide;
+                if (p.kind != Kind::Drill) CHECK(inside(w.yards[0], p.pos));
+            }
+            CHECK(wide);
+            y.run(3.0f);
+            for (size_t i = 0; i < before.size(); i++) CHECK(glm::distance(y.s().props[i].pos, before[i]) < 0.12f);
+            for (int v = 0; v < tune::VEHICLES; v++) if (y.s().vehicles[v].model) CHECK(glm::distance(y.s().vehicles[v].pos, b.parking[v]) < 0.2f);
+
+            // everything can be reached and gives what it should
+            const struct { glm::vec3 at; Kind kind; } supplies[] = {{b.cement, Kind::Cement}, {b.sand, Kind::Sand}, {b.gravel, Kind::Gravel}, {b.rebar, Kind::Rebar}};
+            for (const auto& s : supplies) {
+                y.stand(s.at + glm::vec3(0, 0, 1.6f), 0.0f);
+                y.press(PressUse);
+                const Prop* p = find_prop(y.s(), y.s().players[0].held);
+                CHECK(p && p->kind == s.kind);
+                y.press(PressRespawn);
+                CHECK(glm::distance(y.s().players[0].pos, spawn_point(y.s(), 0)) < 0.6f);
+            }
+            for (const Brand brand : {Brand::RoteFackel, Brand::DerStahlmann}) {
+                y.stand(glm::vec3(drawer_at(b, brand).x, b.office.y, machine_at(b).z - 0.95f), glm::pi<float>());
+                y.s().players[0].smokes = Brand::None;
+                y.press(PressUse);
+                CHECK(y.s().players[0].smokes == brand);
+            }
+
+            // a save in which a mold and a trowel are at the site, as they were before 0.17, keeps them there
+            const uint16_t mold = y.s().molds[0].prop, trowel = y.first(Kind::Trowel);
+            const glm::vec3 there = w.yards[1].middle + glm::vec3(-14.0f, 0.1f, 14.0f);
+            sim_move_prop(&y.sim, mold, there);
+            sim_move_prop(&y.sim, trowel, there + glm::vec3(3.0f, 0.5f, 0.0f));
+            Sim again;
+            Playthrough info;
+            CHECK(save_read(&again, save_write(y.sim, {"x", 1, 2.0}), &info));
+            for (int i = 0; i < 60; i++) sim_step(&again);
+            CHECK(glm::distance(find_prop(again.state, mold)->pos, there) < 0.3f && inside(w.yards[1], find_prop(again.state, trowel)->pos));
+            sim_destroy(&again);
         }
     }
 
@@ -432,7 +475,7 @@ namespace {
         };
         const auto at_machine = [](Yard& y) {
             const Base& b = base_of(y.s());
-            y.stand(glm::vec3(drawer_at(b.shed, Brand::RoteFackel).x, b.shed.y, machine_at(b.shed).z - 0.95f), glm::pi<float>());
+            y.stand(glm::vec3(drawer_at(b, Brand::RoteFackel).x, b.office.y, machine_at(b).z - 0.95f), glm::pi<float>());
         };
         {   // three in a row
             Yard y;
@@ -1772,12 +1815,12 @@ namespace {
                 const Fenced& home = w.yards.front();
                 const Fenced& work = w.yards.back();
                 const auto within = [](const Fenced& f, glm::vec3 at) { return std::max(std::fabs(at.x - f.middle.x), std::fabs(at.z - f.middle.z)) < f.half - 1.5f; };
-                for (const glm::vec3& at : {b.cement, b.sand, b.gravel, b.rebar, b.tap, b.scrap, b.shed, w.site}) CHECK(level(w, at) && within(work, at));
-                for (const glm::vec3& at : b.mold_home) CHECK(level(w, at) && within(work, at));
+                CHECK(level(w, w.site) && within(work, w.site));
+                for (const glm::vec3& at : {b.cement, b.sand, b.gravel, b.rebar, b.tap, b.scrap}) CHECK(level(w, at) && within(home, at));
+                for (const glm::vec3& at : b.mold_home) CHECK(level(w, at) && within(home, at));
                 for (const glm::vec3& at : b.parking) CHECK(level(w, at) && within(home, at));
                 CHECK(level(w, b.office) && within(home, b.office) && within(home, b.spawn) && glm::distance(b.office, b.spawn) < 9.0f);
                 if (w.away) CHECK(glm::distance(home.middle, work.middle) > 45.0f);
-                else CHECK(b.shed == b.office);
 
                 // roads: gentle, dry, free, and the first one joins the two yards
                 for (const Road& road : w.roads) {
@@ -1901,7 +1944,17 @@ namespace {
             const float out = std::fabs(from.x) > std::fabs(from.y) ? 0.0f : 1.0f;
             if (out > 0.0f) route.push_back({home.middle.x + (w.base.parking[k].x - home.middle.x) * 0.5f, home.middle.z - 6.5f});
             for (const glm::vec2& p : w.roads[0].line) route.push_back(p);
-            rats::detail::vehicle_enter(&y.sim, 0, k);
+            uint16_t load = 0;
+            if (VehicleKind(k) == VehicleKind::Crane) {          // PRD-06: without a cargo truck the crane brings the molds
+                y.clearance = 4.0f;
+                rats::detail::vehicle_enter(&y.sim, 0, k);
+                y.press(PressThrow);
+                load = y.s().molds[0].prop;
+                y.hook_up(load);
+                y.boom_over(y.s().vehicles[k].pos + glm::vec3(0, 0, -7.0f));
+                y.press(PressThrow);
+                CHECK(!y.s().vehicles[k].working && y.s().vehicles[k].hoist.attached == load);
+            } else rats::detail::vehicle_enter(&y.sim, 0, k);
             const glm::vec2 inward = glm::normalize(glm::vec2(w.yards[1].middle.x, w.yards[1].middle.z) - route.back());
             route.push_back(route.back() + inward * 4.0f);
             size_t next = 0;
@@ -1921,6 +1974,7 @@ namespace {
             const bool arrived = next == route.size() && worst < SITE_ROAD_HALF;
             if (!arrived) std::fprintf(stderr, "land %d, the %s: %d of %d points, %.1f m off the road\n", l, vehicle_name(k), int(next), int(route.size()), double(worst));
             CHECK(arrived);
+            if (load) CHECK(y.s().vehicles[k].hoist.attached == load && glm::distance(find_prop(y.s(), load)->pos, y.s().vehicles[k].pos) < 14.0f);
         }
     }
 
@@ -2368,7 +2422,7 @@ namespace {
                     const auto off = [&](glm::vec3 other) { return glm::length(glm::vec2(q.x - other.x, q.z - other.z)); };
                     for (int i = 0; i < c.molds; i++) CHECK(off(b.mold_home[i]) > 2.0f);
                     for (const glm::vec3& v : b.parking) CHECK(off(v) > 2.6f);
-                    for (const glm::vec3& v : {b.cement, b.sand, b.gravel, b.rebar, b.tap, b.scrap, b.office, b.shed, tub_spot(b)}) CHECK(off(v) > 1.9f);
+                    for (const glm::vec3& v : {b.cement, b.sand, b.gravel, b.rebar, b.tap, b.scrap, b.office, tub_spot(b)}) CHECK(off(v) > 1.9f);
                     for (const Heap& h : b.heaps) CHECK(off(h.pos) > 1.5f + h.scale);
                 }
             }
@@ -3025,7 +3079,7 @@ int main(int argc, char** argv) {
         T(test_full_contract_with_the_crane), T(test_molding), T(test_deaths), T(test_driving), T(test_crane),
         T(test_mixing), T(test_digger_and_truck), T(test_mobile_crane), T(test_boom_clears_the_cab), T(test_contracts_and_scoring),
         T(test_crane_drags_what_it_hooks_at_one_side), T(test_walk_and_jump), T(test_respawn), T(test_grab_carry_throw),
-        T(test_things_hang_from_where_they_are_held), T(test_panel_needs_two), T(test_dispenser_and_scrap), T(test_debris_container), T(test_vehicles_wait_at_the_container), T(test_tool_rack), T(test_cigarettes), T(test_one_container_when_away), T(test_smoking_too_much), T(test_site_fence),
+        T(test_things_hang_from_where_they_are_held), T(test_panel_needs_two), T(test_dispenser_and_scrap), T(test_debris_container), T(test_vehicles_wait_at_the_container), T(test_tool_rack), T(test_cigarettes), T(test_everything_waits_on_the_lot), T(test_smoking_too_much), T(test_site_fence),
         T(test_snap_and_order), T(test_mortar_and_loose_panels), T(test_mortar_tub), T(test_mortar_in_the_face), T(test_joints), T(test_a_lamp_from_crate_to_light), T(test_shocks_and_cables), T(test_pins_and_canals), T(test_where_canals_go), T(test_cable_has_an_end), T(test_power_places), T(test_cables_reach), T(test_saved_cables), T(test_knockdown), T(test_players_come_and_go),
         T(test_wide_parts), T(test_loadout), T(test_motor_shop), T(test_saves), T(test_damaged_saves),
         T(test_terrain), T(test_run_over), T(test_seats), T(test_bridge), T(test_site_road), T(test_beacons), T(test_horns), T(test_mold_on_the_truck), T(test_mobile_molds),

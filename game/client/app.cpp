@@ -311,7 +311,7 @@ namespace rats::client {
                 }
             }
             if (view == "smoke" || view == "cigarettes" || view == "sick") {      // SIT-02
-                const glm::vec3 machine = machine_at(base_of(sim.state).shed);
+                const glm::vec3 machine = machine_at(base_of(sim.state));
                 for (int i = 0; i < 4; i++) {
                     sim_teleport_player(&sim, i, machine + glm::vec3(1.1f - 0.75f * float(i), 0.46f, i % 2 ? -1.5f : -1.9f), i % 2 ? 0.5f : -0.3f);
                     sim.state.players[i].smokes = i % 2 ? Brand::RoteFackel : Brand::DerStahlmann;

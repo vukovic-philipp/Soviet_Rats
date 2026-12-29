@@ -273,7 +273,7 @@ namespace rats {
 
         // --- putting it together --------------------------------------------------------------------
         void shift(Base& b, glm::vec3 by) {
-            for (glm::vec3* p : {&b.cement, &b.sand, &b.gravel, &b.rebar, &b.tap, &b.scrap, &b.office, &b.shed, &b.spawn}) *p += by;
+            for (glm::vec3* p : {&b.cement, &b.sand, &b.gravel, &b.rebar, &b.tap, &b.scrap, &b.office, &b.spawn}) *p += by;
             for (glm::vec3& p : b.mold_home) p += by;
             for (glm::vec3& p : b.parking) p += by;
             for (Heap& h : b.heaps) h.pos += by;
@@ -288,15 +288,30 @@ namespace rats {
             return b;
         }
 
-        // WLD-10: container, rats and vehicles move to the parking lot; the rest of the yard stays at the site.
-        void park_at(Base& b, glm::vec3 lot) {
-            b.office = lot + glm::vec3(0.0f, 0.0f, 13.0f);
-            b.spawn = lot + glm::vec3(0.0f, 0.5f, 8.5f);
+        // WLD-10: all there is to bring stands on the parking lot, the site has nothing but the foundation.
+        // Materials in the north, the way to the gates in front of them, then the vehicles, and molds and container in the south.
+        Base parking_lot(glm::vec3 middle) {
+            Base b;
+            b.sand = {-12.0f, 0.0f, -13.4f};
+            b.gravel = {-8.7f, 0.0f, -13.4f};
+            b.cement = {6.6f, 0.0f, -13.5f};
+            b.tap = {9.4f, 0.0f, -13.6f};
+            b.rebar = {12.3f, 0.0f, -13.7f};
+            b.scrap = {13.2f, 0.0f, -1.6f};
+            b.office = {0.0f, 0.0f, 13.0f};
+            b.spawn = {0.0f, 0.5f, 8.5f};
+            b.mold_home[0] = {-5.0f, 0.0f, 9.6f};           // behind the cement truck
+            b.mold_home[1] = {-10.6f, 0.0f, 11.2f};         // the wide one needs more room along z
+            b.mold_home[2] = {5.4f, 0.0f, 9.6f};
+            b.mold_home[3] = {10.6f, 0.0f, 9.6f};
             const float x[VEHICLES] = {-9.5f, -4.75f, 4.75f, 9.5f};
             for (int i = 0; i < VEHICLES; i++) {
-                b.parking[i] = lot + glm::vec3(x[i], 0.0f, 3.0f);
+                b.parking[i] = {x[i], 0.0f, 3.0f};
                 b.parking_yaw[i] = 0.0f;
             }
+            b.heaps = {{b.sand, Kind::Sand, 1.0f}, {b.gravel, Kind::Gravel, 1.0f}};
+            shift(b, middle);
+            return b;
         }
 
         void lay_river(Plan& plan, World& world, Dice& dice) {
@@ -391,8 +406,7 @@ namespace rats {
         void stake_out(World& world, const Plan& plan, Land layout, float site_y, Dice& dice) {
             const glm::vec3 home(float(plan.home.x), 0.0f, float(plan.home.z)), site = plan.away ? glm::vec3(float(plan.site.x), site_y, float(plan.site.z)) : home;
             world.away = plan.away;
-            world.base = work_yard(layout, site);
-            if (plan.away) park_at(world.base, home);
+            world.base = plan.away ? parking_lot(home) : work_yard(layout, home);
             world.yards.clear();
             const auto fence_in = [&](glm::vec3 middle, int half, const std::vector<Gate>& gates) {
                 Fenced f{middle, float(half), {}};

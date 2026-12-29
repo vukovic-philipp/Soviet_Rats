@@ -60,8 +60,9 @@ You start in the bureau, a locked container with a desk and an old computer. Pre
 - **Medium:** one or two floors.
 - **Giant:** four or five floors, 36 to 65 panels. Bring friends.
 
-Contracts take you to the Onion Meadows, the Far North or the Dry Steppe, each with a small base to work from. After the
-inspection you are taken back to the bureau.
+Contracts take you to the Onion Meadows, the Far North or the Dry Steppe, each with a small base to work from.
+Sometimes the building site is somewhere else: then the container, materials and molds are on the parking lot where you start, and
+you have to drive what you need to the site. After the inspection you are taken back to the bureau.
 
 ## Playthroughs
 

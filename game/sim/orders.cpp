@@ -76,7 +76,7 @@ namespace rats {
             "HURRY.", "NO EXCUSES.", "DO NOT REPLY.", "PHOTOGRAPHER ARRIVES FRIDAY.",
             "LAST BRIGADE SENDS REGARDS FROM HOSPITAL.", "ONIONS ARE COUNTING ON YOU.", "PREVIOUS TELEGRAM WAS A MISTAKE."};
 
-        const char* const AWAY = "SITE IS DOWN THE ROAD. YARD IS FOR PARKING ONLY.";     // WLD-10
+        const char* const AWAY = "SITE IS DOWN THE ROAD. BRING EVERYTHING ALONG.";     // WLD-10
 
         // From little to much work; the place on the board picks the quarter.
         struct Size { int cols, rows, storeys; };

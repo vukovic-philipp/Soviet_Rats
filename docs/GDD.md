@@ -1,6 +1,6 @@
 # Soviet Rats - Game Design Document
 
-Version 0.16 · 2026-12-29
+Version 0.17 · 2026-12-29
 
 This document is the single source of truth for what the game is. It is written to be worked from by AI agents
 as well as people. `AGENTS.md` says how to build and test. This file says what to build.
@@ -245,7 +245,7 @@ The ones written by hand. The number is the contract's place in `contracts()` (`
 
 ## 7. The lands (levels)
 
-Every contract is played in one of five lands, in a world made for it (WLD-08). Each has a levelled, fenced operating base (`Base` in `game/sim/lands.cpp`):
+Every contract is played in one of five lands, in a world made for it (WLD-08). Each has a levelled, fenced operating base (`Base` in `game/sim/lands.cpp`; on the parking lot if the site is away, WLD-10):
 materials, tap, molds, vehicles, tools, debris container and the bureau's container from outside.
 
 | Land | Looks | Base |
@@ -264,7 +264,7 @@ materials, tap, molds, vehicles, tools, debris container and the bureau's contai
 |---|---|---|---|
 | WLD-08 | **A world of its own for every contract.** Relief, river, yard, building site, roads and plants are a pure function of the contract's number, so no two look alike, and host, guests and saves agree without sending any of it. | MUST | H (same number, same world; no two alike), P (looks) |
 | WLD-09 | **The site can always be reached by vehicle.** Yard, site and quarry are thrown at random, then a path search joins them by a road: dry, no steeper than the vehicles like, wide, free of anything solid. A plan without such a road is thrown again. | MUST | H (every vehicle drives it in every land) |
-| WLD-10 | **Near or away.** If the site is right beside the container, everything is in one yard of `YARD_HALF`, as before. If it is further away (`FAR_CHANCE` % of the worlds; in the meadow it may be across the river), the rats start on a fenced parking lot of `LOT_HALF` with bays for the vehicles, signs and a cigarette machine, but no container; the working yard with the container, materials, molds and tool rack stands around the site. A label shows the way to the site and, from there, back to the lot; computer and paper name the distance. | MUST | H (layout), P (does one find the way) |
+| WLD-10 | **Near or away.** If the site is right beside the container, everything is in one yard of `YARD_HALF`, as before. If it is further away (`FAR_CHANCE` % of the worlds; in the meadow it may be across the river), everything but the building place is on a fenced parking lot of `LOT_HALF`: rats, container with tool rack, mortar tub and cigarette machine, vehicles in painted bays, cement, sand, gravel, water, rebar, molds and debris container. The site has a yard of its own with nothing but the foundation, its scaffold and, if lamps are wanted, the switch post, drum and crate (ELE-01). What is needed there has to be driven there; the crane can do it without a cargo truck. A label shows the way to the site and, from there, back to the lot; computer and paper name the distance. | MUST | H (layout, crane brings a mold), P (does one find the way) |
 | WLD-11 | **Onion City**: a grid of level streets, 40 m from one to the next, that ends at fences; between them towers, houses, shops, kiosks and parks, more of them on the horizon. | MUST | H (streets free, houses apart), P (looks) |
 | WLD-12 | **The Great Onion Bog**: pools down to `BOG_FLOOR`, which a rat wades through and does not drown in. Yards and roads are dry. | MUST | H |
 
@@ -287,10 +287,10 @@ hilly landscape of `WORLD_HALF` metres each way.
 | WLD-03 | A river deep enough to drown in, with a current, crossed by a bridge that carries the vehicles. The road leads over it to a quarry with sand and gravel heaps, and to a second building plot. | MUST | H |
 | WLD-04 | A dirt road (`site_road`) from the bridge to the second building plot, levelled and free of trees, so that every vehicle gets there without driving over grass. | SHOULD | H |
 | WLD-05 | Lands differ in height function, scenery, light, sky and base layout, and share the rules. Everything a contract needs stands on level ground inside a fence. Only the meadow has a river, only the bog has pools. | MUST | H (layout), P (looks) |
-| SIT-02 | **Cigarette machine** under the window of the office container in every land, and a second one standing by itself on the parking lot if the site is away (WLD-10), with two brands: *Rote Fackel* (red pack, a torch) and *Der Stahlmann* (steel blue pack, a man in a helmet). Use with empty paws in front of a drawer takes one, free of charge. The rat smokes it for `CIGARETTE_SECONDS` while it works; everybody sees it burn down to the filter and vanish. It goes out under water and is gone when the rat dies. | COULD | H (taking, burning down), P (looks) |
+| SIT-02 | **Cigarette machine** under the window of the office container in every land, with two brands: *Rote Fackel* (red pack, a torch) and *Der Stahlmann* (steel blue pack, a man in a helmet). Use with empty paws in front of a drawer takes one, free of charge. The rat smokes it for `CIGARETTE_SECONDS` while it works; everybody sees it burn down to the filter and vanish. It goes out under water and is gone when the rat dies. | COULD | H (taking, burning down), P (looks) |
 | SIT-03 | **Smoking too much.** Every cigarette lit counts; a rat gets over one in `SMOKE_FADE`. Whoever lights one that takes it above `SMOKE_LIMIT` (the third in a row, or the fourth when each is smoked to the end) is unwell for `SICK_SECONDS`: the picture blurs, doubles and sways, and the rat coughs, which everybody hears and sees. Texts stay sharp. It passes by itself and costs nothing else. | COULD | H (when), P (looks, sound) |
-| SIT-01 | **Tool rack** on the yard side of the office container in every land (`Base::shed`): trowels hang on hooks, the buckets stand on a shelf below. Grab takes a trowel off; letting go of it within `HOOK_REACH` of a free hook hangs it up again. Trowels that are lost or scrapped return to a hook. | SHOULD | H |
-| WLD-07 | In every land the vehicles start parked beside the office container, or on the parking lot (WLD-10), clear of the tool rack and the rats' spawn, and each can drive out on its own. Where they are needed the rats have to take them. | MUST | H |
+| SIT-01 | **Tool rack** on the yard side of the office container in every land: trowels hang on hooks, the buckets stand on a shelf below. Grab takes a trowel off; letting go of it within `HOOK_REACH` of a free hook hangs it up again. Trowels that are lost or scrapped return to a hook. | SHOULD | H |
+| WLD-07 | In every land the vehicles start parked beside the office container, also on the parking lot (WLD-10), clear of the tool rack and the rats' spawn, and each can drive out on its own. Where they are needed the rats have to take them. | MUST | H |
 | WLD-06 | A construction site fence around the yard: wire panels in tube frames on rubber feet, an onion sign on each. You can see through it, but nothing gets through. | SHOULD | H |
 
 ## 7a. Vehicles
@@ -567,7 +567,7 @@ Implemented: every MUST and SHOULD requirement above. NET-07 and VEH-07 (LATER) 
 ## 17. Open questions for playtesting (P)
 
 - Is the way to a site that is away part of the fun or a chore? Is `FAR_CHANCE` right, and do `FAR_SECONDS` make up for it?
-- Does one find the site by label and road? Is it clear that the parking lot is only for parking?
+- Does one find the site by label and road? Is it clear that everything has to be brought from the parking lot, and is it better to cast there or at the site?
 - Is wading through the bog a shortcut worth taking? Is the city too tight for the crane?
 - Are the BREAK_ strengths right? 120 kg break a mortared wall at about 3.2 m/s, a loose one at 1.4, a loose one under a roof at 2.4.
 - Are 36 to 65 panels in an hour or so realistic for 2 to 4 rats, or do giants need longer deadlines or bigger batches? Are generated ones of 130 panels in three hours still fun?

@@ -17,8 +17,7 @@ namespace rats {
     struct Base {
         glm::vec3 cement, sand, gravel, rebar, tap;
         glm::vec3 mold_home[tune::MOLDS];
-        glm::vec3 scrap, office, spawn;     // office: the container of the bureau from outside
-        glm::vec3 shed;                     // the container, with the tool rack. The same as `office`, unless the site is away: then `office` is only the middle of the parking lot's south side (WLD-10)
+        glm::vec3 scrap, office, spawn;     // office: the container of the bureau from outside, with the tool rack
         glm::vec3 parking[tune::VEHICLES];
         float parking_yaw[tune::VEHICLES];
         std::vector<glm::vec3> plots;       // building plots with a foundation of their own, used or not
@@ -55,7 +54,7 @@ namespace rats {
         uint32_t seed = 0;
         Base base;
         glm::vec3 site{0.0f};               // middle of the foundation of a generated world
-        bool away = false;                  // WLD-10: the site has a yard of its own, the one with the container is a parking lot
+        bool away = false;                  // WLD-10: the site has a yard of its own with nothing but the foundation; everything in `base` is on the parking lot
         bool across = false;                // and it is on the other side of the river
         std::vector<Fenced> yards;          // generated: the one with the container, then the site if it is away
         std::vector<Road> roads;            // generated; when the site is away the first one leads there
