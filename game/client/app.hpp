@@ -8,44 +8,35 @@
 #include <spaghetti/engine.hpp>
 #include <spaghetti/portmap.hpp>
 
+#include "save.hpp"
 #include "session.hpp"
+#include "settings.hpp"
 
 namespace rats::client {
     namespace engine = spaghetti::engine;
     namespace renderer = spaghetti::renderer;
-    namespace input = spaghetti::input;
     namespace audio = spaghetti::audio;
     namespace anim = spaghetti::anim;
 
-    enum Action {
-        ActJump, ActSprint, ActGrab, ActThrow, ActUse, ActRotate, ActDown, ActRespawn, ActMenu, ActHelp,
-        ActUp, ActLeft, ActRight, ActAccept, ActMenuDown, ActPaste, ActBeacon
-    };
-    enum Axis { AxMoveX, AxMoveY, AxLookX, AxLookY };
-
-    // UI-01: what the player can turn down on its own. Everything scales the others.
-    enum Volume { VolEverything, VolEngines, VolMachines, VolSignals, VolEffects, VolSurroundings, VolCount };
-
     // UI-02: which settings screen lies over the menu or the pause screen.
-    enum class Screen { None, Settings, Sound, Language, Controls };
+    enum class Screen { None, Settings, Game, Picture, Sound, Controls, Language, Keys };
+    // UI-06: the pages of the menu.
+    enum class Page { Main, Play, New, Load, Slot, Join };
 
-    struct Options {
+    // What the player set, and what the command line says about this run.
+    struct Options : Settings {
         std::string assets = "assets";
-        std::string name = "Comrade";
-        std::string address = "127.0.0.1";
         uint16_t port = tune::NET_PORT;
         int level = BUREAU;            // where a hosted game starts: the bureau or a contract's site
         bool host = false, join = false;
-        int volume[VolCount] = {10, 10, 10, 10, 10, 10};   // steps of ten percent
-        int mouse = 5;                 // speed in steps of 20 %
-        bool invert = false;           // mouse and stick: up is down
-        bool fullscreen = false;
-        std::string settings;          // file to keep name, address and volumes in; empty = the usual one
+        std::string load;              // name of the playthrough to go on with
+        std::string settings;          // file to keep the settings in; empty = settings.cfg in the userData folder
+        std::string user_data;         // that folder; empty = the usual one
         bool upnp = true;              // ask the router to let friends in
         std::string screenshot;        // render a staged scene to this BMP and quit
         std::string view = "yard";     // menu | yard | site | crane | eyes | cab | seat | haul | truck | cargo | mold | river | hill | dacha | grave | invite | beacon | road
-                                       // rats | bureau | computer | paper | tundra | steppe | giant | climb | crash | container | sound | rack | settings | language | controls
-                                       // signed | inspection | obituary
+                                       // rats | bureau | computer | paper | tundra | steppe | giant | climb | crash | container | sound | rack | settings | game | picture | keys | language | controls
+                                       // signed | inspection | obituary | play | new | load | slot | join | contracts | packing | pool | shop | wide
         float seconds = 0.0f;          // > 0: hidden window, quit after this long (automated runs)
         bool hidden() const { return seconds > 0.0f || !screenshot.empty(); }
         bool staged() const { return !screenshot.empty() && seconds <= 0.0f; }
@@ -81,6 +72,13 @@ namespace rats::client {
         bool rolled = false;               // was fast enough for the brakes to hiss when it stops
     };
 
+    // One playthrough in the userData folder.
+    struct SaveFile {
+        std::string path;
+        SaveSummary top;
+        bool good = false;                 // false: damaged, or from a newer version
+    };
+
     struct App {
         Options options;
         Mode mode = Mode::Menu;
@@ -91,6 +89,11 @@ namespace rats::client {
         Client net;                        // joined
         net::PortMap portmap;              // hosting: the router's part (NET-11)
         uint32_t own_host = 0;             // our address on the local network
+        Playthrough playthrough;           // hosting: name and time played
+        std::string save_path;             // its file; empty: this yard is not kept
+        int saved_level = -100;            // where everybody was when it was last saved
+        float since_save = 0.0f;
+        std::string saved_settings;        // what is in settings.cfg
         Finder finder;                     // menu: yards on the same network
         Predictor predictor;
         int local = 0;                     // our player index
@@ -125,9 +128,16 @@ namespace rats::client {
         uint32_t heard = 0;                // newest event already played
 
         // menu
+        Page page = Page::Main;
         int menu_row = 0;
+        std::vector<SaveFile> saves;       // newest first
+        int slot = 0;                      // the one looked at
+        bool sure = false;                 // the next press deletes or resets
+        std::string new_name;
+        int capturing = -1;                // key screen: waiting for the new key of this row
         float cursor = 0.0f, set_cursor = 0.0f;   // where the marks of the chosen rows are drawn: they glide there
         Screen screen = Screen::None;
+        int set_step = 1;                  // direction in which a choice is changed
         int set_row = 0, set_drag = -1;    // chosen row, and the bar being dragged
         std::string message;               // why the last session ended
         std::string notice;                // pause screen: what was copied
@@ -136,12 +146,17 @@ namespace rats::client {
         float frame_dt = 0.0f;
     };
 
-    // Name and last address, kept between runs.
+    // userdata.cpp
+    bool keeps_files(const Options& o);                          // automated runs only touch a folder they were given
+    std::string user_folder(const Options& o);
     void load_settings(Options* o);
-    void save_settings(const Options& o);
-    // CON-05: the host's campaign, one line per finished contract.
-    void load_ledger(Ledger* l);
-    void save_ledger(const Ledger& l);
+    void save_settings(App* app);                                // only writes if something changed
+    std::vector<SaveFile> list_saves(const Options& o);
+    std::string new_save_path(const Options& o, const std::string& name);
+    std::string suggest_name(const std::vector<SaveFile>& saves);
+    bool load_playthrough(App* app, const std::string& path);    // into app->sim
+    bool save_playthrough(App* app);
+    bool delete_save(const std::string& path);
 
     bool app_load(App* app, engine::Engine* e);
     engine::GameHooks app_hooks(App* app);
@@ -159,9 +174,12 @@ namespace rats::client {
     // app.cpp
     float volume_of(const App* app, Volume v);      // 0..1, as the ear hears it
     void preview_volume(App* app, Volume v);        // plays an example
-    void settings_back(App* app);                   // to the screen before, saving everything
-    void apply_fullscreen(App* app, engine::Engine* e);
-    bool start_hosting(App* app, engine::Engine* e);
+    constexpr int KEYS_ROW = 2;                     // of the controls screen: leads to the keys
+    void settings_back(App* app, engine::Engine* e);   // to the screen before, saving everything
+    void apply_settings(App* app, engine::Engine* e);            // picture and keys
+    void open_page(App* app, Page page, int row = 0);
+    bool start_hosting(App* app, engine::Engine* e);             // options.level, not kept in a file
+    bool start_playthrough(App* app, engine::Engine* e, const std::string& path, const std::string& new_name);   // an existing file, or a new one
     void start_joining(App* app, engine::Engine* e, const std::string& address);
     void leave_session(App* app, engine::Engine* e, const char* why);
 }

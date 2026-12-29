@@ -37,6 +37,7 @@ namespace spaghetti::input {
         float mouse_dx, mouse_dy;       // accumulated over the frame
         float mouse_x, mouse_y;         // window coordinates
         bool mouse_clicked;             // left button went down this frame
+        Source newest;                  // key or mouse button that went down this frame, bound or not (to choose keys)
         char text[64];                  // UTF-8 typed this frame (only while text input is started)
         int backspaces;                 // backspace presses this frame, including key repeat
         bool quit;

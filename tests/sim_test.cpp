@@ -6,6 +6,7 @@
 #include <glm/gtc/constants.hpp>
 
 #include "test.hpp"
+#include "save.hpp"
 #include "sim_internal.hpp"
 
 using namespace rats;
@@ -1631,6 +1632,144 @@ namespace {
         CHECK(way[1] > way[0] * 1.1f);
     }
 
+    // A yard in full swing: things in every state a save has to keep.
+    void busy_site(Yard& y) {
+        GameState& s = y.s();
+        const Contract& c = contract_of(s);
+        const uint16_t wall = spawn_panel(y, Kind::PanelWall2, {12, 1.1f, 12}, 0.0f);
+        find_prop(s, wall)->quality = 0.8f;
+        CHECK(sim_place_panel(&y.sim, wall, 0));
+        s.slots[0].mortared = s.slots[1].mortared = true;
+        CHECK(sim_place_panel(&y.sim, spawn_panel(y, c.slots[4].kind, c.slots[4].pos, c.slots[4].yaw), 4));
+        spawn_panel(y, Kind::PanelDoor, {-3, 0.2f, 16}, 0.4f);
+        s.molds[0].rebar = true;
+        s.molds[0].buckets = 2;
+        s.molds[0].mix = 0.75f;
+        s.molds[0].tamp = 0.1f;
+        s.molds[0].cure = 0.25f;
+        const int wide = s.loadout.molds;
+        s.molds[wide].type = Kind::PanelDoor2;
+        s.molds[wide].buckets = 3;
+        s.molds[wide].mix = 0.6f;
+        rats::detail::set_content(&y.sim, *find_prop(s, y.first(Kind::Bucket)), Content::Concrete, 0.7f);
+        Mixer& drum = truck(s).mixer;
+        drum.count[IngCement] = 2;
+        drum.count[IngSand] = 3;
+        s.vehicles[int(VehicleKind::Digger)].loads = 5;
+        s.vehicles[int(VehicleKind::Digger)].load = Kind::Gravel;
+        y.park(int(VehicleKind::Cargo), {-14, 0.1f, 18}, 1.2f);
+        s.vehicles[int(VehicleKind::Cargo)].beacon = true;
+        s.ledger.bulbles = 4321;
+        s.ledger.owned = 0b11110011;
+        s.ledger.stars[2] = 3;
+        s.contract.deaths = 2;
+        y.run(1.0f);
+    }
+
+    void test_saves() {   // SAV-01, SAV-02
+        Yard y(13);
+        sim_destroy(&y.sim);
+        CHECK(sim_create(&y.sim, 13, Loadout{{2, 1, 2, 1}, 2, 1, 3, 2}));
+        sim_add_player(&y.sim, "tester");
+        y.run(0.5f);
+        busy_site(y);
+        // something on the hook
+        Vehicle& crane = mobile_crane(y.s());
+        const uint16_t load = sim_spawn_prop(&y.sim, Kind::PanelSlab, crane.hoist.hook - glm::vec3(0, 0.3f, 0));
+        rats::detail::hoist_toggle(&y.sim);
+        CHECK(crane.hoist.attached == load);
+        y.run(1.0f);
+
+        const std::string text = save_write(y.sim, {"Olga's brigade", 1766900000, 754.0});
+        SaveSummary top;
+        CHECK(save_peek(text, &top));
+        CHECK(top.info.name == "Olga's brigade" && top.info.saved == 1766900000 && top.info.played == 754.0);
+        CHECK(top.level == 13 && top.placed == 3 && top.ledger.bulbles == 4321 && top.ledger.stars[2] == 3);
+
+        Sim again;
+        Playthrough info;
+        CHECK(save_read(&again, text, &info));
+        CHECK(info.name == "Olga's brigade");
+        const GameState &a = y.s(), &b = again.state;
+        const auto same = [&](float room) {
+            CHECK(a.props.size() == b.props.size());
+            for (const Prop& p : a.props) {
+                const Prop* q = find_prop(b, p.id);
+                CHECK(q != nullptr);
+                if (!q) continue;
+                CHECK(q->kind == p.kind && q->content == p.content && std::fabs(q->quality - p.quality) < 1e-4f && q->flags == p.flags);
+                if (glm::distance(q->pos, p.pos) >= room) std::fprintf(stderr, "%s moved %.3f m\n", kind_name(p.kind), double(glm::distance(q->pos, p.pos)));
+                CHECK(glm::distance(q->pos, p.pos) < room);
+            }
+        };
+        same(0.001f);
+        CHECK(b.slots[0].prop == a.slots[0].prop && b.slots[1].prop == a.slots[0].prop && b.slots[0].mortared && b.slots[1].mortared);
+        CHECK(b.slots[4].prop == a.slots[4].prop && !b.slots[4].mortared && b.slots[2].prop == 0);
+        for (int i = 0; i < tune::MOLDS; i++)
+            CHECK(a.molds[i].prop == b.molds[i].prop && a.molds[i].type == b.molds[i].type && a.molds[i].rebar == b.molds[i].rebar && a.molds[i].buckets == b.molds[i].buckets
+                  && std::fabs(a.molds[i].cure - b.molds[i].cure) < 1e-4f && std::fabs(a.molds[i].mix - b.molds[i].mix) < 1e-4f);
+        for (int i = 0; i < tune::VEHICLES; i++)
+            CHECK(a.vehicles[i].model == b.vehicles[i].model && a.vehicles[i].beacon == b.vehicles[i].beacon && glm::distance(a.vehicles[i].pos, b.vehicles[i].pos) < 0.001f);
+        CHECK(b.vehicles[1].mixer.count[IngSand] == 3 && b.vehicles[2].loads == 5 && b.vehicles[2].load == Kind::Gravel);
+        CHECK(b.vehicles[0].hoist.attached == load && b.contract.deaths == 2 && std::fabs(b.contract.time - a.contract.time) < 0.01f);
+        CHECK(b.ledger.owned == a.ledger.owned && b.ledger.bulbles == 4321);
+        CHECK(save_write(again, {"Olga's brigade", 1766900000, 754.0}) == text);          // nothing got lost on the way
+
+        // both go on, and nothing jumps
+        sim_add_player(&again, "tester");
+        for (int i = 0; i < 120; i++) { sim_step(&y.sim); sim_step(&again); }
+        same(0.1f);
+        CHECK(b.molds[0].cure > 0.25f && b.vehicles[0].hoist.attached == load);
+        CHECK(sim_spawn_prop(&again, Kind::Cement, {0, 3, 16}) == sim_spawn_prop(&y.sim, Kind::Cement, {0, 3, 16}));
+        sim_destroy(&again);
+
+        // in the bureau there is only the ledger
+        Yard office(BUREAU);
+        office.s().ledger = a.ledger;
+        const std::string small = save_write(office.sim, {"x", 1, 2.0});
+        CHECK(save_read(&again, small, &info) && again.state.bureau && again.state.ledger.bulbles == 4321);
+        sim_destroy(&again);
+    }
+
+    void test_damaged_saves() {   // SAV-02: refused or repaired, never a crash
+        Yard y(13);
+        sim_destroy(&y.sim);
+        CHECK(sim_create(&y.sim, 13, Loadout{{2, 1, 2, 1}, 2, 1, 3, 2}));
+        sim_add_player(&y.sim, "tester");
+        y.run(0.3f);
+        busy_site(y);
+        const std::string text = save_write(y.sim, {"x", 1, 2.0});
+        Sim sim;
+        Playthrough info;
+        SaveSummary top;
+        CHECK(!save_read(&sim, "", &info) && !save_peek("SovietRats 99\nend\n", &top) && !save_peek("hello", &top));
+        for (size_t cut : {text.size() - 5, text.size() / 2, size_t(20)}) CHECK(!save_peek(text.substr(0, cut), &top));
+        CHECK(save_peek("SovietRats 1\nname a\nnew_thing 1 2 3\nend\n", &top));            // from a later version
+        const auto with = [&](const std::string& from, const std::string& to) {
+            std::string t = text;
+            const size_t at = t.find(from);
+            CHECK(at != std::string::npos);
+            return t.replace(at, from.size(), to);
+        };
+        CHECK(!save_peek(with("bulbles 4321", "bulbles nan"), &top));
+        CHECK(!save_peek(with("level 13", "level 99"), &top));
+        CHECK(!save_read(&sim, with("mold 0 ", "mold 1 "), &info) && !sim.world.impl);
+        // random damage: whatever is still accepted must run
+        uint32_t seed = 12345;
+        const auto dice = [&](uint32_t n) { seed = seed * 1664525u + 1013904223u; return (seed >> 8) % n; };
+        int accepted = 0;
+        for (int round = 0; round < 60; round++) {
+            std::string t = text;
+            for (int i = 0; i < 3; i++) t[dice(uint32_t(t.size()))] = "0123456789.- "[dice(13)];
+            if (!save_read(&sim, t, &info)) { CHECK(!sim.world.impl); continue; }
+            accepted++;
+            sim_add_player(&sim, "tester");
+            for (int i = 0; i < 5; i++) sim_step(&sim);
+            sim_destroy(&sim);
+        }
+        CHECK(accepted > 0);
+    }
+
     void test_players_come_and_go() {   // NET-03 capacity, NET-06 drop on leave
         Yard y(0, 4);
         CHECK(sim_add_player(&y.sim, "fifth") == -1);
@@ -1655,7 +1794,7 @@ int main(int argc, char** argv) {
         T(test_crane_drags_what_it_hooks_at_one_side), T(test_walk_and_jump), T(test_respawn), T(test_grab_carry_throw),
         T(test_things_hang_from_where_they_are_held), T(test_panel_needs_two), T(test_dispenser_and_scrap), T(test_debris_container), T(test_tool_rack), T(test_site_fence),
         T(test_snap_and_order), T(test_mortar_and_loose_panels), T(test_knockdown), T(test_players_come_and_go),
-        T(test_wide_parts), T(test_loadout), T(test_motor_shop),
+        T(test_wide_parts), T(test_loadout), T(test_motor_shop), T(test_saves), T(test_damaged_saves),
         T(test_terrain), T(test_run_over), T(test_bridge), T(test_site_road), T(test_beacons), T(test_mold_on_the_truck), T(test_mobile_molds),
         T(test_loading_the_truck_by_paw), T(test_hitboxes_match_the_models),
         T(test_bureau), T(test_back_to_the_bureau), T(test_categories_and_lands), T(test_climbing_the_scaffold),

@@ -1,6 +1,7 @@
 // Screen-space interface: order slip, prompts, station signs, menu and pause screen. The building blocks are in ui.cpp.
 #include <algorithm>
 #include <cmath>
+#include <ctime>
 #include <string>
 
 #include "app.hpp"
@@ -528,28 +529,119 @@ namespace rats::client {
             return *cursor;
         }
 
-        struct Menu {
-            std::vector<std::string> rows;
-            float x, y, w, row_h;
+        // UI-06. What a row of the menu does.
+        enum class Do { Open, Continue, Pick, Resume, Erase, Begin, Connect, Nearby, Settings, Quit, Type };
+        struct MenuRow {
+            std::string text;
+            Do act = Do::Type;
+            Page to = Page::Main;                  // Open
+            int which = 0;                         // Pick: save, Nearby: yard
+            std::string* field = nullptr;          // can be typed into
+            size_t limit = 0;
         };
+        constexpr int LISTED = 6;                  // playthroughs visible at once
 
-        Menu layout_menu(Ui& ui, const App& app) {
-            Menu m;
-            const bool blink = (SDL_GetTicks() / 500) % 2 == 0;
-            const auto caret = [&](int row) { return app.menu_row == row && blink ? "_" : ""; };
-            m.rows.push_back(tr("Go to the bureau  (host)"));
-            m.rows.push_back(format(tr("Join a yard at:  %s"), (app.options.address + caret(1)).c_str()));
-            m.rows.push_back(format(tr("Your name:  %s"), (app.options.name + caret(2)).c_str()));
-            m.rows.push_back(tr("Settings"));
-            m.rows.push_back(tr("Quit"));
-            for (const Yard& y : app.finder.yards)       // NET-08
-                m.rows.push_back(y.compatible ? format(tr("Nearby: join %s  (%d of %d rats)"), y.host.c_str(), y.players, tune::MAX_PLAYERS)
-                                              : format(tr("Nearby: %s has another version"), y.host.c_str()));
-            m.w = POSTER_W * ui.k;
-            m.x = POSTER_X * ui.k;
-            m.y = ui.h * 0.43f;
-            m.row_h = (m.rows.size() <= 5 ? 50 : 41) * ui.k;
-            return m;
+        std::vector<MenuRow> menu_rows(App& app) {
+            std::vector<MenuRow> rows;
+            const auto open = [&](const char* text, Page to) { rows.push_back({text, Do::Open, to}); };
+            const auto type = [&](const char* text, std::string* field, size_t limit, Do act) {
+                const bool blink = app.menu_row == int(rows.size()) && (SDL_GetTicks() / 500) % 2 == 0;
+                rows.push_back({format(text, (*field + (blink ? "_" : "")).c_str()), act, Page::Main, 0, field, limit});
+            };
+            const auto save = [&](int i) {
+                const SaveFile& f = app.saves[size_t(i)];
+                return f.good ? f.top.info.name : f.top.info.name + "  " + tr("(damaged)");
+            };
+            switch (app.page) {
+                case Page::Main:
+                    open(tr("Play"), Page::Play);
+                    rows.push_back({tr("Settings"), Do::Settings});
+                    rows.push_back({tr("Quit"), Do::Quit});
+                    break;
+                case Page::Play:
+                    if (!app.saves.empty() && app.saves[0].good)
+                        rows.push_back({format(tr("Continue:  %s"), app.saves[0].top.info.name.c_str()), Do::Continue});
+                    open(tr("New playthrough"), Page::New);
+                    if (!app.saves.empty()) rows.push_back({format(tr("Load a playthrough  (%d)"), int(app.saves.size())), Do::Open, Page::Load});
+                    open(tr("Join a yard"), Page::Join);
+                    open(tr("Back"), Page::Main);
+                    break;
+                case Page::New:
+                    type(tr("Name:  %s"), &app.new_name, 24, Do::Begin);
+                    rows.push_back({tr("Go to the bureau"), Do::Begin});
+                    open(tr("Back"), Page::Play);
+                    break;
+                case Page::Load:
+                    for (int i = 0; i < int(app.saves.size()); i++) rows.push_back({save(i), Do::Pick, Page::Slot, i});
+                    open(tr("Back"), Page::Play);
+                    break;
+                case Page::Slot:
+                    rows.push_back({tr("Continue this playthrough"), Do::Resume});
+                    rows.push_back({app.sure ? tr("Really? It is gone for good!") : tr("Delete"), Do::Erase});
+                    rows.push_back({tr("Back"), Do::Open, Page::Load, app.slot});
+                    break;
+                case Page::Join:
+                    type(tr("Join a yard at:  %s"), &app.options.address, 40, Do::Connect);
+                    for (int i = 0; i < int(app.finder.yards.size()); i++) {       // NET-08
+                        const Yard& y = app.finder.yards[size_t(i)];
+                        rows.push_back({y.compatible ? format(tr("Nearby: join %s  (%d of %d rats)"), y.host.c_str(), y.players, tune::MAX_PLAYERS)
+                                                     : format(tr("Nearby: %s has another version"), y.host.c_str()), Do::Nearby, Page::Main, i});
+                    }
+                    type(tr("Your name:  %s"), &app.options.name, 15, Do::Type);
+                    open(tr("Back"), Page::Play);
+                    break;
+            }
+            return rows;
+        }
+
+        // What was typed this frame, or pasted, goes into *field.
+        void edit(input::Input* in, std::string* field, size_t limit) {
+            for (const char* c = in->text; *c; c++)
+                if (*c >= 32 && *c < 127 && field->size() < limit) field->push_back(*c);
+            if (input::action_pressed(in, ActPaste) && (SDL_GetModState() & SDL_KMOD_CTRL)) {
+                char* pasted = SDL_GetClipboardText();
+                std::string text;
+                for (const char* c = pasted; c && *c && text.size() < limit; c++)
+                    if (*c > 32 && *c < 127) text += *c;
+                SDL_free(pasted);
+                if (!text.empty()) *field = text;
+            }
+            for (int i = 0; i < in->backspaces; i++) {                  // a whole letter, however many bytes it has
+                while (!field->empty() && ((unsigned char)field->back() & 0xC0) == 0x80) field->pop_back();
+                if (!field->empty()) field->pop_back();
+            }
+        }
+
+        std::string clock_text(double seconds) {
+            const int minutes = int(seconds / 60.0);
+            return format(tr("%d h %d min"), minutes / 60, minutes % 60);
+        }
+
+        // The file of a playthrough, on paper beside the poster (SAV-05).
+        void save_card(Ui& ui, const SaveFile& f) {
+            const float k = ui.k, w = 430 * k, x = 720 * k + (ui.w - 720 * k - w) / 2, y = ui.h * 0.4f, h = 262 * k;
+            ui.card(x, y, w, h);
+            ui.ribbon(x + w / 2, y - 24 * k, w - 30 * k, 48 * k, RED, CREAM, 0.85f, f.top.info.name);
+            if (!f.good) { ui.paragraph(x + 24 * k, y + 50 * k, w - 48 * k, 5, 0.55f, INK, tr("This playthrough is damaged or from a newer version of the game.")); return; }
+            const Ledger& book = f.top.ledger;
+            int stars = 0, finished = 0;
+            for (uint8_t s : book.stars) if (s) { finished++; stars += s - 1; }
+            char date[32] = "-";
+            const std::time_t saved = std::time_t(f.top.info.saved);
+            if (const std::tm* t = std::localtime(&saved)) std::strftime(date, sizeof(date), "%Y-%m-%d  %H:%M", t);
+            const bool site = f.top.level != BUREAU;
+            const std::pair<const char*, std::string> lines[] = {
+                {tr("Place"), site ? tr(contracts()[size_t(f.top.level)].name) : tr("in the bureau")},
+                {site ? tr("Standing") : tr("Contracts"), site ? format("%d / %d", f.top.placed, int(contracts()[size_t(f.top.level)].slots.size())) : format(tr("%d of %d finished"), finished, int(contracts().size()))},
+                {tr("Stars"), format("%d", stars)}, {tr("Cash"), trn(book.bulbles, "%d bulble", "%d bulbles")},
+                {tr("Machines"), format("%d", int(pool_of(book).size()))}, {tr("Played"), clock_text(f.top.info.played)}, {tr("Saved"), date}};
+            float at = y + 52 * k;
+            for (const auto& [name, value] : lines) {
+                ui.at(x + 22 * k, at, 130 * k, 0.48f, FADED, name);
+                ui.at(x + 160 * k, at, w - 182 * k, 0.5f, INK, value, Face::Poster);
+                ui.rect(x + 22 * k, at + 13 * k, w - 44 * k, k, faded(INK, 0.15f));
+                at += 29 * k;
+            }
         }
     }
 
@@ -692,7 +784,7 @@ namespace rats::client {
                                "6. Mortar it with a trowel\n"
                                "Loads that crash into the building knock parts out, mortar or not.\n"
                                "Heavy things kill. F1 hides this   F5 respawn   Esc menu");
-            help_card(ui, help);
+            help_card(ui, with_keys(help));
         }
         if (app->mode == Mode::Hosting && !app->options.staged())
             ui.outlined(16 * ui.k, ui.h - 28 * ui.k, 0.42f, WHITE, faded(INK, 0.5f), 1.3f * ui.k,
@@ -712,6 +804,8 @@ namespace rats::client {
     void open_settings(App* app, input::Input* in, Screen screen) {
         app->screen = screen;
         app->set_row = screen == Screen::Language ? int(language()) : 0;
+        app->capturing = -1;
+        app->sure = false;
         app->set_drag = -1;
         app->set_cursor = float(app->set_row);
         in->mouse_clicked = false;           // this click is used up, it must not hit what appears under it
@@ -720,48 +814,62 @@ namespace rats::client {
     void menu_update(App* app, engine::Engine* e) {
         Ui ui(e);
         input::Input* in = &e->input;
-        const int ROWS = 5 + int(app->finder.yards.size());
-        app->menu_row = std::min(app->menu_row, ROWS - 1);
-        if (input::action_pressed(in, ActUp)) app->menu_row = (app->menu_row + ROWS - 1) % ROWS;
-        if (input::action_pressed(in, ActMenuDown)) app->menu_row = (app->menu_row + 1) % ROWS;
+        if (input::action_pressed(in, ActMenu) && app->page != Page::Main) {
+            if (app->page == Page::Slot) open_page(app, Page::Load, app->slot);
+            else open_page(app, app->page == Page::Play ? Page::Main : Page::Play);
+        }
+        std::vector<MenuRow> rows = menu_rows(*app);
+        const int count = int(rows.size()), before = app->menu_row;
+        app->menu_row = std::min(app->menu_row, count - 1);
+        if (input::action_pressed(in, ActUp)) app->menu_row = (app->menu_row + count - 1) % count;
+        if (input::action_pressed(in, ActMenuDown)) app->menu_row = (app->menu_row + 1) % count;
 
-        const Menu m = layout_menu(ui, *app);
+        // a long list scrolls with the chosen row
+        const int shown = std::min(count, app->page == Page::Load ? LISTED + 1 : 9);
+        const float row_h = (shown <= 5 ? 50 : 41) * ui.k, left = POSTER_X * ui.k, top = ui.h * 0.43f, width = POSTER_W * ui.k;
+        const int first = std::clamp(app->menu_row - shown / 2, 0, count - shown);
         const bool moved = in->mouse_x != app->last_mouse_x || in->mouse_y != app->last_mouse_y;
         app->last_mouse_x = in->mouse_x;
         app->last_mouse_y = in->mouse_y;
         int hover = -1;
-        for (int i = 0; i < ROWS; i++)
-            if (in->mouse_x >= m.x && in->mouse_x <= m.x + m.w && in->mouse_y >= m.y + float(i) * m.row_h
-                && in->mouse_y < m.y + float(i + 1) * m.row_h) hover = i;
-        if (moved && hover >= 0) app->menu_row = hover;
+        for (int i = 0; i < shown; i++)
+            if (in->mouse_x >= left && in->mouse_x <= left + width && in->mouse_y >= top + float(i) * row_h && in->mouse_y < top + float(i + 1) * row_h) hover = first + i;
+        // where the list scrolls, only a click moves the choice, or it would run away under the mouse
+        if (hover >= 0 && (count == shown ? moved : in->mouse_clicked)) app->menu_row = hover;
+        if (app->menu_row != before) app->sure = false;
 
-        std::string* field = app->menu_row == 1 ? &app->options.address : app->menu_row == 2 ? &app->options.name : nullptr;
-        if (field) {
-            const size_t limit = app->menu_row == 1 ? 40 : 15;
-            for (const char* c = in->text; *c; c++)
-                if (*c >= 32 && *c < 127 && field->size() < limit) field->push_back(*c);
-            if (input::action_pressed(in, ActPaste) && (SDL_GetModState() & SDL_KMOD_CTRL)) {
-                char* pasted = SDL_GetClipboardText();
-                std::string text;
-                for (const char* c = pasted; c && *c && text.size() < limit; c++)
-                    if (*c > 32 && *c < 127) text += *c;
-                SDL_free(pasted);
-                if (!text.empty()) *field = text;
+        const MenuRow& row = rows[size_t(app->menu_row)];
+        if (row.field) edit(in, row.field, row.limit);
+        if (input::action_pressed(in, ActAccept) || (in->mouse_clicked && hover >= 0)) {
+            app->message.clear();
+            switch (row.act) {
+                case Do::Open:
+                    if (row.to == Page::New) app->new_name = suggest_name(app->saves);
+                    open_page(app, row.to, row.to == Page::Load ? row.which : 0);
+                    break;
+                case Do::Continue: start_playthrough(app, e, app->saves[0].path, ""); return;
+                case Do::Pick:
+                    app->slot = row.which;
+                    open_page(app, Page::Slot);
+                    break;
+                case Do::Resume: start_playthrough(app, e, app->saves[size_t(app->slot)].path, ""); return;
+                case Do::Erase:
+                    if (!app->sure) { app->sure = true; break; }
+                    if (!delete_save(app->saves[size_t(app->slot)].path)) app->message = "Could not delete it.";
+                    app->saves = list_saves(app->options);
+                    open_page(app, app->saves.empty() ? Page::Play : Page::Load);
+                    break;
+                case Do::Begin:
+                    if (app->new_name.find_first_not_of(' ') == std::string::npos) app->new_name = suggest_name(app->saves);
+                    start_playthrough(app, e, "", app->new_name);
+                    return;
+                case Do::Connect: start_joining(app, e, app->options.address); return;
+                case Do::Nearby: start_joining(app, e, net::to_text(app->finder.yards[size_t(row.which)].address, app->options.port)); return;
+                case Do::Settings: open_settings(app, in, Screen::Settings); return;
+                case Do::Quit: spaghetti::engine::engine_quit(e); return;
+                case Do::Type: break;
             }
-            for (int i = 0; i < in->backspaces && !field->empty(); i++) field->pop_back();
-        }
-
-        const bool click = in->mouse_clicked && hover >= 0;
-        if (input::action_pressed(in, ActAccept) || click) {
-            if (app->menu_row == 0) { start_hosting(app, e); return; }
-            if (app->menu_row == 1) { start_joining(app, e, app->options.address); return; }
-            if (app->menu_row == 3) { open_settings(app, in, Screen::Settings); return; }
-            if (app->menu_row == 4) { spaghetti::engine::engine_quit(e); return; }
-            if (app->menu_row >= 5) {
-                const net::Address at = app->finder.yards[size_t(app->menu_row - 5)].address;
-                start_joining(app, e, net::to_text(at, app->options.port));
-                return;
-            }
+            rows = menu_rows(*app);
         }
 
         const float k = ui.k;
@@ -778,9 +886,21 @@ namespace rats::client {
         renderer::renderer_ui_rotate(ui.r, {0, 0}, 0.0f);
         ui.at(POSTER_X * k, ui.h * 0.38f, POSTER_W * k, 0.56f, CREAM, tr("Housing for the Soviet Onion. 2 to 4 comrades."));
 
-        const Menu now = layout_menu(ui, *app);
-        poster_rows(ui, now.rows, app->menu_row, glide(app, &app->cursor, app->menu_row), now.x, now.y, now.w, now.row_h);
-        ui.at(POSTER_X * k, ui.h - 30 * k, POSTER_W * k, 0.42f, faded(CREAM, 0.8f), tr("Up/Down choose   Enter confirm   type or Ctrl+V to edit address and name"));
+        rows = menu_rows(*app);                          // as they are after what has just been done
+        const int total = int(rows.size()), visible = std::min(total, app->page == Page::Load ? LISTED + 1 : 9);
+        app->menu_row = std::min(app->menu_row, total - 1);
+        const int from = std::clamp(app->menu_row - visible / 2, 0, total - visible);
+        std::vector<std::string> names;
+        for (int i = from; i < from + visible; i++) names.push_back(rows[size_t(i)].text);
+        poster_rows(ui, names, app->menu_row - from, glide(app, &app->cursor, app->menu_row - from), left, top, width, (visible <= 5 ? 50 : 41) * k);
+        if (from > 0) ui.at(left + width, top - 12 * k, width, 0.42f, MUSTARD, format(tr("%d more above"), from), Face::Body, Side::Right);
+        if (from + visible < total) ui.at(left + width, top + float(visible) * 41 * k + 8 * k, width, 0.42f, MUSTARD, format(tr("%d more below"), total - from - visible), Face::Body, Side::Right);
+
+        const MenuRow& chosen = rows[size_t(app->menu_row)];
+        const int about = chosen.act == Do::Pick ? chosen.which : app->page == Page::Slot ? app->slot : chosen.act == Do::Continue ? 0 : -1;
+        if (about >= 0 && about < int(app->saves.size())) save_card(ui, app->saves[size_t(about)]);
+        ui.at(POSTER_X * k, ui.h - 30 * k, POSTER_W * k, 0.42f, faded(CREAM, 0.8f),
+              chosen.field ? tr("Type to change it, Ctrl+V pastes   Enter confirm   Esc back") : tr("Up/Down choose   Enter confirm   Esc back"));
         if (!app->message.empty()) {
             const float room = ui.w - 740 * k, middle = 720 * k + room / 2;
             const std::string message = ui.wrap(tr(app->message), 0.55f, room - 70 * k);
@@ -794,11 +914,12 @@ namespace rats::client {
         Ui ui(e);
         input::Input* in = &e->input;
         ui.rect(0, 0, ui.w, ui.h, SHADE);
-        enum Choice { Back, Bureau, CopyInternet, CopyLocal, SettingsScreen, Leave };
+        enum Choice { Back, Save, Bureau, CopyInternet, CopyLocal, SettingsScreen, Leave };
         std::vector<std::pair<Choice, std::string>> rows{{Back, tr("Back to work")}};
         Invite v;
         if (app->mode == Mode::Hosting) {
             v = invite(*app);
+            if (!app->save_path.empty()) rows.push_back({Save, tr("Save")});
             if (!app->current.bureau) rows.push_back({Bureau, app->current.contract.done ? tr("Back to the bureau") : tr("Give up this contract: back to the bureau")});
             if (!v.internet.empty()) rows.push_back({CopyInternet, format(tr("Copy internet address:  %s"), v.internet.c_str())});
             if (!v.local.empty()) rows.push_back({CopyLocal, format(tr("Copy same-network address:  %s"), v.local.c_str())});
@@ -838,6 +959,8 @@ namespace rats::client {
             if (choice == CopyInternet || choice == CopyLocal) {
                 app->notice = SDL_SetClipboardText((choice == CopyInternet ? v.internet : v.local).c_str())
                             ? tr("Copied. Friends paste it into the join row of the menu with Ctrl+V.") : tr("Could not copy it.");
+            } else if (choice == Save) {
+                app->notice = save_playthrough(app) ? tr("Saved. It also happens by itself every minute and when you leave.") : tr("Could not save. Is the disk full?");
             } else if (choice == SettingsScreen) {
                 open_settings(app, in, Screen::Settings);
             } else if (choice == Back || choice == Bureau) {
@@ -858,7 +981,8 @@ namespace rats::client {
             int low = 0;                      // smallest value of the bar
             int unit = 10;                    // percent per block
             bool flips = false;               // left and right work like Enter
-            enum Mark { None, Arrow, Chosen, Off, On } mark = None;   // drawn at the right end
+            enum Mark { None, Arrow, Chosen, Off, On, Pick, Press } mark = None;   // drawn at the right end; Pick and Press show the value
+            std::string* field = nullptr;     // can be typed into
         };
 
         // Draws the rows with a Back row below and handles keys, gamepad and mouse. Returns the row that was
@@ -867,22 +991,27 @@ namespace rats::client {
             Ui ui(e);
             input::Input* in = &e->input;
             const int back = int(rows.size()), count = back + 1;
-            const float w = 760 * ui.k, h = 56 * ui.k, x = ui.w / 2 - w / 2, top = ui.h * 0.21f;
+            const float top = ui.h * 0.21f, w = 760 * ui.k, x = ui.w / 2 - w / 2;
+            const float h = std::min(56 * ui.k, (ui.h - top - 78 * ui.k) / float(count)), letters = std::min(0.62f, 0.62f * h / (38 * ui.k));      // many rows: smaller ones
+            app->set_step = 1;
             const float bar_x = x + 400 * ui.k, bar_w = 260 * ui.k;
             *changed = -1;
 
             app->set_row = std::min(app->set_row, back);
-            if (input::action_pressed(in, ActUp)) app->set_row = (app->set_row + count - 1) % count;
-            if (input::action_pressed(in, ActMenuDown)) app->set_row = (app->set_row + 1) % count;
+            const bool waits = app->capturing >= 0;              // for a key: nothing else moves
+            const int before = app->set_row;
+            if (!waits && input::action_pressed(in, ActUp)) app->set_row = (app->set_row + count - 1) % count;
+            if (!waits && input::action_pressed(in, ActMenuDown)) app->set_row = (app->set_row + 1) % count;
             const bool moved = in->mouse_x != app->last_mouse_x || in->mouse_y != app->last_mouse_y;
             app->last_mouse_x = in->mouse_x;
             app->last_mouse_y = in->mouse_y;
             const int under = int(std::floor((in->mouse_y - top) / h));
-            const int hover = in->mouse_x >= x && in->mouse_x <= x + w && under >= 0 && under < count ? under : -1;
+            const int hover = !waits && in->mouse_x >= x && in->mouse_x <= x + w && under >= 0 && under < count ? under : -1;
             if ((moved || in->mouse_clicked) && hover >= 0 && app->set_drag < 0) app->set_row = hover;
 
+            if (app->set_row != before) app->sure = false;
             int chosen = -1;
-            if (input::action_pressed(in, ActAccept) || (in->mouse_clicked && hover >= 0)) chosen = app->set_row;
+            if (!waits) if (input::action_pressed(in, ActAccept) || (in->mouse_clicked && hover >= 0)) chosen = app->set_row;
             const int step = int(input::action_pressed(in, ActRight)) - int(input::action_pressed(in, ActLeft));
             if (app->set_row < back) {
                 const SetRow& row = rows[size_t(app->set_row)];
@@ -892,6 +1021,9 @@ namespace rats::client {
                     if (wanted != *row.bar) { *row.bar = wanted; *changed = app->set_row; }
                 } else if (row.flips && step) {
                     chosen = app->set_row;
+                    app->set_step = step;
+                } else if (row.field) {
+                    edit(in, row.field, 15);
                 }
             }
             // mouse: click into the bar, or hold and drag; it counts as changed when it is let go
@@ -921,12 +1053,12 @@ namespace rats::client {
                 const glm::vec4 ink = on ? CREAM : INK;
                 if (i == back) {
                     ui.poly({{x + 28 * k, middle - 8 * k}, {x + 28 * k, middle + 8 * k}, {x + 16 * k, middle}}, ink);
-                    ui.at(x + 40 * k, middle, 500 * k, 0.62f, ink, tr("Back"), Face::Poster);
+                    ui.at(x + 40 * k, middle, 500 * k, letters, ink, tr("Back"), Face::Poster);
                     break;
                 }
                 const SetRow& row = rows[size_t(i)];
-                const float room = (row.bar ? 366 : 560) * k;
-                ui.at(x + 16 * k, middle - (row.what.empty() ? 0 : 9) * k, room, 0.62f, ink, row.name, Face::Poster);
+                const float room = (row.bar ? 366 : row.mark == SetRow::Pick || row.mark == SetRow::Press ? 440 : 560) * k;
+                ui.at(x + 16 * k, middle - (row.what.empty() ? 0 : 9) * k, room, letters, ink, row.name, Face::Poster);
                 if (!row.what.empty()) ui.at(x + 16 * k, middle + 13 * k, room, 0.42f, on ? CREAM : FADED, row.what);
                 const float end = x + w - 18 * k;
                 if (row.bar) {
@@ -936,11 +1068,16 @@ namespace rats::client {
                         if (lit) ui.box(bx - 1.5f * k, by - 1.5f * k, bw + 3 * k, bh + 3 * k, 3.5f * k, INK);
                         ui.box(bx, by, bw, bh, 2.5f * k, lit ? MUSTARD : faded(INK, on ? 0.35f : 0.16f));
                     }
-                    ui.at(end, middle, end - bar_x - bar_w - 6 * k, 0.56f, ink, *row.bar ? format("%d%%", *row.bar * row.unit) : tr("off"), Face::Poster, Side::Right);
+                    ui.at(end, middle, end - bar_x - bar_w - 6 * k, 0.56f, ink, !row.value.empty() ? row.value : *row.bar ? format("%d%%", *row.bar * row.unit) : tr("off"), Face::Poster, Side::Right);
                 } else if (row.mark == SetRow::Arrow) {
                     ui.poly({{end - 12 * k, middle - 8 * k}, {end, middle}, {end - 12 * k, middle + 8 * k}}, ink);
                 } else if (row.mark == SetRow::Chosen) {
                     ui.star(end - 10 * k, middle, 12 * k, on ? MUSTARD : RED);
+                } else if (row.mark == SetRow::Pick) {
+                    ui.at(end, middle, 270 * k, 0.56f, ink, on && row.flips ? "< " + row.value + " >" : row.value, Face::Poster, Side::Right);
+                } else if (row.mark == SetRow::Press) {
+                    if (app->capturing == i) ui.at(end, middle, 270 * k, letters, MUSTARD, row.value, Face::Poster, Side::Right);
+                    else ui.rich_at(end, middle, 270 * k, letters * 0.8f, ink, "[" + row.value + "]", Side::Right);
                 } else if (row.mark != SetRow::None) {
                     const bool lit = row.mark == SetRow::On;
                     const float sw = 46 * k, sh = 22 * k, sx = end - sw, sy = middle - sh / 2;
@@ -950,7 +1087,7 @@ namespace rats::client {
                     ui.at(sx - 14 * k, middle, 110 * k, 0.56f, ink, row.value, Face::Poster, Side::Right);
                 }
             }
-            ui.label(ui.w / 2, ui.h - 56 * k, 0.45f, WHITE, tr("Up/Down choose   Left/Right change   or use the mouse   Esc back"));
+            ui.label(ui.w / 2, ui.h - 56 * k, 0.45f, WHITE, app->capturing >= 0 ? tr("Press the new key or mouse button   Esc keeps the old one") : tr("Up/Down choose   Left/Right change   or use the mouse   Esc back"));
             return chosen;
         }
     }
@@ -976,14 +1113,67 @@ namespace rats::client {
             r.unit = unit;
             rows.push_back(r);
         };
+        const auto toggle = [&](const char* name, const char* what, bool on) {
+            link(name, what, on ? SetRow::On : SetRow::Off);
+            rows.back().flips = true;
+            rows.back().value = on ? tr("on") : tr("off");
+        };
+        const auto pick = [&](const char* name, const char* what, const std::string& value) {
+            link(name, what, SetRow::Pick);
+            rows.back().flips = true;
+            rows.back().value = value;
+        };
+        SDL_Window* window = renderer::renderer_window(&e->renderer);
         switch (app->screen) {
             case Screen::Settings: {
-                const Screen screens[] = {Screen::Sound, Screen::Language, Screen::Controls};
+                const Screen screens[] = {Screen::Game, Screen::Picture, Screen::Sound, Screen::Controls, Screen::Language};
+                link(tr("Game"), tr("your name, help, saved files"), SetRow::Arrow);
+                link(tr("Picture"), tr("full screen, smooth edges, shadows, width of view"), SetRow::Arrow);
                 link(tr("Sound"), tr("volume of engines, machines, surroundings..."), SetRow::Arrow);
+                link(tr("Controls"), tr("mouse and keys"), SetRow::Arrow);
                 link(tr("Language"), language_name(language()), SetRow::Arrow);
-                link(tr("Controls and picture"), tr("mouse, full screen"), SetRow::Arrow);
+                link(app->sure ? tr("Really reset? Press again") : tr("Reset all settings"), tr("everything but name and language"), SetRow::None);
                 chosen = settings_rows(app, e, tr("SETTINGS"), rows, &changed);
-                if (chosen >= 0 && chosen < 3) { open_settings(app, &e->input, screens[chosen]); return; }
+                if (chosen >= 0 && chosen < 5) {
+                    open_settings(app, &e->input, screens[chosen]);
+                    if (screens[chosen] == Screen::Game) SDL_StartTextInput(window);
+                    return;
+                }
+                if (chosen == 5) {
+                    if (app->sure) { settings_reset(&o); apply_settings(app, e); }
+                    app->sure = !app->sure;
+                }
+                break;
+            }
+            case Screen::Game: {
+                const bool blink = app->set_row == 0 && (SDL_GetTicks() / 500) % 2 == 0;
+                link(tr("Your name"), tr("type to change it; others see it from the next visit on"), SetRow::Pick);
+                rows[0].value = o.name + (blink ? "_" : "");
+                rows[0].field = &o.name;
+                toggle(tr("Help at the start"), tr("the card with the steps, F1 on the site"), o.help);
+                link(tr("Open the userData folder"), user_folder(o), SetRow::Arrow);
+                chosen = settings_rows(app, e, tr("GAME"), rows, &changed);
+                if (chosen == 1) app->show_help = o.help = !o.help;
+                if (chosen == 2 && !o.hidden()) SDL_OpenURL(("file://" + user_folder(o)).c_str());
+                break;
+            }
+            case Screen::Picture: {
+                const char* const shadows[SHADOW_STEPS] = {tr("off"), tr("low"), tr("medium"), tr("high")};
+                const int most = renderer::renderer_max_samples(&e->renderer), samples = std::min(o.samples, most);
+                toggle(tr("Full screen"), "", o.fullscreen);
+                toggle(tr("Wait for the screen"), tr("no torn pictures (vertical sync)"), o.vsync);
+                pick(tr("Smooth edges"), tr("anti-aliasing; more costs more"), samples > 1 ? format("%dx", samples) : std::string(tr("off")));
+                pick(tr("Shadows"), "", shadows[o.shadows]);
+                toggle(tr("Ink outlines"), "", o.outlines);
+                bar(tr("Width of view"), "", &o.view_width, 1, 0);
+                rows.back().value = format("%d\u00b0", int(view_degrees(o.view_width)));
+                chosen = settings_rows(app, e, tr("PICTURE"), rows, &changed);
+                if (chosen == 0) o.fullscreen = !o.fullscreen;
+                if (chosen == 1) o.vsync = !o.vsync;
+                if (chosen == 2) o.samples = app->set_step > 0 ? (samples >= most ? 1 : samples * 2) : (samples <= 1 ? most : samples / 2);
+                if (chosen == 3) o.shadows = (o.shadows + app->set_step + SHADOW_STEPS) % SHADOW_STEPS;
+                if (chosen == 4) o.outlines = !o.outlines;
+                if ((chosen >= 0 && chosen < 5) || changed >= 0 || app->set_drag >= 0) apply_settings(app, e);
                 break;
             }
             case Screen::Sound:                          // UI-01
@@ -1001,26 +1191,39 @@ namespace rats::client {
                 chosen = settings_rows(app, e, tr("LANGUAGE"), rows, &changed);
                 if (chosen >= 0 && chosen < int(Lang::Count)) {
                     set_language(Lang(chosen));
-                    save_settings(o);
+                    apply_settings(app, e);              // the names of the mouse buttons
+                    save_settings(app);
                 }
                 break;
             case Screen::Controls:
                 bar(tr("Mouse speed"), "", &o.mouse, 1, 20);
-                link(tr("Invert up and down"), "", o.invert ? SetRow::On : SetRow::Off);
-                link(tr("Full screen"), "", o.fullscreen ? SetRow::On : SetRow::Off);
-                for (int i : {1, 2}) {
-                    rows[size_t(i)].flips = true;
-                    rows[size_t(i)].value = rows[size_t(i)].mark == SetRow::On ? tr("on") : tr("off");
-                }
-                chosen = settings_rows(app, e, tr("CONTROLS AND PICTURE"), rows, &changed);
+                toggle(tr("Invert up and down"), "", o.invert);
+                link(tr("Keys"), tr("choose your own"), SetRow::Arrow);
+                chosen = settings_rows(app, e, tr("CONTROLS"), rows, &changed);
                 if (chosen == 1) o.invert = !o.invert;
-                if (chosen == 2) {
-                    o.fullscreen = !o.fullscreen;
-                    apply_fullscreen(app, e);
-                }
+                if (chosen == KEYS_ROW) { open_settings(app, &e->input, Screen::Keys); return; }
                 break;
+            case Screen::Keys: {                         // UI-05
+                if (app->capturing >= 0) {
+                    const input::Source now = e->input.newest;
+                    const bool escape = now.type == input::SourceType::Key && now.code == SDL_SCANCODE_ESCAPE;
+                    if (now.type != input::SourceType::None) {
+                        if (!escape) { rebind(&o, app->capturing, now); apply_settings(app, e); }
+                        app->capturing = -1;
+                        for (input::ActionState& a : e->input.actions) a.pressed = false;      // this press is used up
+                        e->input.mouse_clicked = false;
+                    }
+                }
+                for (int i = 0; i < KeyCount; i++) {
+                    link(tr(key_info(i).name), "", SetRow::Press);
+                    rows.back().value = app->capturing == i ? std::string(tr("press a key...")) : source_name(o.keys[i]);
+                }
+                chosen = settings_rows(app, e, tr("KEYS"), rows, &changed);
+                if (chosen >= 0 && chosen < KeyCount) app->capturing = chosen;
+                break;
+            }
             default: return;
         }
-        if (chosen == int(rows.size())) settings_back(app);
+        if (chosen == int(rows.size())) settings_back(app, e);
     }
 }

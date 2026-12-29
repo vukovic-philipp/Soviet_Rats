@@ -151,7 +151,7 @@ Module size: width `PANEL_W`, height `PANEL_H`, thickness `PANEL_T`.
 | CON-02 | A HUD order slip shows remaining panels per type, time left and current average quality. | MUST | P |
 | CON-03 | Missing the deadline does not end the contract; pay drops by `LATE_PENALTY_PER_MIN`. | MUST | H |
 | CON-04 | Inspection on completion: 0-3 onion stars from quality and time, pay in **bulbles**, a telegram from the Ministry. | MUST | H |
-| CON-05 | The ledger, best stars per contract and bulbles earned in total, is saved on the host (`campaign.txt` next to the settings). | SHOULD | H (ledger), P (file) |
+| CON-05 | The ledger, best stars per contract, bulbles and machines, belongs to a playthrough and is saved with it on the host (SAV-01). | SHOULD | H |
 | CON-06 | A sandbox "free yard" with every mold and no deadline. | SHOULD | H |
 | CON-07 | Categories. **1 small**: a bus stop or a single room, 2 molds. **2 medium**: 1 to 2 floors, 3 molds. **3 giant**: 4 to 5 floors, 36 panels and more, 4 molds. **Holiday**: the free yard. All contracts are open from the start. | MUST | H |
 | CON-08 | `RETURN_SECONDS` after the inspection everybody is back in the bureau. The host can go back earlier from the pause menu, which gives the contract up. | MUST | H (return), P (menu) |
@@ -175,7 +175,17 @@ The number is the contract's place in `contracts()` (`game/sim/contracts.cpp`) p
 | 11 | Microdistrict Block K-4 | giant | meadow | 4 storeys, 2 rooms each: 36 panels | 60 min | 0.50 | 16000 |
 | 12 | House of a Thousand Onions | giant | steppe | 5 storeys, 2 rooms each: 45 panels | 75 min | 0.55 | 22000 |
 | 13 | Northern Colossus | giant | tundra | 5 storeys, 3 rooms each: 65 panels | 100 min | 0.55 | 34000 |
-| 14 | Onion Depot No. 3 | medium | meadow | 2 rooms, no windows: walls and doors in pairs, 2 slabs. Made for the wide mold | 18 min | 0.45 | 3200 |
+| 14 | Onion Depot No. 3 | medium | meadow | 2 rooms, no windows: walls and doors in pairs, 2 slabs. Made for the wide mold | 18 min | 0.45 | 3400 |
+
+### Playthroughs
+
+| ID | Requirement | Pri | Check |
+|---|---|---|---|
+| SAV-01 | A **playthrough** is one bureau with its ledger and the site it is working on. Saved with it: every thing and where it lies, the building and its mortar, what is in molds, drum and buckets, vehicles, the load on the hook, time and deaths. Not saved: rats (they start at the spawn) and what they hold (it falls). | MUST | H |
+| SAV-02 | Saves are text (`game/sim/save.cpp`) with a version. Damaged ones and those of a newer version are refused with a message, never loaded in part. | MUST | H |
+| SAV-03 | They lie in `userData/Playtroughs/<name>.sav`, one file each; `userData/settings.cfg` is beside them (UI-02). `userData` is the folder of that name beside the game if there is one, otherwise in the user's data folder; `--user-data` names another. Ledgers and settings of older versions are taken over once, their files stay. | MUST | P |
+| SAV-04 | The host saves by itself: on arriving in the bureau or on a site, when something is earned or bought, every `AUTOSAVE_SECONDS`, and on leaving. The pause screen saves on demand. Guests save nothing. | MUST | P |
+| SAV-05 | The menu shows for each playthrough place, progress, stars, bulbles, machines, time played and date. Deleting asks again. | SHOULD | P |
 
 ## 7. The lands (levels)
 
@@ -280,11 +290,15 @@ Loops: drum, steam, hydraulics, tyres, tracks, reversing alarm, and one engine p
 | ID | Requirement | Pri | Check |
 |---|---|---|---|
 | UI-01 | A sound screen in the settings (UI-02) sets the volume in steps of 10 % for everything and separately for engines, machines, signals, rats and things, and surroundings. Every sound belongs to one category. Changes are heard at once and kept between runs. | SHOULD | P |
-| UI-02 | Settings, reached from the menu and the pause screen, with a screen for each subject: sound, language, controls and picture (mouse speed, inverted view, full screen). Kept between runs. | SHOULD | P |
+| UI-02 | Settings, reached from the menu and the pause screen, with a screen for each subject: game (name, help, folder), picture (full screen, vertical sync, anti-aliasing, shadows, outlines, width of view), sound, controls (mouse, keys), language; and a reset. They act at once, are written to `userData/settings.cfg` by themselves and read at the start. The file may be edited by hand; nonsense in it is ignored. | SHOULD | H (file), P (screens) |
+| UI-05 | Keys and mouse buttons can be chosen. A key that is taken changes places with the old one. All prompts name the keys that are set. The arrows, Enter and Esc always work the menus. | SHOULD | H (rules), P (screen) |
+| UI-06 | The menu: **Play**, settings, quit. Play offers: continue the newest playthrough, new one, load one, join a yard. | MUST | P |
 | UI-03 | The interface speaks English (default), German, French, Russian and Romanian, chosen by each player for themselves. Every text exists in every language, plurals follow its rules. | SHOULD | H (complete), P (reads well) |
 | UI-04 | The interface looks like the printed matter of the Ministry: paper and red ribbons with the ink outlines of the models, keys drawn as keys, progress as bars. Two fonts: Russo One for headlines, names and numbers, Roboto for reading. | SHOULD | P |
 
 ## 10. Controls
+
+The usual keys; UI-05 lets players choose others.
 
 | Action | Keyboard / mouse | Gamepad |
 |---|---|---|
@@ -386,6 +400,7 @@ Invariants (do not break):
 | RECIPE_ITEMS | 6 | - |
 | BUCKETS_PER_BATCH | 4 | - |
 | BUCKETS_PER_PANEL | 2 | - |
+| AUTOSAVE_SECONDS | 60 | s |
 | BUCKETS / TROWELS / WIDE_MOLDS | 4 / 2 / 1 | at most on a site |
 | ITEMS_PER_KIND / MAX_PANELS (not in a slot) | 12 / 20 | - |
 | REBAR_PENALTY | 0.25 | - |
@@ -442,7 +457,7 @@ utilities (plumbing, wiring), console ports.
 ## 16. Status (2026-12-29)
 
 Implemented: every MUST and SHOULD requirement above. NET-07 and VEH-07 (LATER) are not.
-**H** checks live in `tests/sim_test.cpp` and `tests/net_test.cpp`. No **P** check has been done by a human.
+**H** checks live in `tests/sim_test.cpp`, `tests/net_test.cpp`, `tests/settings_test.cpp`, `tests/lang_test.cpp` and `tests/animation_test.cpp`. No **P** check has been done by a human.
 
 ## 17. Open questions for playtesting (P)
 

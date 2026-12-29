@@ -33,10 +33,10 @@ yourself, plus a Vulkan driver.
 
 ## Play together
 
-One player picks **Go to the bureau** and hosts; the others join there. Everybody needs the same version of the game, and the host must allow it
+One player picks **Play** and starts or continues a playthrough; the others pick **Play**, **Join a yard**. Everybody needs the same version of the game, and the host must allow it
 in the Windows firewall when asked.
 
-- **Same network:** the yard shows up at the bottom of the others' menu. Pick it.
+- **Same network:** the yard shows up in the others' list under **Join a yard**. Pick it.
 - **Over the internet:** the game asks the host's router to open the port (UPnP) for as long as the yard is open. The host
   presses **Esc**, picks **Copy internet address** and sends it to the friends, who paste it under **Join a yard at** with Ctrl+V.
 - **If the router will not:** the Esc screen says why. Allow UPnP for this computer in the router's settings, forward
@@ -60,7 +60,13 @@ You start in the bureau, a locked container with a desk and an old computer. Pre
 - **Giant:** four or five floors, 36 to 65 panels. Bring friends.
 
 Contracts take you to the Onion Meadows, the Far North or the Dry Steppe, each with a small base to work from. After the
-inspection you are taken back to the bureau; stars and bulbles are kept on the host's computer.
+inspection you are taken back to the bureau.
+
+## Playthroughs
+
+The host's game saves itself: the bureau with its stars, bulbles and machines, and the site just as you left it. **Play** in the menu
+continues, starts, loads or deletes playthroughs. They lie in the folder `userData/Playtroughs`, next to `userData/settings.cfg`
+(**Settings, Game** opens the folder). Put a folder called `userData` beside the game to keep everything there, on a stick for example.
 
 ## How to build a wall
 
@@ -117,11 +123,13 @@ the machine's tool, **L** switches the beacon lights, **F5** has it towed home.
 
 A gamepad works too.
 
-**Settings** in the menu and on the Esc screen has three parts, and the game remembers all of them:
+**Settings** in the menu and on the Esc screen are remembered in `userData/settings.cfg`:
 
+- **Game:** your name, help at the start
+- **Picture:** full screen, vertical sync, anti-aliasing, shadows, outlines, width of view
 - **Sound:** separate volumes for engines, machines, signals, rats and things, and the surroundings
+- **Controls:** mouse speed, inverted view, and every key
 - **Language:** English, German, French, Russian, Romanian. Everybody in a yard can use their own.
-- **Controls and picture:** mouse speed, inverted view, full screen
 
 ## Status
 

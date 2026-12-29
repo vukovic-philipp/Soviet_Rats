@@ -7,6 +7,7 @@
 
 #include "lang.hpp"
 #include "rules.hpp"
+#include "settings.hpp"
 #include "test.hpp"
 
 using namespace rats;
@@ -79,7 +80,7 @@ namespace {
             if (!counted.contains(text)) { std::fprintf(stderr, "%s: no plural for \"%s\"\n", file, text.c_str()); g_failures++; }
             found++;
         }
-        for (const char* mark : {"problem = \"", "reject(h, from, \""})
+        for (const char* mark : {"problem = \"", "message = \"", "reject(h, from, \""})
             for (size_t at = 0; (at = code.find(mark, at)) != std::string::npos;) {
                 at += std::strlen(mark) - 1;
                 if (literal(code, &at, &text)) { want(text, file); found++; }
@@ -106,6 +107,9 @@ int main() {
     CHECK(scan("game/client/hud.cpp") > 100);
     CHECK(scan("game/client/app.cpp") > 0);
     CHECK(scan("game/net/session.cpp") > 3);
+    CHECK(scan("game/client/userdata.cpp") > 0);
+    CHECK(scan("game/client/settings.cpp") > 1);
+    for (int k = 0; k < KeyCount; k++) want(key_info(k).name, "key");
     for (const Contract& c : contracts()) { want(c.name, "contract"); want(c.order, "contract"); want(category_name(c.category), "category"); }
     for (int i = 0; i < int(Land::Count); i++) want(land_info(Land(i)).name, "land");
     for (int i = 0; i < int(Kind::Count); i++) want(kind_name(Kind(i)), "thing");

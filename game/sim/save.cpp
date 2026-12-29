@@ -1,0 +1,372 @@
+// SAV-02: one line per thing, "word value value ...". Unknown words are skipped, so newer files with additions still load;
+// a file that ends without "end" was cut off and is refused. Everything read is checked before it reaches the physics.
+#include "save.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <iomanip>
+#include <map>
+#include <sstream>
+
+#include "sim_internal.hpp"
+
+namespace rats {
+    using namespace tune;
+    using namespace detail;
+
+    namespace {
+        constexpr int SAVE_VERSION = 1;
+        constexpr int MAX_SAVED_PROPS = 1000;
+
+        struct SavedProp {
+            Prop prop;
+            glm::vec3 home{0.0f};
+            bool fallen = false;
+        };
+        struct SavedMold {
+            int prop = 0, rebar = 0, buckets = 0;
+            Kind type = Kind::PanelWall;
+            float mix = 0.0f, tamp = 0.0f, cure = 0.0f;
+            bool known = false;
+        };
+        struct SavedVehicle {
+            glm::vec3 pos{0.0f};
+            glm::quat rot{1.0f, 0.0f, 0.0f, 0.0f};
+            float swing = 0.0f, lift = 0.0f, reach = 0.0f;
+            int beacon = 0;
+            bool known = false;
+        };
+        struct Saved {
+            SaveSummary top;
+            Loadout loadout;
+            ContractState contract;
+            std::vector<SavedProp> props;
+            std::map<int, std::pair<int, bool>> slots;      // slot: prop, mortared
+            SavedMold molds[MOLDS];
+            SavedVehicle vehicles[VEHICLES];
+            Mixer mixer;
+            int loads = 0;
+            Kind load = Kind::Sand;
+            float rope = 1.5f;
+            int attached = 0, turn = 0, next = 1;
+            glm::vec3 grip{0.0f};
+        };
+
+        // Reads the values of one line; `good` drops when one is missing, not a number or out of range.
+        struct Line {
+            std::istringstream in;
+            bool good = true;
+
+            explicit Line(const std::string& s) : in(s) {}
+            int number(int low, int high) {
+                int v = low;
+                if (!(in >> v) || v < low || v > high) { good = false; v = low; }
+                return v;
+            }
+            float real(float low, float high) {
+                float v = low;
+                if (!(in >> v) || !std::isfinite(v) || v < low || v > high) { good = false; v = low; }
+                return v;
+            }
+            glm::vec3 point() {
+                constexpr float FAR = 2.0f * WORLD_HALF;
+                const float x = real(-FAR, FAR), y = real(-FAR, FAR), z = real(-FAR, FAR);
+                return {x, y, z};
+            }
+            glm::quat turn() {
+                const float w = real(-1.01f, 1.01f), x = real(-1.01f, 1.01f), y = real(-1.01f, 1.01f), z = real(-1.01f, 1.01f);
+                const glm::quat q(w, x, y, z);
+                if (glm::length(q) < 0.5f) { good = false; return {1, 0, 0, 0}; }
+                return std::fabs(glm::length(q) - 1.0f) < 1e-5f ? q : glm::normalize(q);      // unchanged if it is fine as it is
+            }
+            Kind kind() {                                   // by the name of its model, which does not depend on their order
+                std::string name;
+                in >> name;
+                for (int i = 0; i < int(Kind::Count); i++) if (name == prop_model(Kind(i))) return Kind(i);
+                good = false;
+                return Kind::Cement;
+            }
+            std::string rest() {
+                std::string s;
+                std::getline(in >> std::ws, s);
+                return s;
+            }
+        };
+
+        std::string printable(const std::string& name) {
+            std::string out;
+            for (char c : name) if ((unsigned char)c >= 32 && c != 127) out += c;
+            return out.substr(0, 60);
+        }
+
+        bool parse(std::string_view text, Saved* out) {
+            std::istringstream file{std::string(text)};
+            std::string row, word;
+            int version = 0;
+            if (!std::getline(file, row)) return false;
+            {
+                std::istringstream head(row);
+                if (!(head >> word >> version) || word != "SovietRats" || version < 1 || version > SAVE_VERSION) return false;
+            }
+            const int contracts_known = int(contracts().size());
+            while (std::getline(file, row)) {
+                if (!row.empty() && row.back() == '\r') row.pop_back();
+                Line l(row);
+                if (!(l.in >> word)) continue;
+                SaveSummary& top = out->top;
+                if (word == "end") return true;
+                if (word == "name") top.info.name = printable(l.rest());
+                else if (word == "saved") { if (!(l.in >> top.info.saved)) return false; }
+                else if (word == "played") { if (!(l.in >> top.info.played) || !std::isfinite(top.info.played)) return false; }
+                else if (word == "level") top.level = l.number(BUREAU, contracts_known - 1);
+                else if (word == "bulbles") top.ledger.bulbles = l.number(0, 2000000000);
+                else if (word == "owned") top.ledger.owned = uint8_t(l.number(0, 255) | FIRST_FLEET);
+                else if (word == "stars") {
+                    const int id = l.number(0, contracts_known - 1);
+                    top.ledger.stars[id] = uint8_t(l.number(0, 3) + 1);
+                } else if (word == "loadout") {
+                    for (uint8_t& m : out->loadout.machine) m = uint8_t(l.number(0, 2));
+                    out->loadout.molds = uint8_t(l.number(0, MOLDS));
+                    out->loadout.wide = uint8_t(l.number(0, WIDE_MOLDS));
+                    out->loadout.buckets = uint8_t(l.number(0, BUCKETS));
+                    out->loadout.trowels = uint8_t(l.number(0, TROWELS));
+                } else if (word == "contract") {
+                    ContractState& c = out->contract;
+                    c.time = l.real(0.0f, 1e7f);
+                    c.deaths = uint8_t(l.number(0, 255));
+                    c.done = l.number(0, 1);
+                    c.stars = uint8_t(l.number(0, 3));
+                    c.pay = l.number(0, 2000000000);
+                    c.quality = l.real(0.0f, 1.0f);
+                    c.home = l.real(0.0f, RETURN_SECONDS);
+                } else if (word == "prop") {
+                    SavedProp p;
+                    p.prop.id = uint16_t(l.number(1, 65535));
+                    p.prop.kind = l.kind();
+                    p.prop.pos = l.point();
+                    p.prop.rot = l.turn();
+                    p.prop.content = Content(l.number(0, int(Content::Concrete)));
+                    p.prop.quality = l.real(0.0f, 1.0f);
+                    p.prop.flags = l.number(0, 1) ? uint8_t(PropHung) : uint8_t(0);
+                    p.fallen = l.number(0, 1);
+                    p.home = l.point();
+                    if (p.prop.kind != Kind::Bucket) p.prop.content = Content::Empty;
+                    if (p.prop.kind != Kind::Trowel) p.prop.flags = 0;
+                    if (out->props.size() >= MAX_SAVED_PROPS) return false;
+                    for (const SavedProp& other : out->props) if (other.prop.id == p.prop.id) return false;
+                    out->props.push_back(p);
+                } else if (word == "slot") {
+                    const int slot = l.number(0, 1000), prop = l.number(1, 65535);
+                    out->slots[slot] = {prop, l.number(0, 1) != 0};
+                } else if (word == "mold") {
+                    SavedMold& m = out->molds[l.number(0, MOLDS - 1)];
+                    m.prop = l.number(1, 65535);
+                    m.type = l.kind();
+                    m.rebar = l.number(0, 1);
+                    m.buckets = l.number(0, 2 * BUCKETS_PER_PANEL);
+                    m.mix = l.real(0.0f, 1.0f);
+                    m.tamp = l.real(0.0f, 1.0f);
+                    m.cure = l.real(0.0f, 1.0f);
+                    m.known = true;
+                } else if (word == "vehicle") {
+                    SavedVehicle& v = out->vehicles[l.number(0, VEHICLES - 1)];
+                    v.pos = l.point();
+                    v.rot = l.turn();
+                    v.swing = l.real(-1000.0f, 1000.0f);
+                    v.lift = l.real(-10.0f, 10.0f);
+                    v.reach = l.real(0.0f, HEAVY_BOOM_MAX);
+                    v.beacon = l.number(0, 1);
+                    v.known = true;
+                } else if (word == "drum") {
+                    Mixer& m = out->mixer;
+                    m.state = MixerState(l.number(0, int(MixerState::Ready)));
+                    for (uint8_t& n : m.count) n = uint8_t(l.number(0, HEAVY_CAPACITY));
+                    m.progress = l.real(0.0f, 1.0f);
+                    m.quality = l.real(0.0f, 1.0f);
+                    m.buckets_left = uint8_t(l.number(0, 255));
+                } else if (word == "scoop") {
+                    out->load = l.kind();
+                    out->loads = l.number(0, HEAVY_SCOOPS);
+                    if (out->load != Kind::Sand && out->load != Kind::Gravel) l.good = false;
+                } else if (word == "hoist") {
+                    out->rope = l.real(ROPE_MIN, ROPE_MAX);
+                    out->turn = l.number(0, 3);
+                    out->attached = l.number(0, 65535);
+                    out->grip = l.point();
+                } else if (word == "next") out->next = l.number(0, 65535);
+                if (!l.good) return false;
+            }
+            return false;                                       // no "end"
+        }
+    }
+
+    std::string save_write(const Sim& sim, const Playthrough& info) {
+        const GameState& s = sim.state;
+        std::ostringstream out;
+        out << std::setprecision(7);
+        const auto point = [&](glm::vec3 p) { out << ' ' << p.x << ' ' << p.y << ' ' << p.z; };
+        const auto turn = [&](glm::quat q) { out << ' ' << q.w << ' ' << q.x << ' ' << q.y << ' ' << q.z; };
+
+        out << "SovietRats " << SAVE_VERSION << "\nname " << printable(info.name) << "\nsaved " << info.saved << "\nplayed " << std::lround(info.played) << '\n';
+        out << "level " << level_of(s) << "\nbulbles " << s.ledger.bulbles << "\nowned " << int(s.ledger.owned) << '\n';
+        for (size_t i = 0; i < contracts().size(); i++)
+            if (s.ledger.stars[i]) out << "stars " << i << ' ' << int(s.ledger.stars[i]) - 1 << '\n';
+        if (s.bureau) { out << "end\n"; return out.str(); }
+
+        const Loadout& load = s.loadout;
+        out << "loadout";
+        for (uint8_t m : load.machine) out << ' ' << int(m);
+        out << ' ' << int(load.molds) << ' ' << int(load.wide) << ' ' << int(load.buckets) << ' ' << int(load.trowels) << '\n';
+        const ContractState& c = s.contract;
+        out << "contract " << c.time << ' ' << int(c.deaths) << ' ' << c.done << ' ' << int(c.stars) << ' ' << c.pay << ' ' << c.quality << ' ' << c.home << '\n';
+        for (const Prop& p : s.props) {
+            const auto body = sim.bodies.find(p.id);
+            if (body == sim.bodies.end()) continue;
+            out << "prop " << p.id << ' ' << prop_model(p.kind);
+            point(p.pos);
+            turn(p.rot);
+            out << ' ' << int(p.content) << ' ' << glm::clamp(p.quality, 0.0f, 1.0f) << ' ' << int((p.flags & PropHung) != 0) << ' ' << int(body->second.fallen);
+            point(body->second.home);
+            out << '\n';
+        }
+        for (size_t i = 0; i < s.slots.size(); i++)
+            if (s.slots[i].prop) out << "slot " << i << ' ' << s.slots[i].prop << ' ' << s.slots[i].mortared << '\n';
+        for (int i = 0; i < load.molds + load.wide; i++) {
+            const Mold& m = s.molds[i];
+            out << "mold " << i << ' ' << m.prop << ' ' << prop_model(m.type) << ' ' << m.rebar << ' ' << int(m.buckets) << ' ' << m.mix << ' ' << m.tamp << ' ' << m.cure << '\n';
+        }
+        for (int i = 0; i < VEHICLES; i++) {
+            const Vehicle& v = s.vehicles[i];
+            if (!v.model) continue;
+            out << "vehicle " << i;
+            point(v.pos);
+            turn(v.rot);
+            out << ' ' << v.swing << ' ' << v.lift << ' ' << v.reach << ' ' << v.beacon << '\n';
+        }
+        const Mixer& drum = s.vehicles[int(VehicleKind::Truck)].mixer;
+        out << "drum " << int(drum.state);
+        for (uint8_t n : drum.count) out << ' ' << int(n);
+        out << ' ' << drum.progress << ' ' << drum.quality << ' ' << int(drum.buckets_left) << '\n';
+        const Vehicle& digger = s.vehicles[int(VehicleKind::Digger)];
+        out << "scoop " << prop_model(digger.load) << ' ' << int(digger.loads) << '\n';
+        const Hoist& h = s.vehicles[int(VehicleKind::Crane)].hoist;
+        out << "hoist " << glm::clamp(h.rope, ROPE_MIN, ROPE_MAX) << ' ' << int(h.turn & 3) << ' ' << h.attached;
+        point(sim.hoist.grip);
+        out << "\nnext " << sim.next_id << "\nend\n";
+        return out.str();
+    }
+
+    bool save_peek(std::string_view text, SaveSummary* out) {
+        Saved saved;
+        if (!parse(text, &saved)) return false;
+        *out = saved.top;
+        out->placed = int(saved.slots.size());
+        return true;
+    }
+
+    bool save_read(Sim* sim, std::string_view text, Playthrough* info) {
+        Saved in;
+        if (!parse(text, &in)) return false;
+        const int level = in.top.level;
+        if (level != BUREAU) {
+            const Contract& c = contracts()[size_t(level)];
+            clamp_loadout(&in.loadout, c);
+            // every mold needs its thing on casters, of the right size
+            for (int i = 0; i < in.loadout.molds + in.loadout.wide; i++) {
+                const SavedMold& m = in.molds[i];
+                const Kind wanted = i < in.loadout.molds ? Kind::Mold : Kind::MoldWide;
+                int found = 0;
+                for (const SavedProp& p : in.props) found += p.prop.id == m.prop && p.prop.kind == wanted;
+                for (int k = 0; k < i; k++) if (in.molds[k].prop == m.prop) found = 0;
+                if (!m.known || !found || !is_panel(m.type) || is_wide(m.type) != is_wide(wanted)) return false;
+            }
+        }
+        if (!sim_create(sim, level, in.loadout)) { sim_destroy(sim); return false; }
+        GameState& s = sim->state;
+        s.ledger = in.top.ledger;
+        *info = in.top.info;
+        if (level == BUREAU) return true;
+
+        while (!s.props.empty()) sim_remove_prop(sim, s.props.back().id);
+        for (const SavedProp& p : in.props) {
+            Prop prop = p.prop;
+            prop.flags = 0;
+            add_prop(sim, prop, p.home);
+            sim->bodies[prop.id].fallen = p.fallen;
+        }
+        for (const SavedProp& p : in.props)
+            if (p.prop.flags & PropHung) hang(sim, *find_prop(s, p.prop.id), HOOK_REACH);
+        // the building; a wide part is named by both of its slots
+        for (const auto& [slot, what] : in.slots) {
+            if (slot >= int(s.slots.size()) || s.slots[size_t(slot)].prop) continue;
+            const Prop* panel = find_prop(s, uint16_t(what.first));
+            if (!panel || (panel->flags & PropSlotted) || !is_panel(panel->kind)) continue;
+            int second = -1;
+            for (const auto& [other, same] : in.slots) if (other != slot && other < int(s.slots.size()) && same.first == what.first) second = other;
+            if (is_wide(panel->kind) == (second >= 0)) sim_place_panel(sim, uint16_t(what.first), slot, second);
+        }
+        for (const auto& [slot, what] : in.slots)
+            if (slot < int(s.slots.size()) && s.slots[size_t(slot)].prop == what.first) s.slots[size_t(slot)].mortared = what.second;
+
+        for (int i = 0; i < s.loadout.molds + s.loadout.wide; i++) {
+            const SavedMold& from = in.molds[i];
+            Mold& m = s.molds[i];
+            m.prop = uint16_t(from.prop);
+            m.type = from.type;
+            m.rebar = from.rebar;
+            m.buckets = uint8_t(std::min(from.buckets, buckets_for(m)));
+            m.mix = from.mix;
+            m.tamp = from.tamp;
+            m.cure = m.buckets >= buckets_for(m) ? from.cure : 0.0f;
+        }
+        for (int i = 0; i < VEHICLES; i++) {
+            const SavedVehicle& from = in.vehicles[i];
+            Vehicle& v = s.vehicles[i];
+            if (!v.model || !from.known) continue;
+            v.pos = from.pos;
+            v.rot = from.rot;
+            v.beacon = from.beacon;
+            v.swing = std::remainder(from.swing, glm::two_pi<float>());
+            if (VehicleKind(i) == VehicleKind::Crane) {
+                v.lift = glm::clamp(from.lift, BOOM_LOW, BOOM_HIGH);
+                v.reach = glm::clamp(from.reach, BOOM_MIN, boom_max(v));
+            } else if (VehicleKind(i) == VehicleKind::Digger) {
+                v.lift = glm::clamp(from.lift, DIG_LOW, DIG_HIGH);
+                v.reach = glm::clamp(from.reach, DIG_REACH_MIN, DIG_REACH_MAX);
+            }
+            physics::body_set_transform(&sim->world, sim->vehicles[i].body.body, v.pos, v.rot);
+        }
+        Vehicle& lorry = truck(s);
+        lorry.mixer = in.mixer;
+        int items = 0;
+        for (uint8_t n : lorry.mixer.count) items += n;
+        if (items > drum_capacity(lorry)) lorry.mixer = Mixer{};
+        Vehicle& digger = s.vehicles[int(VehicleKind::Digger)];
+        digger.load = in.load;
+        digger.loads = uint8_t(digger.model ? std::min(in.loads, scoops_of(digger)) : 0);
+
+        Vehicle& crane = mobile_crane(s);
+        if (crane.model) {
+            Hoist& h = crane.hoist;
+            h.rope = in.rope;
+            h.turn = uint8_t(in.turn);
+            h.tip = sim->hoist.last_tip = boom_tip(crane);
+            h.hook = h.tip - glm::vec3(0, h.rope, 0);
+            sim->hoist.hook_vel = glm::vec3(0.0f);
+            Prop* load = find_prop(s, uint16_t(in.attached));
+            if (load && !(load->flags & (PropSlotted | PropHung)) && glm::length(in.grip) < 4.0f) {
+                h.attached = load->id;
+                load->flags |= PropOnCrane;
+                sim->hoist.grip = in.grip;
+                h.hook = load->pos + load->rot * in.grip;
+            }
+        }
+        const uint8_t id = s.contract.id;
+        s.contract = in.contract;
+        s.contract.id = id;
+        sim->next_id = uint16_t(in.next);
+        s.event_seq = 0;                                        // nobody needs to hear the building being put together
+        for (Event& e : s.events) e = Event{};
+        return true;
+    }
+}

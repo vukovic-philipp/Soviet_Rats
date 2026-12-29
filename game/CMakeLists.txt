@@ -8,6 +8,7 @@ add_library(rats_sim STATIC
         sim/bureau.cpp
         sim/damage.cpp
         sim/sim.cpp
+        sim/save.cpp
 )
 target_include_directories(rats_sim PUBLIC sim)
 target_link_libraries(rats_sim PUBLIC Spaghetti::Engine)
@@ -20,8 +21,9 @@ if (NOT MSVC)
     target_compile_options(rats_net PRIVATE -Wall -Wextra)
 endif ()
 
-add_library(rats_text STATIC client/lang.cpp)       # translations: no dependencies, so tests can check them
-target_include_directories(rats_text PUBLIC client)
+add_library(rats_text STATIC client/lang.cpp client/settings.cpp)       # translations and settings: no window, so tests can check them
+target_include_directories(rats_text PUBLIC client sim)
+target_link_libraries(rats_text PUBLIC Spaghetti::Engine)
 
 add_executable(SovietRats
         client/main.cpp
@@ -29,6 +31,7 @@ add_executable(SovietRats
         client/scene.cpp
         client/hud.cpp
         client/ui.cpp
+        client/userdata.cpp
 )
 target_link_libraries(SovietRats PRIVATE rats_net rats_text)
 if (NOT MSVC)

@@ -604,7 +604,6 @@ namespace rats::client {
         }
         if (!create_meadow(e) || !create_outpost(e, Land::Tundra) || !create_outpost(e, Land::Steppe)) return false;
         e->renderer.settings.shadow_extent = 30.0f;
-        e->renderer.settings.fov_deg = 72.0f;
         e->renderer.settings.near_plane = 0.06f;
         e->renderer.settings.far_plane = 320.0f;
         e->renderer.settings.outline_distance = 60.0f;

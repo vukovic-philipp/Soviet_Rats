@@ -86,6 +86,7 @@ namespace spaghetti::input {
         for (ActionState& a : in->actions) a.pressed = a.released = false;
         in->mouse_dx = in->mouse_dy = 0.0f;
         in->mouse_clicked = false;
+        in->newest = {};
         in->text[0] = '\0';
         in->backspaces = 0;
     }
@@ -105,12 +106,16 @@ namespace spaghetti::input {
                 break;
             case SDL_EVENT_KEY_DOWN:
                 if (e.key.scancode == SDL_SCANCODE_BACKSPACE) in->backspaces++;
-                if (!e.key.repeat) latch(in, SourceType::Key, int(e.key.scancode), true);
+                if (!e.key.repeat) {
+                    in->newest = key(e.key.scancode);
+                    latch(in, SourceType::Key, int(e.key.scancode), true);
+                }
                 break;
             case SDL_EVENT_KEY_UP:
                 latch(in, SourceType::Key, int(e.key.scancode), false); break;
             case SDL_EVENT_MOUSE_BUTTON_DOWN:
                 if (e.button.button == SDL_BUTTON_LEFT) in->mouse_clicked = true;
+                in->newest = mouse_button(e.button.button);
                 latch(in, SourceType::MouseButton, e.button.button, true); break;
             case SDL_EVENT_MOUSE_BUTTON_UP:
                 latch(in, SourceType::MouseButton, e.button.button, false); break;

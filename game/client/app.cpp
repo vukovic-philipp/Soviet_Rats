@@ -14,42 +14,6 @@ namespace rats::client {
         constexpr float MOUSE_SENSITIVITY = 0.0025f;
         constexpr float PAD_LOOK_SPEED = 2.8f;
 
-        void bind_inputs(input::Input* in) {
-            using namespace input;
-            input_bind_axis_digital(in, AxMoveX, key(SDL_SCANCODE_D), key(SDL_SCANCODE_A));
-            input_bind_axis_digital(in, AxMoveY, key(SDL_SCANCODE_W), key(SDL_SCANCODE_S));
-            input_bind_axis_analog(in, AxMoveX, SDL_GAMEPAD_AXIS_LEFTX);
-            input_bind_axis_analog(in, AxMoveY, SDL_GAMEPAD_AXIS_LEFTY, -1.0f);
-            input_bind_axis_analog(in, AxLookX, SDL_GAMEPAD_AXIS_RIGHTX);
-            input_bind_axis_analog(in, AxLookY, SDL_GAMEPAD_AXIS_RIGHTY);
-
-            const auto both = [&](int action, SDL_Scancode k, SDL_GamepadButton b) {
-                input_bind_action(in, action, key(k));
-                input_bind_action(in, action, pad_button(b));
-            };
-            both(ActJump, SDL_SCANCODE_SPACE, SDL_GAMEPAD_BUTTON_SOUTH);
-            both(ActSprint, SDL_SCANCODE_LSHIFT, SDL_GAMEPAD_BUTTON_LEFT_STICK);
-            both(ActUse, SDL_SCANCODE_E, SDL_GAMEPAD_BUTTON_WEST);
-            both(ActRotate, SDL_SCANCODE_R, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
-            both(ActDown, SDL_SCANCODE_LCTRL, SDL_GAMEPAD_BUTTON_EAST);
-            input_bind_action(in, ActDown, key(SDL_SCANCODE_C));
-            both(ActBeacon, SDL_SCANCODE_L, SDL_GAMEPAD_BUTTON_NORTH);
-            both(ActRespawn, SDL_SCANCODE_F5, SDL_GAMEPAD_BUTTON_BACK);
-            both(ActMenu, SDL_SCANCODE_ESCAPE, SDL_GAMEPAD_BUTTON_START);
-            input_bind_action(in, ActHelp, key(SDL_SCANCODE_F1));
-            input_bind_action(in, ActGrab, mouse_button(SDL_BUTTON_LEFT));
-            input_bind_action(in, ActGrab, pad_axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER));
-            input_bind_action(in, ActThrow, mouse_button(SDL_BUTTON_RIGHT));
-            input_bind_action(in, ActThrow, pad_axis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER));
-            both(ActUp, SDL_SCANCODE_UP, SDL_GAMEPAD_BUTTON_DPAD_UP);
-            both(ActMenuDown, SDL_SCANCODE_DOWN, SDL_GAMEPAD_BUTTON_DPAD_DOWN);
-            both(ActLeft, SDL_SCANCODE_LEFT, SDL_GAMEPAD_BUTTON_DPAD_LEFT);
-            both(ActRight, SDL_SCANCODE_RIGHT, SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
-            input_bind_action(in, ActPaste, key(SDL_SCANCODE_V));
-            input_bind_action(in, ActAccept, key(SDL_SCANCODE_RETURN));
-            input_bind_action(in, ActAccept, pad_button(SDL_GAMEPAD_BUTTON_SOUTH));
-        }
-
         void mouse_capture(engine::Engine* e, bool on) {
             SDL_SetWindowRelativeMouseMode(renderer::renderer_window(&e->renderer), on);
         }
@@ -66,7 +30,8 @@ namespace rats::client {
             app->notice.clear();
             app->menu_row = 0;
             finder_close(&app->finder);
-            save_settings(app->options);
+            save_settings(app);
+            app->show_help = app->options.help;
             for (RatAnim& a : app->anim) a = RatAnim{};
             if (!app->options.hidden()) {
                 mouse_capture(e, true);
@@ -257,27 +222,53 @@ namespace rats::client {
 
         void init(engine::Engine* e, void* user) {
             App* app = static_cast<App*>(user);
-            bind_inputs(&e->input);
-            if (app->options.fullscreen) apply_fullscreen(app, e);
             if (!app_load(app, e)) { engine::engine_quit(e); return; }
+            apply_settings(app, e);
+            save_settings(app);                  // so that there is a file to look at from the first run on
             SDL_StartTextInput(renderer::renderer_window(&e->renderer));
 
             if (app->options.staged()) {
                 app->show_help = app->options.view == "seat";
-                const std::pair<const char*, Screen> screens[] = {{"settings", Screen::Settings}, {"sound", Screen::Sound}, {"language", Screen::Language}, {"controls", Screen::Controls}};
+                const std::pair<const char*, Screen> screens[] = {{"settings", Screen::Settings}, {"sound", Screen::Sound}, {"language", Screen::Language}, {"controls", Screen::Controls},
+                                                                       {"game", Screen::Game}, {"picture", Screen::Picture}, {"keys", Screen::Keys}};
                 for (const auto& [name, screen] : screens) if (app->options.view == name) app->screen = screen;
-                if (app->options.view == "menu") {
+                const std::pair<const char*, Page> pages[] = {{"menu", Page::Main}, {"play", Page::Play}, {"new", Page::New}, {"load", Page::Load}, {"slot", Page::Slot}, {"join", Page::Join}};
+                for (const auto& [name, page] : pages) {
+                    if (app->options.view != name) continue;
+                    for (int i = 0; i < 3; i++) {
+                        SaveFile f;
+                        f.good = true;
+                        f.top.info = {i == 0 ? "Olga's brigade" : "Brigade " + std::to_string(i), 1766900000 - i * 90000, 9300.0 - i * 2000.0};
+                        f.top.level = i == 0 ? 2 : BUREAU;
+                        f.top.placed = 4;
+                        f.top.ledger.bulbles = 2350 - i * 700;
+                        f.top.ledger.stars[0] = 4;
+                        f.top.ledger.stars[1] = 3;
+                        app->saves.push_back(f);
+                    }
+                    app->page = page;
+                    app->new_name = "Brigade 3";
                     Yard y;
                     y.host = "Olga";
                     y.players = 2;
                     app->finder.yards = {y};
+                    return;
                 }
-                if (app->options.view != "menu" && start_hosting(app, e)) stage_scene(app);
+                if (start_hosting(app, e)) stage_scene(app);
                 app->paused = app->options.view == "invite" || app->screen != Screen::None;
                 return;
             }
-            if (app->options.host) start_hosting(app, e);
-            else if (app->options.join) start_joining(app, e, app->options.address);
+            app->saves = list_saves(app->options);
+            const std::string& wanted = app->options.load;
+            if (!wanted.empty()) {
+                for (const SaveFile& f : app->saves)
+                    if (f.top.info.name == wanted) { start_playthrough(app, e, f.path, ""); return; }
+                app->message = "There is no such playthrough.";
+            } else if (app->options.host && (app->options.level != BUREAU || !keeps_files(app->options))) start_hosting(app, e);
+            else if (app->options.host) {                                       // the newest one, or the first
+                const bool any = !app->saves.empty() && app->saves[0].good;
+                start_playthrough(app, e, any ? app->saves[0].path : "", suggest_name(app->saves));
+            } else if (app->options.join) start_joining(app, e, app->options.address);
         }
 
         // Turns the frame's button presses into the input the simulation consumes.
@@ -339,8 +330,11 @@ namespace rats::client {
                 sim_set_input(&sim, app->local, app->input);
                 const Ledger before = sim.state.ledger;
                 sim_step(&sim);
-                if (sim.state.ledger.bulbles != before.bulbles || before.owned != sim.state.ledger.owned || !std::equal(std::begin(before.stars), std::end(before.stars), sim.state.ledger.stars))
-                    if (!app->options.hidden()) save_ledger(sim.state.ledger);
+                app->playthrough.played += double(dt);
+                app->since_save += dt;
+                // SAV-04: when something was earned or bought, on arriving somewhere, and every now and then
+                if (sim.state.ledger.bulbles != before.bulbles || before.owned != sim.state.ledger.owned || level_of(sim.state) != app->saved_level || app->since_save > tune::AUTOSAVE_SECONDS)
+                    save_playthrough(app);
                 if (app->ticks % (60 / tune::SNAPSHOT_HZ) == 0) host_broadcast(&app->host);
                 app->current = sim.state;
             } else if (app->mode == Mode::Joined) {
@@ -606,19 +600,19 @@ namespace rats::client {
             const bool in_settings = app->screen != Screen::None;    // what is opened below starts with the next frame
             if (app->mode == Mode::Menu) {
                 if (!app->options.hidden()) finder_update(&app->finder, app->options.port, app->clock);
-                if (in_settings && input::action_pressed(&e->input, ActMenu)) settings_back(app);
+                if (in_settings && app->capturing < 0 && input::action_pressed(&e->input, ActMenu)) settings_back(app, e);
                 if (!in_settings) menu_update(app, e);
             } else {
                 gather_input(app, e, dt);
                 if (input::action_pressed(&e->input, ActMenu) && in_settings) {
-                    settings_back(app);
+                    if (app->capturing < 0) settings_back(app, e);
                 } else if (input::action_pressed(&e->input, ActMenu)) {
                     app->paused = !app->paused;
                     app->menu_row = 0;
                     app->notice.clear();
                     mouse_capture(e, !app->paused);
                 }
-                if (input::action_pressed(&e->input, ActHelp)) app->show_help = !app->show_help;
+                if (input::action_pressed(&e->input, ActHelp) && !in_settings) app->show_help = !app->show_help;
             }
 
             if (app->mode == Mode::Menu) {
@@ -676,6 +670,7 @@ namespace rats::client {
                 if (app->paused && !in_settings) pause_update(app, e);
             }
             if (in_settings && app->screen != Screen::None) settings_update(app, e);
+            if (app->frames % 60 == 0 && app->set_drag < 0) save_settings(app);        // UI-02
             loop(app, app->loop_ambient, VolSurroundings, app->mode != Mode::Menu || app->screen == Screen::Sound, 0.5f);
 
             // hide whatever the pool did not hand out this frame
@@ -702,6 +697,7 @@ namespace rats::client {
         void shutdown(engine::Engine* e, void* user) {
             App* app = static_cast<App*>(user);
             leave_session(app, e, "");
+            save_settings(app);
             finder_close(&app->finder);
             for (auto& r : app->scene.pool) renderer::renderer_remove_renderable(&e->renderer, r.get());
             app->scene.pool.clear();
@@ -709,23 +705,47 @@ namespace rats::client {
         }
     }
 
+    namespace {
+        // Lets the players in, once app->sim holds a level.
+        bool open_yard(App* app, engine::Engine* e) {
+            app->local = sim_add_player(app->sim.get(), app->options.name.c_str());
+            const bool online = !app->options.staged();
+            if (online && !host_start(&app->host, app->sim.get(), app->options.port)) {
+                app->save_path.clear();          // nothing happened yet
+                leave_session(app, e, "could not open the port: is another yard already running?");
+                return false;
+            }
+            app->host.sim = app->sim.get();
+            app->previous = app->current = app->sim->state;
+            app->own_host = net::primary_host();
+            if (app->options.upnp && !app->options.hidden()) net::portmap_start(&app->portmap, app->options.port, "Soviet Rats");
+            enter_session(app, e, Mode::Hosting);
+            return true;
+        }
+    }
+
     bool start_hosting(App* app, engine::Engine* e) {
         app->sim = std::make_unique<Sim>();
+        app->save_path.clear();
         Loadout loadout;
         if (app->options.view == "wide" && app->options.staged()) loadout = {{2, 2, 2, 2}, 2, 1, 4, 2};
         if (!sim_create(app->sim.get(), app->options.level, loadout)) { app->sim.reset(); return false; }
-        if (!app->options.hidden()) load_ledger(&app->sim->state.ledger);
-        app->local = sim_add_player(app->sim.get(), app->options.name.c_str());
-        const bool online = !app->options.staged();
-        if (online && !host_start(&app->host, app->sim.get(), app->options.port)) {
-            leave_session(app, e, "could not open the port: is another yard already running?");
+        return open_yard(app, e);
+    }
+
+    bool start_playthrough(App* app, engine::Engine* e, const std::string& path, const std::string& new_name) {
+        app->sim = std::make_unique<Sim>();
+        if (path.empty()) {
+            app->playthrough = {new_name, 0, 0.0};
+            if (!sim_create(app->sim.get(), BUREAU)) { app->sim.reset(); return false; }
+        } else if (!load_playthrough(app, path)) {
+            app->sim.reset();
+            app->message = "This playthrough is damaged or from a newer version of the game.";
             return false;
         }
-        app->host.sim = app->sim.get();
-        app->previous = app->current = app->sim->state;
-        app->own_host = net::primary_host();
-        if (app->options.upnp && !app->options.hidden()) net::portmap_start(&app->portmap, app->options.port, "Soviet Rats");
-        enter_session(app, e, Mode::Hosting);
+        app->save_path = path.empty() ? new_save_path(app->options, new_name) : path;
+        if (!open_yard(app, e)) return false;
+        save_playthrough(app);
         return true;
     }
 
@@ -739,6 +759,8 @@ namespace rats::client {
     }
 
     void leave_session(App* app, engine::Engine* e, const char* why) {
+        save_playthrough(app);
+        app->save_path.clear();
         stop_loops(app);
         host_stop(&app->host);
         client_close(&app->net);
@@ -750,42 +772,10 @@ namespace rats::client {
         app->paused = false;
         app->screen = Screen::None;
         app->message = why;
-        app->menu_row = 0;
+        app->saves = app->options.staged() ? app->saves : list_saves(app->options);
+        open_page(app, Page::Main);
         mouse_capture(e, false);
         SDL_StartTextInput(renderer::renderer_window(&e->renderer));
-    }
-
-    namespace {
-        std::string settings_path(const char* file = "settings.txt") {
-            char* dir = SDL_GetPrefPath("SovietRats", "SovietRats");
-            const std::string path = dir ? std::string(dir) + file : std::string{};
-            SDL_free(dir);
-            return path;
-        }
-    }
-
-    void load_settings(Options* o) {
-        std::ifstream in(o->settings.empty() ? settings_path() : o->settings);
-        std::string line;
-        if (std::getline(in, line) && !line.empty()) o->name = line.substr(0, 15);
-        if (std::getline(in, line) && !line.empty()) o->address = line.substr(0, 40);
-        for (int step, i = 0; i < VolCount && in >> step; i++) o->volume[i] = glm::clamp(step, 0, 10);
-        in.clear();
-        for (std::string key, value; in >> key >> value;) {
-            Lang l;
-            if (key == "language" && language_from(value, &l)) set_language(l);
-            if (key == "mouse") o->mouse = glm::clamp(std::atoi(value.c_str()), 1, 10);
-            if (key == "invert") o->invert = value == "1";
-            if (key == "fullscreen") o->fullscreen = value == "1";
-        }
-    }
-
-    void save_settings(const Options& o) {
-        if (o.hidden() && o.settings.empty()) return;       // automated runs leave the player's file alone
-        std::ofstream out(o.settings.empty() ? settings_path() : o.settings);
-        out << o.name << "\n" << o.address << "\n";
-        for (int step : o.volume) out << step << " ";
-        out << "\nlanguage " << language_code(language()) << "\nmouse " << o.mouse << "\ninvert " << int(o.invert) << "\nfullscreen " << int(o.fullscreen) << "\n";
     }
 
     float volume_of(const App* app, Volume v) {
@@ -799,32 +789,34 @@ namespace rats::client {
         if (i < app->sounds.size()) play(app, app->sounds[i], v, 0.8f);
     }
 
-    void settings_back(App* app) {
+    void settings_back(App* app, engine::Engine* e) {
         const Screen from = app->screen;
-        app->screen = from == Screen::Settings ? Screen::None : Screen::Settings;
-        app->set_row = from == Screen::Settings ? 0 : int(from) - int(Screen::Sound);    // where we came from
+        app->screen = from == Screen::Settings ? Screen::None : from == Screen::Keys ? Screen::Controls : Screen::Settings;
+        app->set_row = from == Screen::Settings ? 0 : from == Screen::Keys ? KEYS_ROW : int(from) - int(Screen::Game);    // where we came from
         app->set_drag = -1;
-        save_settings(app->options);
+        app->sure = false;
+        if (from == Screen::Game && app->mode != Mode::Menu) SDL_StopTextInput(renderer::renderer_window(&e->renderer));
+        save_settings(app);
     }
 
-    void apply_fullscreen(App* app, engine::Engine* e) {
-        if (!app->options.hidden()) SDL_SetWindowFullscreen(renderer::renderer_window(&e->renderer), app->options.fullscreen);
+    void apply_settings(App* app, engine::Engine* e) {
+        const Options& o = app->options;
+        renderer::RenderSettings& r = e->renderer.settings;
+        r.vsync = o.vsync;
+        r.samples = std::min(o.samples, renderer::renderer_max_samples(&e->renderer));
+        r.shadows_enabled = o.shadows > 0;
+        r.shadow_map_size = o.shadows >= 3 ? 4096 : o.shadows == 1 ? 1024 : 2048;
+        r.outlines_enabled = o.outlines;
+        r.fov_deg = view_degrees(o.view_width);
+        SDL_Window* window = renderer::renderer_window(&e->renderer);
+        if (!o.hidden() && bool(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != o.fullscreen) SDL_SetWindowFullscreen(window, o.fullscreen);
+        bind_inputs(&e->input, o);
     }
 
-    void load_ledger(Ledger* l) {
-        std::ifstream in(settings_path("campaign.txt"));
-        *l = Ledger{};
-        int id = 0, stars = 0;
-        in >> l->bulbles;
-        while (in >> id >> stars)
-            if (id >= 0 && id < int(contracts().size()) && stars >= 0 && stars <= 3) l->stars[id] = uint8_t(stars + 1);
-    }
-
-    void save_ledger(const Ledger& l) {
-        std::ofstream out(settings_path("campaign.txt"));
-        out << l.bulbles << "\n";
-        for (int i = 0; i < int(contracts().size()); i++)
-            if (l.stars[i]) out << i << " " << int(l.stars[i]) - 1 << "\n";
+    void open_page(App* app, Page page, int row) {
+        app->page = page;
+        app->menu_row = row;
+        app->sure = false;
     }
 
     engine::GameHooks app_hooks(App* app) {

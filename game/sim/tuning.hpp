@@ -79,6 +79,7 @@ namespace rats::tune {
 
     constexpr int   MAX_PLAYERS = 4;
     constexpr int   VEHICLES = 4;
+    constexpr float AUTOSAVE_SECONDS = 60.0f;
     constexpr int   BUCKETS = 4, TROWELS = 2;         // on the rack, at most
     constexpr int   WIDE_MOLDS = 1;                   // per site, at most
     constexpr int   MOLDS = 4;                        // at most; a contract says how many it gets

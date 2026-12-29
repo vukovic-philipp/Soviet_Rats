@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include "settings.hpp"
+
 namespace rats::client {
     namespace renderer = spaghetti::renderer;
 
@@ -15,7 +17,8 @@ namespace rats::client {
         struct Piece { std::string text; bool key; };
 
         // "[E] sign" -> key E, " sign"
-        std::vector<Piece> pieces(const std::string& line) {
+        std::vector<Piece> pieces(const std::string& written) {
+            const std::string line = with_keys(written);
             std::vector<Piece> out;
             for (size_t at = 0; at < line.size();) {
                 const size_t open = line.find('[', at), close = open == std::string::npos ? open : line.find(']', open);

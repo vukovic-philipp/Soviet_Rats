@@ -18,9 +18,9 @@ Read `docs/GDD.md` first: requirement IDs, constants and invariants live there.
 
 Automated checks without a visible window:
 
-    build\bin\SovietRats.exe --screenshot shot.bmp --view site         # menu | yard | site | crane | eyes | cab | seat | haul | truck | cargo | mold | river | hill | dacha | grave | invite | beacon | road | rats | bureau | computer | contracts | paper | packing | pool | shop | wide | tundra | steppe | giant | climb | crash | container | sound | rack | settings | language | controls | signed | inspection | obituary
+    build\bin\SovietRats.exe --screenshot shot.bmp --view site         # menu | yard | site | crane | eyes | cab | seat | haul | truck | cargo | mold | river | hill | dacha | grave | invite | beacon | road | rats | bureau | computer | contracts | paper | packing | pool | shop | wide | tundra | steppe | giant | climb | crash | container | sound | rack | settings | game | picture | keys | language | controls | signed | inspection | obituary | play | new | load | slot | join
                                                                        # --lang en|de|fr|ru|ro
-    build\bin\SovietRats.exe --host 2 --seconds 10                      # on the site of contract 2; --host alone starts in the bureau
+    build\bin\SovietRats.exe --host 2 --seconds 10                      # on the site of contract 2; --host alone goes on with the newest playthrough
     build\bin\SovietRats.exe --join 127.0.0.1 --seconds 5 --screenshot join.bmp
 
 Look at a screenshot after any change to rendering, HUD or assets.
@@ -37,6 +37,7 @@ Look at a screenshot after any change to rendering, HUD or assets.
 | `game/sim/terrain.cpp` | height of each land, river, trees, fence: shared, deterministic |
 | `game/sim/sim.cpp` | authoritative simulation: rats, pulls (paws and cables), stations, deaths, loading a level (`sim_load`) |
 | `game/sim/bureau.cpp` | the computer: its pages, buying, packing and signing |
+| `game/sim/save.cpp` | a playthrough as text and back |
 | `game/sim/damage.cpp` | crash damage and collapse |
 | `game/sim/vehicles.cpp` | cable, mobile crane, cement truck, excavator, cargo truck |
 | `game/sim/tuning.hpp` | every tunable number |
@@ -45,12 +46,16 @@ Look at a screenshot after any change to rendering, HUD or assets.
 | `game/client/` | menu, settings, camera, drawing, HUD, sound |
 | `game/client/ui.cpp` | the look of the interface: colours, cards, ribbons, keys, bars, icons; `hud.cpp` puts them together |
 | `game/client/lang.cpp` | all translations |
+| `game/client/settings.cpp` | the settings, their file format, key bindings, keys in texts (`settings_test`) |
+| `game/client/userdata.cpp` | the `userData` folder: `settings.cfg` and `Playtroughs/*.sav` |
 | `engine/include/spaghetti/animation.hpp` | skeletons, clips, blending (no GPU; `animation_test`); the rat's rig and clips are made by `rat()` in `make_assets.py` |
 | `tools/make_assets.py`, `tools/make_sounds.py` | generate everything in `assets/` |
 
 ## Rules
 
 - A new field in `GameState` must also be added to `write_state` / `read_state` and bump `PROTOCOL_VERSION`.
+- A new field that must survive leaving the game also goes into `save.cpp` (write and parse, with limits) and `test_saves`.
+- Runs with `--seconds` or `--screenshot` do not touch the player's files; give them `--user-data <folder>` to test saving.
 - A new static thing needs: a model in `make_assets.py`, an entry in `level_things` (its hitbox is the model; it is drawn from the same list),
   its name in `MODELS` (`client/scene.cpp`), and a test.
 - Static and kinematic bodies use the model's mesh; dynamic ones use boxes that must match the model
