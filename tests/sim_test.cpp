@@ -21,6 +21,7 @@ namespace {
     constexpr float PANEL_PITCH = tune::SLAB_W;      // between the middles of two rooms
 
     constexpr uint32_t PINNED = 2755608318u;                  // of a generated contract, see test_generated_contracts
+    constexpr uint32_t PINNED_WORLDS[3] = {785388143u, 4168947127u, 1046353732u};       // see test_pinned_worlds
 
     struct Yard {
         Sim sim;
@@ -1639,6 +1640,73 @@ namespace {
         }
     }
 
+    // What saves refer to by number: the plan of the world a contract is in, in whole metres.
+    void test_pinned_worlds() {   // WLD-08, CON-09
+        const auto sum_of = [](int id) {
+            const Contract& c = contract_at(id);
+            const World& w = *c.world;
+            uint32_t sum = uint32_t(c.base_pay) * 31u + uint32_t(c.deadline) + uint32_t(c.land) * 7u + uint32_t(w.away);
+            const auto add = [&](float v) { sum = sum * 16777619u ^ uint32_t(std::lround(v) + 5000); };
+            for (const Slot& a : c.slots) sum = sum * 31u + uint32_t(a.kind);
+            for (const Fenced& f : w.yards) { add(f.middle.x); add(f.middle.z); add(f.half); }
+            for (const Road& r : w.roads) { add(float(r.line.size())); add(r.line.back().x); add(r.line.back().y); }
+            add(c.site.x); add(c.site.z);
+            return sum;
+        };
+        const uint32_t now[3] = {sum_of(offer(7, Category::Giant, 1)), sum_of(offer(8, Category::Medium, 2)), sum_of(offer(11, Category::Small, 0))};
+        for (int i = 0; i < 3; i++) {
+            if (now[i] != PINNED_WORLDS[i]) std::fprintf(stderr, "pinned world %d is now %uu\n", i, now[i]);
+            CHECK(now[i] == PINNED_WORLDS[i]);
+        }
+    }
+
+    void test_city_and_bog() {   // WLD-11, WLD-12
+        int houses = 0, wet = 0;
+        for (uint32_t seed = 1; seed <= 40; seed++) {
+            const std::shared_ptr<const World> city = make_world(Land::City, seed * 7919u, 2, 1), bog = make_world(Land::Bog, seed * 7919u, 2, 1);
+            // houses stand apart from each other and leave the road free as wide as it is
+            const std::vector<Placed>& all = scenery(*city);
+            std::vector<glm::vec3> tall;
+            for (const Placed& p : all) if (p.kind == Decor::Tower || p.kind == Decor::House || p.kind == Decor::Shop) tall.push_back(p.pos);
+            houses += int(tall.size());
+            CHECK(city->roads.size() > 6);
+            for (size_t i = 0; i < tall.size(); i++) {
+                CHECK(!on_a_road(*city, tall[i].x, tall[i].z, 2.7f));
+                for (size_t k = 0; k < i; k++) CHECK(glm::distance(tall[i], tall[k]) > 5.4f);
+            }
+            for (float x = -90.0f; x <= 90.0f; x += 3.0f)
+                for (float z = -90.0f; z <= 90.0f; z += 3.0f) {
+                    const float h = ground_height(*bog, x, z);
+                    CHECK(h > tune::BOG_FLOOR - 0.01f);
+                    wet += h < tune::WATER_LEVEL;
+                }
+        }
+        CHECK(houses > 40 * 20);
+        CHECK(wet > 40 * 61 * 61 / 25 && wet < 40 * 61 * 61 / 3);
+
+        // wading: a rat stands in the deepest pool for longer than it can hold its breath, walks on, and a bucket stays where it is
+        int id = 0;
+        for (uint32_t board = 1; !id; board++) if (contract_at(offer(board, Category::Small, 1)).land == Land::Bog) id = offer(board, Category::Small, 1);
+        const World& w = world_at(id);
+        glm::vec3 pool(0, 9, 0);
+        for (float x = -70.0f; x <= 70.0f; x += 1.0f)
+            for (float z = -70.0f; z <= 70.0f; z += 1.0f) if (const float h = ground_height(w, x, z); h < pool.y) pool = {x, h, z};
+        CHECK(pool.y < tune::WATER_LEVEL - 0.2f);
+        Yard y(id);
+        const int rat = 0;
+        sim_teleport_player(&y.sim, rat, pool + glm::vec3(0, 0.5f, 0), 0.0f);
+        const uint16_t bucket = sim_spawn_prop(&y.sim, Kind::Bucket, pool + glm::vec3(0.8f, 0.6f, 0.0f));
+        for (int i = 0; i < int(tune::DROWN_SECONDS * 60.0f) * 2; i++) sim_step(&y.sim);
+        CHECK(y.sim.state.players[rat].dead <= 0.0f && y.sim.state.players[rat].breath > 0.9f);
+        const Prop* left = find_prop(y.sim.state, bucket);
+        CHECK(left && glm::distance(left->pos, pool) < 3.0f);
+        const glm::vec3 before = y.sim.state.players[rat].pos;
+        PlayerInput in;
+        in.move_y = 1.0f;
+        for (int i = 0; i < 90; i++) { sim_set_input(&y.sim, rat, in); sim_step(&y.sim); }
+        CHECK(glm::distance(before, y.sim.state.players[rat].pos) > 1.0f);
+    }
+
     // WLD-10: every vehicle gets from its parking spot to the site, on the road.
     void test_worlds_are_driven() {
         for (int l = 0; l < int(Land::Bureau); l++) for (int k = 0; k < tune::VEHICLES; k++) {
@@ -2314,7 +2382,7 @@ int main(int argc, char** argv) {
         T(test_wide_parts), T(test_loadout), T(test_motor_shop), T(test_saves), T(test_damaged_saves),
         T(test_terrain), T(test_run_over), T(test_seats), T(test_bridge), T(test_site_road), T(test_beacons), T(test_horns), T(test_mold_on_the_truck), T(test_mobile_molds),
         T(test_loading_the_truck_by_paw), T(test_hitboxes_match_the_models),
-        T(test_bureau), T(test_back_to_the_bureau), T(test_categories_and_lands), T(test_climbing_the_scaffold), T(test_generated_contracts), T(test_old_generated_contracts), T(test_worlds), T(test_worlds_are_driven), T(test_contracts_by_hand_elsewhere), T(test_generated_contracts_are_built),
+        T(test_bureau), T(test_back_to_the_bureau), T(test_categories_and_lands), T(test_climbing_the_scaffold), T(test_generated_contracts), T(test_old_generated_contracts), T(test_worlds), T(test_pinned_worlds), T(test_city_and_bog), T(test_worlds_are_driven), T(test_contracts_by_hand_elsewhere), T(test_generated_contracts_are_built),
         T(test_crane_reaches_the_fifth_floor), T(test_crashes_break_the_building), T(test_collapse)};
     int n = 0;
     for (const auto& t : tests) {

@@ -19,6 +19,7 @@ Read `docs/GDD.md` first: requirement IDs, constants and invariants live there.
 Automated checks without a visible window:
 
     build\bin\SovietRats.exe --screenshot shot.bmp --view site         # menu | yard | site | crane | eyes | cab | seat | haul | truck | cargo | digger | mold | steam | tap | river | hill | dacha | grave | invite | beacon | road | rats | bureau | computer | contracts | paper | packing | machines | pool | shop | wide | tundra | steppe | giant | order | order2 | climb | crash | container | sound | rack | driver | exhaust | smoke | cigarettes | sick | settings | game | picture | keys | language | controls | signed | inspection | obituary | play | new | load | slot | join
+                                                                       # map | lot | away | on_the_road | around: a generated world; choose it with --land meadow|tundra|steppe|city|bog --seed n
                                                                        # --lang en|de|fr|ru|ro
     build\bin\SovietRats.exe --host 2 --seconds 10                      # on the site of contract 2; --host alone goes on with the newest playthrough
     build\bin\SovietRats.exe --join 127.0.0.1 --seconds 5 --screenshot join.bmp
@@ -32,7 +33,8 @@ Look at a screenshot after any change to rendering, HUD or assets.
 | `engine/` | forked SpaghettiEngine (renderer, physics, input, audio, sockets) |
 | `game/sim/state.hpp` | replicated state: plain data |
 | `game/sim/rules.cpp` | level contents (`level_things`), shapes, snapping, interaction, movement (shared by host and client) |
-| `game/sim/lands.cpp` | the lands and where things stand in each base |
+| `game/sim/lands.cpp` | the lands, `World`, and the maps drawn by hand |
+| `game/sim/worldgen.cpp` | generated worlds: yards, sites, roads, relief, plants, all from a number; `dice.hpp` rolls |
 | `game/sim/contracts.cpp` | the contracts written by hand, categories, what rests on what |
 | `game/sim/orders.cpp` | generated contracts: plans, names, telegrams, pay; which are on offer |
 | `game/sim/terrain.cpp` | height of each land, river, trees, fence: shared, deterministic |
@@ -65,8 +67,10 @@ Look at a screenshot after any change to rendering, HUD or assets.
 - Static and kinematic bodies use the model's mesh; dynamic ones use boxes that must match the model
   (`prop_shape`, `vehicle_shape`). Call `set_assets` before building a world.
 - Model parts must touch each other: `make_assets.py` and `export_models.py` list floating parts and fail.
-- Ground is not flat: use `ground_height(land, x, z)`, never y = 0, outside the levelled yard.
-- Places differ per land: use `base_of(state)`, not the `yard::` constants (those are the meadow's).
+- Ground is not flat: use `ground_height(world, x, z)`, never y = 0, outside the levelled yard.
+- Places differ per world: use `world_of(state)` and `base_of(state)`, not the `yard::` constants (those are the hand-drawn meadow's).
+- The container with the vehicles and the one with the tools may be two: `Base::office` and `Base::shed` (WLD-10).
+- What a seed stands for must not change either: a change in `worldgen.cpp` that moves anything needs new contract numbers (pinned in `sim_test`).
 - Contracts and machines are numbered by their index: append to `make_contracts` and `machines()`, never reorder.
 - Ask `contract_at(id)` for a contract, not `contracts()[id]`: numbers of generated ones are huge, keep them in 32 bits.
 - What the number of a generated contract stands for must not change (`orders.cpp`, pinned in `sim_test`): saved sites depend on it.

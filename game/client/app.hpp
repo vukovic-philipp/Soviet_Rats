@@ -37,6 +37,7 @@ namespace rats::client {
         std::string view = "yard";     // menu | yard | site | crane | eyes | cab | seat | haul | truck | cargo | mold | river | hill | dacha | grave | invite | beacon | road
                                        // rats | bureau | computer | paper | tundra | steppe | giant | climb | crash | container | sound | rack | settings | game | picture | keys | language | controls
                                        // signed | inspection | obituary | play | new | load | slot | join | contracts | packing | machines | pool | shop | wide
+                                       // map | lot | away | on_the_road | around (a generated world, see land and seed)
         Land land = Land::Count;       // --land, --seed: a site in a generated world, for a look around
         uint32_t seed = 0;
         float seconds = 0.0f;          // > 0: hidden window, quit after this long (automated runs)

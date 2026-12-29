@@ -1,6 +1,6 @@
 # Soviet Rats - Game Design Document
 
-Version 0.13 · 2026-12-29
+Version 0.14 · 2026-12-29
 
 This document is the single source of truth for what the game is. It is written to be worked from by AI agents
 as well as people. `AGENTS.md` says how to build and test. This file says what to build.
@@ -157,15 +157,22 @@ Module size: width `PANEL_W`, height `PANEL_H`, thickness `PANEL_T`.
 | CON-06 | A sandbox "free yard" with every mold and no deadline. | SHOULD | H |
 | CON-07 | Categories. **1 small**: a bus stop or up to three rooms, one floor, 2 molds. **2 medium**: 1 to 2 floors, 9 to 46 panels, 3 molds. **3 giant**: 3 to 5 floors, 34 to 130 panels, 4 molds. **Holiday**: the free yard. All contracts are open from the start. | MUST | H |
 | CON-08 | `RETURN_SECONDS` after the inspection everybody is back in the bureau. The host can go back earlier from the pause menu, which gives the contract up. | MUST | H (return), P (menu) |
-| CON-09 | **Generated contracts.** Each category but the holiday offers `OFFERS` contracts nobody wrote, from little to much work. Ground plans of up to 4 x 3 rooms with courtyards, terraces and towers, windows and doors, land, plot, telegram, deadline, quality and pay all come from the contract's number. After every finished contract there are new ones; one that was given up stays. They have no best stars, the ledger counts them. | MUST | H (rules), P (fun) |
-| CON-10 | **Pay follows the work:** `PAY_PANEL` for every panel, `PAY_STOREY` % more for each storey further up, then a few per cent for a hard land, a high quality and a short deadline. The deadline is `PLAN_SECONDS` plus `PANEL_SECONDS` per panel, 15 % less to 20 % more. The plot across the river adds `PAY_ACROSS` and `ACROSS_SECONDS`. | MUST | H |
+| CON-09 | **Generated contracts.** Each category but the holiday offers `OFFERS` contracts nobody wrote, from little to much work. Ground plans of up to 4 x 3 rooms with courtyards, terraces and towers, windows and doors, land, world (WLD-08), telegram, deadline, quality and pay all come from the contract's number. After every finished contract there are new ones; one that was given up stays. They have no best stars, the ledger counts them. | MUST | H (rules), P (fun) |
+| CON-10 | **Pay follows the work:** `PAY_PANEL` for every panel, `PAY_STOREY` % more for each storey further up, then a few per cent for a hard land, a high quality and a short deadline. The deadline is `PLAN_SECONDS` plus `PANEL_SECONDS` per panel, 15 % less to 20 % more. A site that is away (WLD-10) adds `PAY_FAR` and `FAR_SECONDS`, one across the river `PAY_ACROSS` and `ACROSS_SECONDS`. | MUST | H |
 
 ### Generated contracts
 
 `game/sim/orders.cpp`. A generated contract is a pure function of its number (category, place on the board, seed), which is all that is
 on the wire and in saves. The ledger keeps one number for the whole board; a new playthrough starts with a random one.
 **What a number stands for must never change**, or saved sites no longer fit their buildings: a test pins one contract.
-Changes to names, sizes or dice need a new range of numbers beside the old one.
+Changes to names, sizes, dice or `worldgen.cpp` need a new range of numbers beside the old one.
+
+| Bits of the number | Means |
+|---|---|
+| no bit above 28 | a contract by hand on its map drawn by hand (saves from before 0.14) |
+| 29, not 30 | the same contract in a generated world: its index in bits 24-28, the world in 0-23. The board offers these |
+| 30, bits 28-29 = 0 to 2 | generated, on a map drawn by hand (saves from before 0.14) |
+| 30, bits 28-29 = 3 | generated, in a world of its own: category in 26-27, place on the board in 24-25, seed in 0-23. The board offers these |
 
 | Category | Ground plans (rooms) | Storeys |
 |---|---|---|
@@ -206,7 +213,7 @@ The ones written by hand. The number is the contract's place in `contracts()` (`
 
 ## 7. The lands (levels)
 
-Every contract is played in one of three lands. Each has a levelled, fenced operating base (`Base` in `game/sim/lands.cpp`):
+Every contract is played in one of five lands, in a world made for it (WLD-08). Each has a levelled, fenced operating base (`Base` in `game/sim/lands.cpp`):
 materials, tap, molds, vehicles, tools, debris container and the bureau's container from outside.
 
 | Land | Looks | Base |
@@ -214,6 +221,22 @@ materials, tap, molds, vehicles, tools, debris container and the bureau's contai
 | Onion Meadows | green hills, river, bridge, quarry | the yard below |
 | The Far North | snow, snowy pines, drifts, a frozen lake to drive on, crags | building in the west, supplies in the east |
 | The Dry Steppe | sand, banded mesas, saxaul, feather grass | supplies in the north, building in the south |
+| Onion City | level streets, towers, houses, shops, onion kiosks, lamps | any of the three above |
+| The Great Onion Bog | hummocks, shallow pools, dead trees, reeds, peat stacks, log roads, mist | any of the three above |
+
+### Generated worlds
+
+`game/sim/worldgen.cpp`. The maps of the first three lands drawn by hand (seed 0) are described below; only old saves still use them.
+
+| ID | Requirement | Pri | Check |
+|---|---|---|---|
+| WLD-08 | **A world of its own for every contract.** Relief, river, yard, building site, roads and plants are a pure function of the contract's number, so no two look alike, and host, guests and saves agree without sending any of it. | MUST | H (same number, same world; no two alike), P (looks) |
+| WLD-09 | **The site can always be reached by vehicle.** Yard, site and quarry are thrown at random, then a path search joins them by a road: dry, no steeper than the vehicles like, wide, free of anything solid. A plan without such a road is thrown again. | MUST | H (every vehicle drives it in every land) |
+| WLD-10 | **Near or away.** If the site is right beside the container, everything is in one yard of `YARD_HALF`, as before. If it is further away (`FAR_CHANCE` % of the worlds; in the meadow it may be across the river), the fenced yard with the container is only a parking lot of `LOT_HALF`, with bays for the vehicles, signs and the rats' spawn, and the working yard with materials, molds and tool rack stands around the site. A label shows the way to the site and, from there, back to the lot; computer and paper name the distance. | MUST | H (layout), P (does one find the way) |
+| WLD-11 | **Onion City**: a grid of level streets, 40 m from one to the next, that ends at fences; between them towers, houses, shops, kiosks and parks, more of them on the horizon. | MUST | H (streets free, houses apart), P (looks) |
+| WLD-12 | **The Great Onion Bog**: pools down to `BOG_FLOOR`, which a rat wades through and does not drown in. Yards and roads are dry. | MUST | H |
+
+### The maps drawn by hand
 
 The meadow: a levelled, fenced construction yard, `YARD_HALF` metres each way, origin at the centre, +Y up, in the middle of a
 hilly landscape of `WORLD_HALF` metres each way.
@@ -231,10 +254,10 @@ hilly landscape of `WORLD_HALF` metres each way.
 | WLD-02 | Trees, rocks, bushes and grass; everything but bushes and grass is solid. | SHOULD | P |
 | WLD-03 | A river deep enough to drown in, with a current, crossed by a bridge that carries the vehicles. The road leads over it to a quarry with sand and gravel heaps, and to a second building plot. | MUST | H |
 | WLD-04 | A dirt road (`site_road`) from the bridge to the second building plot, levelled and free of trees, so that every vehicle gets there without driving over grass. | SHOULD | H |
-| WLD-05 | Lands differ in height function, scenery, light, sky and base layout, and share the rules. Everything a contract needs stands on level ground inside the fence. Only the meadow has water. | MUST | H (layout), P (looks) |
+| WLD-05 | Lands differ in height function, scenery, light, sky and base layout, and share the rules. Everything a contract needs stands on level ground inside a fence. Only the meadow has a river, only the bog has pools. | MUST | H (layout), P (looks) |
 | SIT-02 | **Cigarette machine** under the window of the office container in every land, with two brands: *Rote Fackel* (red pack, a torch) and *Der Stahlmann* (steel blue pack, a man in a helmet). Use with empty paws in front of a drawer takes one, free of charge. The rat smokes it for `CIGARETTE_SECONDS` while it works; everybody sees it burn down to the filter and vanish. It goes out under water and is gone when the rat dies. | COULD | H (taking, burning down), P (looks) |
 | SIT-03 | **Smoking too much.** Every cigarette lit counts; a rat gets over one in `SMOKE_FADE`. Whoever lights one that takes it above `SMOKE_LIMIT` (the third in a row, or the fourth when each is smoked to the end) is unwell for `SICK_SECONDS`: the picture blurs, doubles and sways, and the rat coughs, which everybody hears and sees. Texts stay sharp. It passes by itself and costs nothing else. | COULD | H (when), P (looks, sound) |
-| SIT-01 | **Tool rack** on the yard side of the office container in every land: trowels hang on hooks, the buckets stand on a shelf below. Grab takes a trowel off; letting go of it within `HOOK_REACH` of a free hook hangs it up again. Trowels that are lost or scrapped return to a hook. | SHOULD | H |
+| SIT-01 | **Tool rack** on the yard side of the office container in every land (if the site is away: of a second container there, `Base::shed`): trowels hang on hooks, the buckets stand on a shelf below. Grab takes a trowel off; letting go of it within `HOOK_REACH` of a free hook hangs it up again. Trowels that are lost or scrapped return to a hook. | SHOULD | H |
 | WLD-07 | In every land the vehicles start parked beside the office container, clear of the tool rack and the rats' spawn, and each can drive out on its own. Where they are needed the rats have to take them. | MUST | H |
 | WLD-06 | A construction site fence around the yard: wire panels in tube frames on rubber feet, an onion sign on each. You can see through it, but nothing gets through. | SHOULD | H |
 
@@ -469,6 +492,10 @@ Invariants (do not break):
 | NET_DATAGRAM | 1200 | bytes |
 | MAX_PLAYERS / VEHICLES | 4 / 4 | - |
 | YARD_HALF / OUTPOST_HALF / WORLD_HALF | 24 / 22.5 / 100 | m |
+| LOT_HALF | 16 | m |
+| FAR_CHANCE | 55 | % of the worlds |
+| PAY_FAR / FAR_SECONDS | 800 / 240 | bulbles / s |
+| BOG_FLOOR | -1.2 | m |
 | WATER_LEVEL | -0.8 | m |
 
 ## 14. Milestones
@@ -495,6 +522,9 @@ Implemented: every MUST and SHOULD requirement above. NET-07 and VEH-07 (LATER) 
 
 ## 17. Open questions for playtesting (P)
 
+- Is the way to a site that is away part of the fun or a chore? Is `FAR_CHANCE` right, and do `FAR_SECONDS` make up for it?
+- Does one find the site by label and road? Is it clear that the yard with the container is only for parking?
+- Is wading through the bog a shortcut worth taking? Is the city too tight for the crane?
 - Are the BREAK_ strengths right? 120 kg break a mortared wall at about 3.2 m/s, a loose one at 1.4, a loose one under a roof at 2.4.
 - Are 36 to 65 panels in an hour or so realistic for 2 to 4 rats, or do giants need longer deadlines or bigger batches? Are generated ones of 130 panels in three hours still fun?
 - Is the computer readable on small windows, and is choosing with W/S/A/D obvious?
