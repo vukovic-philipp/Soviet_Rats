@@ -80,7 +80,7 @@ namespace rats {
         const Contract& c = contract_at(level);
         const World& world = world_at(level);
         const Base& b = world.base;
-        out = {{"pile_cement", b.cement}, {"rebar_rack", b.rebar}, {"tap", b.tap}, {"tool_rack", rack_at(b)}, {"cigarette_machine", machine_at(b)},
+        out = {{"pile_cement", b.cement}, {"rebar_rack", b.rebar}, {"tap", b.tap, 1.0f, b.tap_yaw}, {"tool_rack", rack_at(b)}, {"cigarette_machine", machine_at(b)},
                {"scrap_bin", b.scrap}, {"site_office", b.office}};
         if (c.pads.empty()) out.push_back({foundation_model(c), c.site});
         for (const glm::vec3& pad : c.pads) out.push_back({"foundation_tile", pad});

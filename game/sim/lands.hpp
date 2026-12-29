@@ -16,6 +16,7 @@ namespace rats {
     // Where everything stands when a contract starts. All of it on levelled ground.
     struct Base {
         glm::vec3 cement, sand, gravel, rebar, tap;
+        float tap_yaw = 0.0f;               // its spout points into the yard, not at the fence
         glm::vec3 mold_home[tune::MOLDS];
         glm::vec3 scrap, office, spawn;     // office: the container of the bureau from outside, with the tool rack
         glm::vec3 parking[tune::VEHICLES];

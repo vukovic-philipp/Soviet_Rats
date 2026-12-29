@@ -296,6 +296,7 @@ namespace rats {
             b.gravel = {-8.7f, 0.0f, -13.4f};
             b.cement = {6.6f, 0.0f, -13.5f};
             b.tap = {9.4f, 0.0f, -13.6f};
+            b.tap_yaw = glm::pi<float>();
             b.rebar = {12.3f, 0.0f, -13.7f};
             b.scrap = {13.2f, 0.0f, -1.6f};
             b.office = {0.0f, 0.0f, 13.0f};

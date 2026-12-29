@@ -624,10 +624,11 @@ namespace rats::client {
         // The tap drips; when a bucket is filled the water runs for a moment.
         void draw_tap_water(Painter& p, const GameState& s) {
             App& app = *p.app;
-            const glm::vec3 tap = base_of(s).tap;
+            const Base& base = base_of(s);
+            const glm::vec3 tap = base.tap, front = 0.25f * forward_of(base.tap_yaw);      // from the pipe to under the spout
             if (glm::distance(tap, app.camera) > 40.0f) return;
             const float spout = 0.92f, water = 0.052f;
-            const glm::vec3 foot = tap + glm::vec3(0, water, -0.25f);
+            const glm::vec3 foot = tap + front + glm::vec3(0, water, 0);
             const auto ring = [&](float t, glm::vec3 at, float widest) {
                 renderer::Renderable* r = p.draw("water_ring", at);
                 const float size = 0.03f + widest * t;
@@ -642,7 +643,7 @@ namespace rats::client {
                 const auto fallen = [&](float t) { return (spout - water) * glm::clamp(t / FALL, 0.0f, 1.0f) * glm::clamp(t / FALL, 0.0f, 1.0f); };
                 const float top = fallen(ran - RUNS), bottom = fallen(ran);
                 if (bottom - top > 0.01f) {
-                    renderer::Renderable* r = p.draw("water_stream", tap + glm::vec3(0, spout - top, -0.25f), about(Y, now * 9.0f));
+                    renderer::Renderable* r = p.draw("water_stream", tap + front + glm::vec3(0, spout - top, 0), about(Y, now * 9.0f));
                     const float width = 0.03f + 0.002f * std::sin(now * 31.0f);
                     r->stretch = {width, bottom - top, width};
                     r->tint = {1.6f, 1.55f, 1.55f, 0.8f};
@@ -663,7 +664,7 @@ namespace rats::client {
             const float swell = 1.1f;                                    // hangs and grows, falls, spreads
             if (t < swell + FALL) {
                 const float drop = std::max(0.0f, t - swell) / FALL;
-                renderer::Renderable* r = p.draw("water_drop", tap + glm::vec3(0, spout - 0.01f - (spout - water) * drop * drop, -0.25f));
+                renderer::Renderable* r = p.draw("water_drop", tap + front + glm::vec3(0, spout - 0.01f - (spout - water) * drop * drop, 0));
                 r->scale = 0.03f * std::min(1.0f, 0.2f + t / swell);
                 r->outline = false;
             }

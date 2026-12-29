@@ -52,6 +52,7 @@ namespace rats {
             s.gravel = {5.5f, 0, -13};
             s.rebar = {-9.5f, 0, -8};
             s.tap = {9, 0, -8.5f};
+            s.tap_yaw = glm::pi<float>();
             s.mold_home[0] = {-3.6f, 0, -1.5f};
             s.mold_home[1] = {3.9f, 0, -1.5f};
             s.mold_home[2] = {-9.0f, 0, -1.5f};

@@ -1811,6 +1811,11 @@ namespace {
                 CHECK(!w.roads.empty() && w.yards.size() == (w.away ? 2u : 1u));                  // the plan worked out
                 CHECK(w.across == (w.river && (river_centre(w, w.site.z) < w.site.x) != (river_centre(w, b.office.z) < b.office.x)));
 
+                // the tap can be reached from the front (PRD-16)
+                const glm::vec3 into = forward_of(b.tap_yaw), in_front = b.tap + into * 6.0f;
+                CHECK(glm::dot(into, w.yards.front().middle - b.tap) > 0.0f);
+                CHECK(std::max(std::fabs(in_front.x - w.yards.front().middle.x), std::fabs(in_front.z - w.yards.front().middle.z)) < w.yards.front().half);
+
                 // yards are level, and everything stands inside of the right one
                 const Fenced& home = w.yards.front();
                 const Fenced& work = w.yards.back();

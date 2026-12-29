@@ -113,7 +113,7 @@ a kind at a time. Buckets (up to `BUCKETS`) and trowels (up to `TROWELS`) are to
 | PRD-10 | **Curing** takes `CURE_SECONDS` after the mold is full, wherever the mold is. The steam valve on the mold speeds it up while held. | MUST | H |
 | PRD-11 | **Demold.** Using the lever of a cured mold ejects the panel as a heavy dynamic body and empties the mold. Walls stand up beside it; without room there (on a truck, or something in the way) they come out lying flat. | MUST | H |
 | PRD-15 | Steam looks like steam: while the valve is open it blows out of nozzles around the mold and from a relief pipe on the boiler, rises, spreads, drifts and fades; it builds up and dies away with the hiss, the valve wheel and the pressure gauge. Curing concrete gives off thin wisps by itself. Steam close to the camera is thinner, so nobody works blind. | SHOULD | P |
-| PRD-16 | The water tap is a standpipe with a brass tap over a basin. It drips, and runs for a moment when a bucket is filled. | SHOULD | P |
+| PRD-16 | The water tap is a standpipe with a brass tap over a basin. It drips, and runs for a moment when a bucket is filled. Its spout points into the yard, never at the fence. | SHOULD | H (direction), P |
 | PRD-12 | Drop a panel or item that is stuck or wrong into the debris container to destroy it (a panel may also lean on it); tools go back to their place instead. Tools and molds lost in the river or off the world return too. Guarantees P3. | MUST | H |
 | PRD-14 | **Wide mold (2x1).** Twice as long, casts the wide parts of ASM-10. Its lever goes round among those; it needs twice the buckets and one rebar bundle. | MUST | H |
 | PRD-13 | A mold tipped past `MOLD_SPILL` loses its wet concrete. | SHOULD | H |
