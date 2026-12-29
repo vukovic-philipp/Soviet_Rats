@@ -30,7 +30,7 @@ namespace rats::tune {
     constexpr float RESPAWN_SECONDS = 6.0f;
     constexpr float KILL_MASS = 40.0f, KILL_SPEED = 2.2f;          // heavy things
     constexpr float KILL_LIGHT_MASS = 8.0f, KILL_LIGHT_SPEED = 10.5f;
-    constexpr float FALL_KNOCK = 7.5f, FALL_KILL = 10.5f;          // landing speed: 2.9 m and 5.6 m
+    constexpr float FALL_KILL = 10.5f;                             // landing speed: 5.6 m
     constexpr float DROWN_SECONDS = 4.0f;
     constexpr float FUNERAL_COST = 0.05f, FUNERAL_MAX = 0.5f;      // of the pay, per dead rat
 

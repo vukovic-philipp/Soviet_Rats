@@ -286,7 +286,7 @@ contract pays for a machine by itself, the cargo truck takes one or two medium o
 |---|---|---|---|
 | DTH-01 | Things of `KILL_MASS` or more that hit a rat at `KILL_SPEED` crush it; lighter ones, down to `KILL_LIGHT_MASS`, need `KILL_LIGHT_SPEED`. Openings are real: a door panel can fall around you. | MUST | H |
 | DTH-02 | A vehicle or the excavator bucket hitting a rat at `KILL_SPEED` kills it. Riding along does not. | MUST | H |
-| DTH-03 | Landing faster than `FALL_KNOCK` flattens, faster than `FALL_KILL` kills. | MUST | H |
+| DTH-03 | Landing faster than `FALL_KILL` kills. A shorter fall does nothing to a rat. | MUST | H |
 | DTH-04 | Under water breath lasts `DROWN_SECONDS`. | MUST | H |
 | DTH-05 | Falling into the hopper while the drum turns kills. | SHOULD | H |
 | DTH-06 | A dead rat drops everything and is replaced at the spawn after `RESPAWN_SECONDS`, with an obituary. | MUST | H |
@@ -418,7 +418,7 @@ Invariants (do not break):
 | KNOCK_SPEED / KNOCK_TIME | 5.5 / 1.5 | m/s / s |
 | KILL_MASS / KILL_SPEED | 40 / 2.2 | kg / m/s |
 | KILL_LIGHT_MASS / KILL_LIGHT_SPEED | 8 / 10.5 | kg / m/s |
-| FALL_KNOCK / FALL_KILL | 7.5 / 10.5 | m/s |
+| FALL_KILL | 10.5 | m/s |
 | DROWN_SECONDS / RESPAWN_SECONDS | 4 / 6 | s |
 | FUNERAL_COST / FUNERAL_MAX | 0.05 / 0.5 | of pay |
 | MIX_SECONDS | 8 | s |
