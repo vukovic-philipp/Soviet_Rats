@@ -184,6 +184,9 @@ namespace {
         for (int i = 0; i < 30; i++) sim_step(&sim);
         sim.state.blobs.push_back({{1, 2, 3}, {4, 5, 6}, 0});
         sim.state.splats.push_back({{3, 2, 1}, {0, 0, 1}});
+        sim.state.power.on = true;
+        sim.state.power.hung = 5;
+        sim.state.power.cables = {{MAINS, 2, 0, {{1, 2, 3}, {4, 5, 6}}, {}}, {2, LOOSE, 77, {}, {}}};
         std::vector<uint8_t> packet;
         write_state(&packet, sim.state, 7, 3);
         GameState back;
@@ -197,7 +200,9 @@ namespace {
         CHECK(back.vehicles[1].beacon && !back.vehicles[0].beacon);
         CHECK(back.contract.deaths == sim.state.contract.deaths);
         CHECK(back.tub.prop == sim.state.tub.prop && back.tub.dollops == tune::TUB_DOLLOPS && back.slots[2].joints == 5 && back.players[0].muddy > 1.5f);
-        CHECK(back.blobs.size() == 1 && glm::distance(back.blobs[0].vel, {4, 5, 6}) < 0.01f && back.splats.size() == 1 && back.splats[0].normal.z > 0.99f);
+        CHECK(back.blobs.size() == 1 && glm::distance(back.blobs[0].vel, {4, 5, 6}) < 0.01f && back.power.on && back.power.hung == 5 && back.power.cables.size() == 2 && back.power.cables[0].from == MAINS && back.power.cables[0].to == 2
+              && back.power.cables[0].bends.size() == 2 && glm::distance(back.power.cables[0].bends[1], {4, 5, 6}) < 0.01f && back.power.cables[1].to == LOOSE && back.power.cables[1].plug == 77);
+        CHECK(back.splats.size() == 1 && back.splats[0].normal.z > 0.99f);
         for (size_t cut = 0; cut < packet.size(); cut += 7)
             CHECK(!read_state(packet.data(), cut, &back, &tick, &ack));
         std::vector<uint8_t> noise(packet.size(), 0xFF);

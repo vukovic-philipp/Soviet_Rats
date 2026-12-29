@@ -44,6 +44,11 @@ namespace rats {
             add_slot(c, Kind::PanelSlab, 0, 0, 0, 0, {n, s, w, e});
         }
 
+        // One under every ceiling.
+        void add_lamps(Contract& c) {
+            for (int i = 0; i < int(c.slots.size()); i++) if (is_slab(c.slots[size_t(i)].kind)) add_lamp(c, i);
+        }
+
         Contract order(const char* name, const char* telegram, Category category, Land land, float minutes, float quality, int pay, glm::vec3 site) {
             Contract c;
             c.name = name;
@@ -102,6 +107,7 @@ namespace rats {
             Contract freeplay = order("Free Yard", "NO ORDERS TODAY. THE MINISTRY IS ON HOLIDAY. BUILD WHAT YOU LIKE.",
                 Category::Holiday, Land::Meadow, 0, 0.0f, 0, meadow);
             add_block(freeplay, 2, 2);
+            add_lamps(freeplay);
             list.push_back(freeplay);
 
             Contract warming = order("Warming Hut No. 7",
@@ -171,8 +177,26 @@ namespace rats {
                 depot.rooms = 2;
             }
             list.push_back(depot);
+
+            Contract reading = order("Reading Room for the Night Shift",
+                "NIGHT SHIFT READS NEWSPAPER IN THE DARK. RESULTS WERE POOR. BUILD ROOM. HANG LAMP. SWITCH IT ON.",
+                Category::Small, Land::Meadow, 17, 0.40f, 1900, meadow);
+            add_room(reading, Kind::PanelWall, Kind::PanelWindow, Kind::PanelDoor, Kind::PanelWall);
+            add_lamps(reading);
+            list.push_back(reading);
+
+            Contract station = order("Substation \"Eternal Onion\"",
+                "STATION SUPPLIES WHOLE DISTRICT WITH LIGHT. HAS NONE ITSELF. FOUR ROOMS, FOUR LAMPS. DO NOT LICK CABLES.",
+                Category::Medium, Land::Steppe, 36, 0.50f, 7200, steppe);
+            add_block(station, 2, 2);
+            add_lamps(station);
+            list.push_back(station);
             return list;
         }
+    }
+
+    void add_lamp(Contract& c, int slab) {
+        if (c.lamps.size() < size_t(MAX_LAMPS)) c.lamps.push_back(slab);
     }
 
     int add_slot(Contract& c, Kind kind, float x, float z, float yaw, int storey, std::vector<int> supports) {

@@ -8,7 +8,7 @@ add_library(rats_sim STATIC
         sim/vehicles.cpp
         sim/bureau.cpp
         sim/damage.cpp
-        sim/mortar.cpp
+        sim/mortar.cpp sim/power.cpp
         sim/sim.cpp
         sim/save.cpp
 )

@@ -13,7 +13,12 @@ namespace rats {
 
     namespace {
         // Number: bit 30 | category (2 bits) | place on the board (2 bits) | seed (26 bits).
-        constexpr int GENERATED = 1 << 30, SEED_BITS = 26;
+        // With category 3 there: bits 26 and 27 | category | place | seed (22 bits). Those buildings want lamps (ELE-07)
+        // if bits 26 and 27 are 3, too; the other values are not used here.
+        constexpr int GENERATED = 1 << 30, SEED_BITS = 26, LAMP_SEED_BITS = 22;
+        constexpr int LIT = GENERATED | 15 << 26;
+        bool wants_lamps(int id) { return (id & LIT) == LIT && id > 0; }
+        int category_bits(int id) { return wants_lamps(id) ? id >> 24 & 3 : id >> 28 & 3; }
         constexpr int MAX_COLS = 4, MAX_ROWS = 3;
         static_assert(OFFERS == 4);
 
@@ -201,6 +206,24 @@ namespace rats {
             }
         }
 
+        // ELE-07: one lamp on every floor, so that no cable has to be longer than it is, and a few more.
+        int add_lamps(Contract& c, Dice& dice) {
+            std::vector<int> slabs;
+            for (int i = 0; i < int(c.slots.size()); i++) if (is_slab(c.slots[size_t(i)].kind)) slabs.push_back(i);
+            const auto take = [&](const std::vector<int>& from) {
+                const int slab = from[size_t(dice.roll(int(from.size())))];
+                add_lamp(c, slab);
+                std::erase(slabs, slab);
+            };
+            for (int s = 0; s < c.storeys; s++) {
+                std::vector<int> floor;
+                for (int i : slabs) if (c.slots[size_t(i)].storey == s) floor.push_back(i);
+                if (!floor.empty()) take(floor);
+            }
+            for (int more = dice.roll(int(c.category) + 2); more > 0 && !slabs.empty(); more--) take(slabs);
+            return int(c.lamps.size());
+        }
+
         // Where a building of this size leaves room for molds, stairs and vehicles.
         glm::vec3 site_for(Land land, const Size& size) {
             const bool deep = size.rows > 2, wide = size.cols > 3;
@@ -212,7 +235,7 @@ namespace rats {
         }
 
         Contract generate(int id) {
-            const int kind = id >> 28 & 3, place = id >> SEED_BITS & 3;
+            const int kind = category_bits(id), place = id >> (wants_lamps(id) ? LAMP_SEED_BITS : SEED_BITS) & 3;
             Dice dice{scramble(uint32_t(id))};
             Contract c;
             c.category = Category(kind);
@@ -225,7 +248,7 @@ namespace rats {
             const std::vector<Size>& sizes = SIZES[kind];
             const int from = place * int(sizes.size()) / OFFERS, to = (place + 1) * int(sizes.size()) / OFFERS;
             const Size size = sizes[size_t(from + dice.roll(to - from))];
-            const bool across = c.category == Category::Small && c.land == Land::Meadow && size.cols < 3 && dice.chance(25);
+            const bool across = !wants_lamps(id) && c.category == Category::Small && c.land == Land::Meadow && size.cols < 3 && dice.chance(25);
             c.site = across ? yard::DACHA : site_for(c.land, size);
             c.closing = CLOSINGS[across ? 0 : 1 + dice.roll(int(std::size(CLOSINGS)) - 1)];
 
@@ -251,12 +274,17 @@ namespace rats {
             c.base_pay = (work / 100 * demand + (across ? PAY_ACROSS : 0) + 50) / 100 * 100;
             c.deadline = 60.0f * float(((PLAN_SECONDS + PANEL_SECONDS * panels + (across ? ACROSS_SECONDS : 0)) * hurry / 100 + 30) / 60);
             c.min_quality = float(quality) / 100.0f;
+            if (wants_lamps(id)) {
+                const int lamps = add_lamps(c, dice);
+                c.base_pay += PAY_LAMP * lamps;
+                c.deadline += float(60 * ((LAMP_SECONDS * lamps + 59) / 60));
+            }
             c.molds = molds_for(c.category);
             return c;
         }
     }
 
-    bool is_generated(int id) { return id >= GENERATED && (id >> 28 & 3) < 3; }
+    bool is_generated(int id) { return id >= GENERATED && category_bits(id) < 3; }
     bool contract_exists(int id) { return is_generated(id) || (id >= 0 && id < int(contracts().size())); }
 
     const Contract& contract_at(int id) {
@@ -268,7 +296,8 @@ namespace rats {
     }
 
     int offer(uint32_t board, Category category, int place) {
-        const uint32_t seed = scramble(scramble(board) + uint32_t(category) * 16u + uint32_t(place)) & ((1u << SEED_BITS) - 1);
+        const uint32_t hash = scramble(scramble(board) + uint32_t(category) * 16u + uint32_t(place)), seed = hash & ((1u << SEED_BITS) - 1);
+        if (hash >> 31) return LIT | int(category) << 24 | place << LAMP_SEED_BITS | int(seed & ((1u << LAMP_SEED_BITS) - 1));       // every second one
         return GENERATED | int(category) << 28 | place << SEED_BITS | int(seed);
     }
 

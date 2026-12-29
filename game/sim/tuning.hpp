@@ -57,6 +57,14 @@ namespace rats::tune {
     constexpr float MUD_SECONDS = 5.0f;
     constexpr int   SPLATS = 24, BLOBS = 16;
 
+    // ELE: electricity
+    constexpr int   MAX_LAMPS = 10;                   // of a contract
+    constexpr float LAMP_DROP = 0.2f;                 // its middle below the ceiling
+    constexpr float LAMP_SNAP = 0.6f, PLUG_SNAP = 0.5f;
+    constexpr float CABLE_LENGTH = 36.0f;             // m, along all its bends
+    constexpr float CABLE_PULL = 1200.0f;             // N: more than a rat
+    constexpr int   CABLE_BENDS = 16, LOOSE_CABLES = 4, MAX_CABLES = 16;
+
     constexpr float SNAP_DIST = 0.6f, SNAP_ANGLE_DEG = 20.0f;
     constexpr float LATE_PENALTY_PER_MIN = 0.1f;
 
@@ -103,6 +111,7 @@ namespace rats::tune {
     constexpr int   PAY_PANEL = 300, PAY_STOREY = 25; // bulbles; % more for every storey further up
     constexpr int   PLAN_SECONDS = 420, PANEL_SECONDS = 84;        // deadline: once, and per panel
     constexpr int   PAY_ACROSS = 2000, ACROSS_SECONDS = 900;       // more for the plot across the river
+    constexpr int   PAY_LAMP = 200, LAMP_SECONDS = 75;             // more for every lamp
     constexpr int   ITEMS_PER_KIND = 12;
     constexpr int   MAX_PANELS = 20;                  // lying around; built-in ones do not count
     constexpr float YARD_HALF = 24.0f, OUTPOST_HALF = 22.5f;   // the fence: meadow, other lands

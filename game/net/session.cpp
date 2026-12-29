@@ -154,6 +154,16 @@ namespace rats {
         for (const Blob& b : s.blobs) { w.qvec(b.pos); w.qvec(b.vel); w.u8(b.by); }
         w.u8(uint8_t(s.splats.size()));
         for (const Splat& m : s.splats) { w.qvec(m.pos); w.qvec(m.normal); }
+        w.u8(s.power.on);
+        w.u16(s.power.hung);
+        w.u8(uint8_t(s.power.cables.size()));
+        for (const Cable& c : s.power.cables) {
+            w.u8(uint8_t(c.from));
+            w.u8(uint8_t(c.to));
+            w.u16(c.plug);
+            w.u8(uint8_t(c.bends.size()));
+            for (const glm::vec3& b : c.bends) w.qvec(b);
+        }
         w.i32(s.contract.id);
         w.f32(s.contract.time);
         w.u8(s.contract.done);
@@ -297,6 +307,20 @@ namespace rats {
             m.pos = r.qvec();
             m.normal = r.qvec();
             s.splats.push_back(m);
+        }
+        s.power.on = r.u8() != 0;
+        s.power.hung = r.u16();
+        const int cables = r.u8();
+        if (cables > tune::MAX_CABLES) return false;
+        for (int i = 0; i < cables && r.ok(); i++) {
+            Cable c;
+            c.from = int8_t(r.u8());
+            c.to = int8_t(r.u8());
+            c.plug = r.u16();
+            const int bends = r.u8();
+            if (c.from < MAINS || c.from >= tune::MAX_LAMPS || c.to < LOOSE || c.to >= tune::MAX_LAMPS || bends > tune::CABLE_BENDS) return false;
+            for (int k = 0; k < bends && r.ok(); k++) c.bends.push_back(r.qvec());
+            s.power.cables.push_back(std::move(c));
         }
         s.contract.id = r.i32();
         s.contract.time = r.f32();

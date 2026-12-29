@@ -105,7 +105,7 @@ namespace rats {
             rt.slip = 0.0f;
             const float d = glm::distance(prop->pos + prop->rot * grip, eye_of(p));
             rt.hold = is_heavy(prop->kind) || prop->kind == Kind::Rebar ? glm::clamp(d, is_heavy(prop->kind) ? 0.85f : HOLD_NEAR, HOLD_FAR) : HOLD_LIGHT;
-            rt.pose = is_tool(prop->kind) ? glm::quat(1, 0, 0, 0)
+            rt.pose = is_tool(prop->kind) || prop->kind == Kind::Lamp || prop->kind == Kind::Plug ? glm::quat(1, 0, 0, 0)
                                           : glm::inverse(yaw_quat(p.yaw)) * levelled(prop->kind, prop->rot);
             emit(sim, Sound::Grab, p.pos);
         }
@@ -153,6 +153,7 @@ namespace rats {
             glm::vec3 vel{0.0f};         // cable: velocity of the other end
             float rope = -1.0f;          // cable length, < 0 for paws
             float limit = 0.0f;          // impulse per step
+            bool crane = false;
             glm::vec3 total{0.0f};
         };
 
@@ -164,14 +165,17 @@ namespace rats {
             const glm::vec3 fall(0.0f, -9.81f * DT, 0.0f);
             for (Prop& prop : s.props) {
                 if (prop.flags & PropSlotted) continue;
-                if (!(prop.flags & (PropHeld | PropOnCrane))) continue;
+                glm::vec3 anchor;
+                float length = 0.0f;
+                const bool taut = prop.kind == Kind::Plug && cable_pull(sim, prop, &anchor, &length);
+                if (!taut && !(prop.flags & (PropHeld | PropOnCrane))) continue;
                 const Body& b = sim->bodies[prop.id];
                 const int n = holders(sim, prop.id);
                 if (n == 0) prop.flags &= uint8_t(~PropHeld);
                 if (is_mold(prop.kind))                           // casters roll while somebody pushes, then brake
                     physics::body_set_friction(&sim->world, b.handle, n ? MOLD_ROLLING : MOLD_BRAKED);
 
-                Pull pulls[MAX_PLAYERS + 1];
+                Pull pulls[MAX_PLAYERS + 2];
                 int count = 0;
                 float wrist = 0.0f;
                 glm::quat pose = prop.rot;
@@ -209,6 +213,14 @@ namespace rats {
                     pull.vel = (hoist.tip - sim->hoist.last_tip) / DT;
                     pull.rope = hoist.rope;
                     pull.limit = CABLE_FORCE * DT;
+                    pull.crane = true;
+                }
+                if (taut) {                                       // ELE-04: the end of the cable
+                    Pull& pull = pulls[count++];
+                    pull.at = prop.pos + prop.rot * PLUG_TAIL;
+                    pull.target = anchor;
+                    pull.rope = length;
+                    pull.limit = CABLE_PULL * DT;
                 }
 
                 for (int round = 0; round < 6; round++) {
@@ -243,7 +255,7 @@ namespace rats {
                 }
                 // the mobile crane feels its load
                 for (int k = 0; k < count; k++)
-                    if (pulls[k].rope >= 0.0f)
+                    if (pulls[k].crane)
                         physics::body_add_impulse_at(&sim->world, sim->vehicles[int(VehicleKind::Crane)].body.body,
                                                      -pulls[k].total, pulls[k].target);
             }
@@ -448,6 +460,11 @@ namespace rats {
                 case Act::LockedDoor: emit(sim, Sound::Buzzer, BUREAU_DOOR); break;
                 case Act::Demold: demold(sim, it.index); break;
                 case Act::Scoop: scoop(sim, player); break;
+                case Act::TakeLamp: dispense(sim, player, Kind::Lamp); break;
+                case Act::TakeCable: cable_take(sim, player, it.index); break;
+                case Act::PlugIn:
+                case Act::WindUp: cable_use(sim, player, it.index); break;
+                case Act::MainSwitch: power_switch(sim); break;
                 case Act::Cigarette:
                     p.smokes = Brand(it.index);
                     p.burns = CIGARETTE_SECONDS;
@@ -658,6 +675,7 @@ namespace rats {
                 if (panel) { quality += panel->quality; placed++; }
                 complete = complete && panel && slot.mortared;
             }
+            complete = complete && lamps_lit(sim->state) == int(c.lamps.size());        // ELE-06
             st.quality = placed ? quality / float(placed) : 0.0f;
             if (complete && c.deadline > 0.0f) {
                 st.done = true;
@@ -909,6 +927,7 @@ namespace rats {
         zones(sim);
         mortar_tick(sim);
         damage(sim);
+        power_tick(sim);
         impacts(sim);
         hazards(sim);
         // panels that come to rest inside their slot seat themselves

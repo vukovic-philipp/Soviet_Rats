@@ -7,6 +7,7 @@ namespace rats::detail {
 
     void emit(Sim* sim, Sound sound, glm::vec3 pos);
     void release(Sim* sim, int player, bool thrown);
+    void grab(Sim* sim, int player, uint16_t id, glm::vec3 grip);
     bool try_snap(Sim* sim, Prop& prop);
     void set_content(Sim* sim, Prop& prop, Content c, float quality);
     int  count_kind(const Sim* sim, Kind k);
@@ -36,6 +37,13 @@ namespace rats::detail {
     bool fling(Sim* sim, int player);                    // false: there is nothing on the trowel
     void splash(Sim* sim, glm::vec3 at);                 // fills the joints around it
     void mortar_tick(Sim* sim);
+
+    // --- power.cpp --------------------------------------------------------------------------------
+    void cable_take(Sim* sim, int player, int from);     // a new cable from the drum or from a lamp, its plug in the paws
+    void cable_use(Sim* sim, int player, int end);       // plugs the held one in, or winds it up if that makes no sense
+    void power_switch(Sim* sim);
+    bool cable_pull(const Sim* sim, const Prop& plug, glm::vec3* anchor, float* length);     // false: slack
+    void power_tick(Sim* sim);
 
     bool mixer_add(Sim* sim, Mixer& m, int capacity, Kind kind, glm::vec3 at);       // one ingredient; false if refused
     bool mixer_take(Sim* sim, Mixer& m, int capacity, Prop& prop, glm::vec3 at, bool* consumed);

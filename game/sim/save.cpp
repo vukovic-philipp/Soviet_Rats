@@ -45,6 +45,7 @@ namespace rats {
             std::map<int, std::pair<int, bool>> slots;      // slot: prop, mortared
             std::map<int, int> joints;                      // of slots that are not mortared yet
             Tub tub;
+            Power power;
             SavedMold molds[MOLDS];
             SavedVehicle vehicles[VEHICLES];
             std::vector<int> resting, parked;               // things and vehicles that lay or stood still
@@ -178,6 +179,18 @@ namespace rats {
                     t.water = uint8_t(l.number(0, TUB_WATER));
                     t.stirred = l.real(0.0f, 1.0f);
                     t.dollops = uint8_t(l.number(0, TUB_DOLLOPS + TUB_LOW));
+                } else if (word == "power") {
+                    out->power.on = l.number(0, 1);
+                    out->power.hung = uint16_t(l.number(0, (1 << MAX_LAMPS) - 1));
+                } else if (word == "cable") {
+                    Cable c;
+                    c.from = int8_t(l.number(MAINS, MAX_LAMPS - 1));
+                    c.to = int8_t(l.number(LOOSE, MAX_LAMPS - 1));
+                    c.plug = uint16_t(l.number(0, 65535));
+                    c.bends.resize(size_t(l.number(0, CABLE_BENDS)));
+                    for (glm::vec3& b : c.bends) b = l.point();
+                    if (out->power.cables.size() >= size_t(MAX_CABLES)) return false;
+                    out->power.cables.push_back(c);
                 } else if (word == "mold") {
                     SavedMold& m = out->molds[l.number(0, MOLDS - 1)];
                     m.prop = l.number(1, 65535);
@@ -260,6 +273,12 @@ namespace rats {
             if (s.slots[i].joints && !s.slots[i].mortared) out << "joints " << i << ' ' << int(s.slots[i].joints) << '\n';
         const Tub& tub = s.tub;
         out << "tub " << tub.prop << ' ' << int(tub.cement) << ' ' << int(tub.sand) << ' ' << int(tub.water) << ' ' << tub.stirred << ' ' << int(tub.dollops) << '\n';
+        if (!contract_of(s).lamps.empty()) out << "power " << s.power.on << ' ' << s.power.hung << '\n';
+        for (const Cable& cable : s.power.cables) {
+            out << "cable " << int(cable.from) << ' ' << int(cable.to) << ' ' << cable.plug << ' ' << cable.bends.size();
+            for (const glm::vec3& b : cable.bends) point(b);
+            out << '\n';
+        }
         for (int i = 0; i < load.molds + load.wide; i++) {
             const Mold& m = s.molds[i];
             out << "mold " << i << ' ' << m.prop << ' ' << prop_model(m.type) << ' ' << m.rebar << ' ' << int(m.buckets) << ' ' << m.mix << ' ' << m.tamp << ' ' << m.cure << '\n';
@@ -358,6 +377,23 @@ namespace rats {
             for (uint16_t id : strays) sim_remove_prop(sim, id);
             tub_fill(sim);
         }
+
+        // cables whose ends are not there are left out, and so are plugs without a cable
+        const int lamps = int(contract_of(s).lamps.size());
+        s.power.on = in.power.on && lamps;
+        s.power.hung = uint16_t(in.power.hung & ((1 << lamps) - 1));
+        for (Cable& cable : in.power.cables) {
+            const auto there = [&](int end) { return end == MAINS || (end >= 0 && end < lamps && lamp_hung(s, end)); };
+            const Prop* plug = find_prop(s, cable.plug);
+            const bool loose = cable.to == LOOSE;
+            if (!lamps || !there(cable.from) || (loose ? !plug || plug->kind != Kind::Plug || cable_of(s, plug->id) : !there(cable.to) || cable.to == cable.from)) continue;
+            if (!loose) cable.plug = 0;
+            else cable.seen = plug->pos + plug->rot * PLUG_TAIL;
+            s.power.cables.push_back(cable);
+        }
+        std::vector<uint16_t> ends;
+        for (const Prop& p : s.props) if (p.kind == Kind::Plug && !cable_of(s, p.id)) ends.push_back(p.id);
+        for (uint16_t id : ends) sim_remove_prop(sim, id);
 
         for (int i = 0; i < s.loadout.molds + s.loadout.wide; i++) {
             const SavedMold& from = in.molds[i];

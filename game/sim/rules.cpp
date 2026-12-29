@@ -82,6 +82,12 @@ namespace rats {
         for (const Heap& h : b.heaps) out.push_back({h.kind == Kind::Sand ? "pile_sand" : "pile_gravel", h.pos, h.scale});
         for (const glm::vec3& plot : b.plots) if (plot != c.site) out.push_back({"foundation", plot});
         for (const glm::vec3& at : scaffold_modules(c)) out.push_back({"scaffold", at});
+        if (!c.lamps.empty()) {
+            const PowerPlace p = power_place(c);
+            out.push_back({"power_post", p.post, 1.0f, p.yaw});
+            out.push_back({"cable_drum", p.drum, 1.0f, p.yaw});
+            out.push_back({"lamp_crate", p.crate, 1.0f, p.yaw});
+        }
         return out;
     }
 
@@ -134,6 +140,8 @@ namespace rats {
             case Kind::Bucket: return {{{0, 0, 0}, {0.19f, 0.18f, 0.19f}}};
             case Kind::Trowel: return {{{0, -0.02f, 0}, {0.13f, 0.05f, 0.25f}}};
             case Kind::Tub: return {{{0, 0, 0}, TUB_HALF}};
+            case Kind::Lamp: return {{{0, 0, 0}, {0.16f, 0.17f, 0.16f}}};
+            case Kind::Plug: return {{{0, 0, 0}, {0.05f, 0.05f, 0.1f}}};
             case Kind::PanelWall: return {{{0, 0, 0}, {hw, hh, ht}}};
             case Kind::PanelDoor:                              // opening 1.0 x 1.55
                 return {{{-0.85f, 0, 0}, {0.35f, hh, ht}}, {{0.85f, 0, 0}, {0.35f, hh, ht}},
@@ -174,6 +182,8 @@ namespace rats {
             case Kind::Bucket: return c == Content::Empty ? 3.0f : 14.0f;
             case Kind::Trowel: return 1.0f;
             case Kind::Tub: return 18.0f;
+            case Kind::Lamp: return 2.0f;
+            case Kind::Plug: return 0.8f;
             case Kind::Mold: return MOLD_MASS;
             case Kind::MoldWide: return MOLD_MASS * 2.0f;
             default: return is_wide(k) ? PANEL_MASS * 2.0f : PANEL_MASS;
@@ -189,7 +199,7 @@ namespace rats {
     const char* prop_model(Kind k) {
         static const char* names[] = {"sack", "sand", "gravel", "rebar", "bucket", "trowel",
                                       "panel_wall", "panel_window", "panel_door", "panel_slab",
-                                      "panel_wall2", "panel_window2", "panel_door2", "panel_slab2", "mold", "mold2", "mortar_tub"};
+                                      "panel_wall2", "panel_window2", "panel_door2", "panel_slab2", "mold", "mold2", "mortar_tub", "site_lamp", "cable_plug"};
         return k < Kind::Count ? names[int(k)] : "sack";
     }
 
@@ -220,7 +230,7 @@ namespace rats {
     const char* kind_name(Kind k) {
         static const char* names[] = {"cement sack", "sand", "gravel", "rebar", "bucket", "trowel",
                                       "wall panel", "window panel", "door panel", "floor slab",
-                                      "wide wall", "double window", "double door", "wide slab", "mold", "wide mold", "mortar tub"};
+                                      "wide wall", "double window", "double door", "wide slab", "mold", "wide mold", "mortar tub", "lamp", "cable plug"};
         return k < Kind::Count ? names[int(k)] : "thing";
     }
 
@@ -583,6 +593,26 @@ namespace rats {
         if (held && held->kind == Kind::Trowel && s.tub.dollops > 0 && trowel_load(*held) < TROWEL_DOLLOPS) {
             const Prop* tub = find_prop(s, s.tub.prop);
             if (tub && std::fabs(tub->pos.y - p.pos.y) < 1.5f) consider(Act::Scoop, 0, tub->pos, REACH);
+        }
+
+        const Contract& c = contract_of(s);
+        if (!c.lamps.empty()) {
+            const PowerPlace place = power_place(c);
+            const Cable* cable = held ? cable_of(s, held->id) : nullptr;
+            const auto socket = [&](int end, glm::vec3 at) {
+                if (!held) consider(Act::TakeCable, end, at, end == MAINS ? REACH : REACH * 0.6f);
+                else if (cable && can_plug(s, *cable, end)) consider(Act::PlugIn, end, at, REACH);
+                else if (cable && (end == MAINS || end == cable->from)) consider(Act::WindUp, end, at, REACH * 0.7f);
+            };
+            if (std::fabs(place.post.y - p.pos.y) < 2.0f) {
+                consider(Act::MainSwitch, 0, place.post, REACH);
+                if (!held) consider(Act::TakeLamp, 0, place.crate, REACH);
+                socket(MAINS, place.drum);
+            }
+            for (int i = 0; i < int(c.lamps.size()); i++) {
+                const float above = lamp_spot(c, i).y - p.pos.y;       // on this floor, not under the paws
+                if (lamp_hung(s, i) && above > -0.2f && above < 2.2f) socket(i, lamp_spot(c, i));
+            }
         }
         return best;
     }

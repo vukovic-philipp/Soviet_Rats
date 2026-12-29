@@ -20,6 +20,7 @@ namespace {
     constexpr float PANEL_PITCH = tune::SLAB_W;      // between the middles of two rooms
 
     constexpr uint32_t PINNED = 2755608318u;                  // of a generated contract, see test_generated_contracts
+    constexpr uint32_t PINNED_LIT = 1194884757u;                  // of a generated contract, see test_generated_contracts
 
     struct Yard {
         Sim sim;
@@ -1259,6 +1260,41 @@ namespace {
         CHECK(y.s().vehicles[k].hoist.attached == 0);
     }
 
+    // Walks there, as the crow flies.
+    void walk(Yard& y, glm::vec3 to, int player = 0) {
+        for (int i = 0; i < 400; i++) {
+            const glm::vec3 d = to - y.s().players[player].pos;
+            if (glm::length(glm::vec2(d.x, d.z)) < 0.15f) break;
+            y.in[player].yaw = std::atan2(d.x, -d.z);
+            y.in[player].pitch = 0.0f;
+            y.in[player].move_y = 1.0f;
+            y.run(1.0f / 60.0f);
+        }
+        y.in[player].move_y = 0.0f;
+        y.run(0.3f);
+        const glm::vec3 d = to - y.s().players[player].pos;
+        CHECK(glm::length(glm::vec2(d.x, d.z)) < 0.4f);
+    }
+    // West of the switch, the drum or the crate, looking at it.
+    void face(Yard& y, glm::vec3 at, int player = 0) {
+        y.stand(at + glm::vec3(-1.3f, 0, 0), EAST, player);
+    }
+    void hang_lamps(Yard& y) {
+        const Contract& c = contract_of(y.s());
+        for (int i = 0; i < int(c.lamps.size()); i++) sim_spawn_prop(&y.sim, Kind::Lamp, lamp_spot(c, i));
+        y.run(0.05f);
+        CHECK(int(y.s().power.hung) == (1 << c.lamps.size()) - 1);
+    }
+
+    void light_up(Yard& y) {
+        const int lamps = int(contract_of(y.s()).lamps.size());
+        if (!lamps) return;
+        hang_lamps(y);
+        for (int i = 0; i < lamps; i++) y.s().power.cables.push_back({int8_t(i - 1), int8_t(i), 0, {}, {}});
+        y.s().power.on = true;
+        y.run(0.1f);
+    }
+
     void test_contracts_and_scoring() {   // ASM-06, CON-01, CON-03, CON-04, CON-06
         for (int id = 0; id < int(contracts().size()); id++) {
             Yard y(id);
@@ -1274,6 +1310,8 @@ namespace {
             CHECK(!y.s().contract.done);        // nothing is mortared yet
             for (SlotState& s : y.s().slots) s.mortared = true;
             y.run(0.1f);
+            CHECK(y.s().contract.done == (c.deadline > 0.0f && c.lamps.empty()));      // ELE-06: not in the dark
+            light_up(y);
             CHECK(y.s().contract.done == (c.deadline > 0.0f));
             if (c.deadline > 0.0f) {
                 CHECK(y.s().contract.stars == 3);
@@ -1558,6 +1596,7 @@ namespace {
         std::set<std::string> plans[3];
         std::set<int> pays;
         bool lands[3] = {};
+        int lamps[2] = {};
         uint32_t board = 1;
         constexpr int BOARDS = 400;
         for (int n = 0; n < BOARDS; n++, board = next_board(board)) {
@@ -1578,9 +1617,10 @@ namespace {
                     if (k == 2) CHECK(c.storeys >= 3 && c.storeys <= 5 && panels >= 34 && panels <= 130);
 
                     // pay follows the work, within what hurry, quality and land add
-                    const float each = float(c.base_pay) / float(panels);
+                    const float each = float(c.base_pay - tune::PAY_LAMP * int(c.lamps.size())) / float(panels);
                     CHECK(c.site == yard::DACHA || (each >= 240.0f && each <= 600.0f));
                     if (k == 0) CHECK(c.base_pay * 3 / 2 < cheapest);
+                    lamps[c.lamps.empty() ? 0 : 1]++;
                     CHECK(c.deadline >= 600.0f && c.deadline <= 4.0f * 3600.0f && c.min_quality >= 0.3f && c.min_quality <= 0.65f);
                     across += c.site == yard::DACHA;
 
@@ -1657,14 +1697,23 @@ namespace {
         }
         CHECK(across > 5 && terraces > 100 && lands[0] && lands[1] && lands[2]);
         CHECK(plans[0].size() > 30 && plans[1].size() > BOARDS * 3 && plans[2].size() > BOARDS * 39 / 10 && pays.size() > 150);
-        for (const int bad : {-1, 14, 1 << 29, 1 << 30 | 3 << 28, 0x7FFFFFFF}) CHECK(!contract_exists(bad));
+        CHECK(lamps[0] > BOARDS * 5 && lamps[1] > BOARDS * 5);                              // ELE-07: about half
+        for (const int bad : {-1, int(contracts().size()), 1 << 29, 1 << 30 | 3 << 28, 1 << 30 | 14 << 26, 0x7FFFFFFF}) CHECK(!contract_exists(bad));
 
         // Saved sites name their contract by number: what a number stands for must never change.
-        const Contract& c = contract_at(offer(7, Category::Giant, 1));
+        const Contract& c = contract_at(1743084144);
         uint32_t sum = uint32_t(c.base_pay) * 31u + uint32_t(c.deadline) + uint32_t(c.land);
         for (const Slot& a : c.slots) sum = sum * 16777619u ^ (uint32_t(a.kind) << 20 ^ uint32_t(std::lround(a.pos.x * 50.0f) + 5000) << 8 ^ uint32_t(std::lround(a.pos.z * 50.0f) + 5000));
         if (sum != PINNED) std::fprintf(stderr, "the pinned contract is now %uu\n", sum);
         CHECK(sum == PINNED);
+        uint32_t lit = 0;                                                                   // and one with lamps
+        const Contract& bright = contract_at(2118135865);
+        CHECK(bright.category == Category::Giant && !bright.lamps.empty());
+        for (const Slot& a : bright.slots) lit = lit * 16777619u ^ (uint32_t(a.kind) << 20 ^ uint32_t(std::lround(a.pos.x * 50.0f) + 5000) << 8 ^ uint32_t(std::lround(a.pos.z * 50.0f) + 5000));
+        for (int slab : bright.lamps) lit = lit * 31u + uint32_t(slab);
+        lit = lit * 31u + uint32_t(bright.base_pay) + uint32_t(bright.deadline);
+        if (lit != PINNED_LIT) std::fprintf(stderr, "the pinned contract with lamps is now %uu\n", lit);
+        CHECK(lit == PINNED_LIT);
     }
 
     // The same in the world: nothing starts inside something, the crew gets paid, the board changes, the site survives saving.
@@ -1689,6 +1738,8 @@ namespace {
             const uint32_t old = y.s().ledger.board;
             build(y, int(c.slots.size()) - 1, int(c.slots.size()), true);
             y.run(0.1f);
+            CHECK(y.s().contract.done == c.lamps.empty());                // ELE-06
+            light_up(y);
             CHECK(y.s().contract.done && standing(y) == int(c.slots.size()));
             CHECK(y.s().ledger.orders == 1 && y.s().ledger.bulbles == y.s().contract.pay && y.s().contract.pay > c.base_pay);
             CHECK(y.s().ledger.board != old);
@@ -1696,6 +1747,250 @@ namespace {
             const std::vector<int> list = offers_in(y.s().ledger, c.category);
             CHECK(std::find(list.begin(), list.end(), id) == list.end() && y.s().desk.contract == list[0]);      // something new
         }
+    }
+
+    // --- electricity (ELE) ------------------------------------------------------------------------
+    void test_a_lamp_from_crate_to_light() {   // ELE-01 .. ELE-06, by paw only
+        Yard y(14);
+        const Contract& c = contract_of(y.s());
+        CHECK(c.lamps.size() == 1);
+        const PowerPlace place = power_place(c);
+        const int slab = c.lamps[0];
+        build(y, 0, slab, true);
+        CHECK(!lamp_open(y.s(), 0));
+        build(y, slab, slab + 1, true);
+        CHECK(lamp_open(y.s(), 0) && int(c.slots.size()) == slab + 1);
+        y.run(0.2f);
+        CHECK(!y.s().contract.done);                          // all walls, but dark
+
+        face(y, place.crate);
+        CHECK(find_interaction(y.s(), 0).act == Act::TakeLamp);
+        y.press(PressUse);
+        const Prop* lamp = find_prop(y.s(), y.s().players[0].held);
+        CHECK(lamp && lamp->kind == Kind::Lamp);
+        // on its own feet through the door in the south wall
+        const glm::vec3 porch = c.site + glm::vec3(0, 0, 2.6f), room = c.site + glm::vec3(0, 0, 0.5f), corner = c.site + glm::vec3(-4.9f, 0, 2.9f);
+        walk(y, corner);
+        walk(y, porch);
+        walk(y, room);
+        y.look_at(lamp_spot(c, 0));
+        y.run(0.6f);
+        y.press(PressGrab);
+        y.run(0.1f);
+        CHECK(lamp_hung(y.s(), 0) && !y.first(Kind::Lamp) && !lamp_lit(y.s(), 0));
+
+        walk(y, porch);
+        walk(y, corner);
+        face(y, place.drum);
+        CHECK(find_interaction(y.s(), 0).act == Act::TakeCable);
+        y.press(PressUse);
+        const uint16_t plug = y.s().players[0].held;
+        CHECK(plug && find_prop(y.s(), plug)->kind == Kind::Plug && y.s().power.cables.size() == 1);
+        walk(y, corner);
+        walk(y, porch);
+        walk(y, room);
+        CHECK(y.s().players[0].held == plug);
+        const Cable& cable = y.s().power.cables[0];
+        CHECK(cable.bends.size() >= 2 && cable_left(y.s(), cable) > 16.0f && cable_left(y.s(), cable) < 30.0f);     // round the corner and the door post
+        // back out and in again: what was laid is picked up, nothing piles up
+        const size_t bends = cable.bends.size();
+        walk(y, porch);
+        walk(y, room);
+        CHECK(cable.bends.size() <= bends + 1);
+        CHECK(find_interaction(y.s(), 0).act == Act::PlugIn);
+        y.press(PressUse);
+        CHECK(cable.to == 0 && cable.plug == 0 && y.s().players[0].held == 0 && !y.first(Kind::Plug));
+        CHECK(joined(y.s(), MAINS, 0) && !lamp_lit(y.s(), 0) && !y.s().contract.done);
+
+        walk(y, porch);
+        walk(y, corner);
+        face(y, place.post);
+        CHECK(find_interaction(y.s(), 0).act == Act::MainSwitch);
+        y.press(PressUse);
+        CHECK(lamp_lit(y.s(), 0) && y.s().contract.done && y.s().players[0].knocked <= 0.0f);
+    }
+
+    void test_shocks_and_cables() {   // ELE-03 .. ELE-05
+        Yard y(15, 2);
+        const Contract& c = contract_of(y.s());
+        const PowerPlace place = power_place(c);
+        build(y, 0, int(c.slots.size()), false);
+        Power& power = y.s().power;
+        const auto take = [&]() {
+            face(y, place.drum);
+            y.press(PressUse);
+            return y.s().players[0].held;
+        };
+        // wound up again where it came from
+        CHECK(take() && power.cables.size() == 1);
+        CHECK(find_interaction(y.s(), 0).act == Act::WindUp);
+        y.press(PressUse);
+        CHECK(power.cables.empty() && !y.first(Kind::Plug) && y.s().players[0].held == 0);
+
+        // a friend at the switch
+        const uint16_t plug = take();
+        face(y, place.post, 1);
+        y.press(PressUse, 1);
+        CHECK(power.on && y.s().players[0].knocked > 0.0f && y.s().players[0].held == 0 && y.s().players[0].dead <= 0.0f && y.s().players[1].knocked <= 0.0f);
+        CHECK(power.cables.size() == 1 && find_prop(y.s(), plug));
+        y.run(tune::KNOCK_TIME + 0.2f);
+        CHECK(y.s().players[0].knocked <= 0.0f);              // lying there it hurts nobody
+        y.look_at(find_prop(y.s(), plug)->pos);
+        y.press(PressGrab);
+        CHECK(y.s().players[0].knocked > 0.0f);               // picking it up does
+
+        // but thrown at a lamp it is as good as any other
+        hang_lamps(y);
+        CHECK(lamps_lit(y.s()) == 0);
+        sim_move_prop(&y.sim, plug, lamp_spot(c, 0) + glm::vec3(0.2f, 0.1f, 0));
+        y.run(0.05f);
+        CHECK(lamps_lit(y.s()) == 1 && lamp_lit(y.s(), 0) && power.cables[0].to == 0);
+        y.press(PressUse, 1);
+        CHECK(!power.on && lamps_lit(y.s()) == 0);
+
+        // from lamp to lamp; the second one hangs on the first, whichever way the cable was pulled
+        const auto chain = [&](int from, int to) {
+            y.run(tune::KNOCK_TIME);
+            y.stand(c.slots[size_t(c.lamps[size_t(from)])].pos * glm::vec3(1, 0, 1) + glm::vec3(0, lamp_spot(c, from).y - 1.8f, 0.4f), 0.0f);
+            const Interaction it = find_interaction(y.s(), 0);
+            CHECK(it.act == Act::TakeCable && it.index == from);
+            y.press(PressUse);
+            const uint16_t end = y.s().players[0].held;
+            CHECK(end && !can_plug(y.s(), *cable_of(y.s(), end), from));
+            y.press(PressGrab);
+            sim_move_prop(&y.sim, end, lamp_spot(c, to));
+            y.run(0.05f);
+        };
+        chain(1, 0);
+        chain(1, 2);
+        CHECK(joined(y.s(), MAINS, 1) && joined(y.s(), MAINS, 2) && !joined(y.s(), MAINS, 3));
+        y.press(PressUse, 1);
+        CHECK(lamps_lit(y.s()) == 3);
+
+        // its ceiling comes down: lamp 1 falls, what hung on it goes dark, both cables have loose ends again
+        const uint16_t panel = y.s().slots[size_t(c.lamps[1])].prop;
+        for (SlotState& slot : y.s().slots) if (slot.prop == panel) slot = SlotState{};
+        find_prop(y.s(), panel)->flags = 0;
+        rats::detail::rebuild_body(&y.sim, *find_prop(y.s(), panel));
+        sim_move_prop(&y.sim, panel, {-12, 1, 12});
+        y.run(1.0f / 60.0f);
+        CHECK(!lamp_hung(y.s(), 1) && y.first(Kind::Lamp) && lamps_lit(y.s()) == 1 && power.cables.size() == 3);
+        int loose = 0;
+        for (const Cable& k : power.cables) loose += k.to == LOOSE && find_prop(y.s(), k.plug);
+        CHECK(loose == 2);
+        // scrapped plugs take their cable along
+        std::vector<uint16_t> ends;
+        for (const Cable& k : power.cables) if (k.to == LOOSE) ends.push_back(k.plug);
+        for (uint16_t id : ends) y.drop(id, base_of(y.s()).scrap + glm::vec3(0, 0.6f, 0));
+        CHECK(power.cables.size() == 1 && lamps_lit(y.s()) == 1);
+
+        // only so many loose ends at a time
+        y.press(PressUse, 1);
+        y.stand({-14, 0, 14}, 0.0f, 1);
+        for (int i = 0; i < tune::LOOSE_CABLES; i++) {
+            CHECK(take());
+            y.press(PressGrab);
+        }
+        CHECK(take() == 0 && power.cables.size() == size_t(tune::LOOSE_CABLES) + 1);
+    }
+
+    void test_cable_has_an_end() {   // ELE-04
+        Yard y(15);
+        const PowerPlace place = power_place(contract_of(y.s()));
+        const glm::vec3 socket = socket_at(y.s(), MAINS);
+        face(y, place.drum);
+        y.press(PressUse);
+        const uint16_t plug = y.s().players[0].held;
+        CHECK(plug != 0);
+        // runs away with it, right across the yard
+        float farthest = 0.0f;
+        for (const glm::vec3& to : {glm::vec3(-9.0f, 0, 2.0f), glm::vec3(20.5f, 0, -20.5f)}) {
+            for (int i = 0; i < 700; i++) {
+                const glm::vec3 d = to - y.s().players[0].pos;
+                if (glm::length(glm::vec2(d.x, d.z)) < 0.3f) break;
+                y.in[0].yaw = std::atan2(d.x, -d.z);
+                y.in[0].move_y = 1.0f;
+                y.run(1.0f / 60.0f);
+                farthest = std::max(farthest, glm::distance(find_prop(y.s(), plug)->pos, socket));
+            }
+        }
+        y.in[0].move_y = 0.0f;
+        CHECK(farthest > 15.0f && farthest < tune::CABLE_LENGTH + 1.0f);
+        CHECK(y.s().players[0].held == 0);                    // torn from its paws
+        y.run(2.0f);
+        float used = 0.0f;
+        const std::vector<glm::vec3> path = cable_path(y.s(), y.s().power.cables[0]);
+        for (size_t i = 1; i < path.size(); i++) used += glm::distance(path[i - 1], path[i]);
+        CHECK(used < tune::CABLE_LENGTH + 0.6f);
+    }
+
+    // ELE-01, ELE-07: switch, drum and crate stand on level ground with room for a rat in front, clear of everything else.
+    void test_power_places() {
+        std::vector<int> ids;
+        for (int i = 0; i < int(contracts().size()); i++) ids.push_back(i);
+        uint32_t board = 9;
+        for (int n = 0; n < 60; n++, board = next_board(board))
+            for (int k = 0; k < 3; k++) for (int place = 0; place < tune::OFFERS; place++) ids.push_back(offer(board, Category(k), place));
+        int with = 0, without = 0;
+        for (const int id : ids) {
+            const Contract& c = contract_at(id);
+            (c.lamps.empty() ? without : with)++;
+            if (c.lamps.empty()) continue;
+            const int before = g_failures;
+            CHECK(c.lamps.size() <= size_t(tune::MAX_LAMPS));
+            std::set<int> storeys;
+            for (int slab : c.lamps) { CHECK(is_slab(c.slots[size_t(slab)].kind)); storeys.insert(c.slots[size_t(slab)].storey); }
+            CHECK(int(storeys.size()) == c.storeys && std::set<int>(c.lamps.begin(), c.lamps.end()).size() == c.lamps.size());
+            const PowerPlace p = power_place(c);
+            const Base& b = land_info(c.land).base;
+            for (const glm::vec3& at : {p.post, p.drum, p.crate}) {
+                const glm::vec3 front = at - glm::vec3(1.0f, 0, 0);
+                for (const glm::vec3& q : {at, front}) {
+                    CHECK(std::fabs(ground_height(c.land, q.x, q.z) - c.site.y) < 0.05f);
+                    const auto off = [&](glm::vec3 other) { return glm::length(glm::vec2(q.x - other.x, q.z - other.z)); };
+                    for (int i = 0; i < c.molds; i++) CHECK(off(b.mold_home[i]) > 2.0f);
+                    for (const glm::vec3& v : b.parking) CHECK(off(v) > 2.6f);
+                    for (const glm::vec3& v : {b.cement, b.sand, b.gravel, b.rebar, b.tap, b.scrap, b.office}) CHECK(off(v) > 1.9f);
+                    for (const Heap& h : b.heaps) CHECK(off(h.pos) > 1.5f + h.scale);
+                }
+            }
+            if (g_failures != before) { std::fprintf(stderr, "contract %d (%s, land %d)\n", id, c.name, int(c.land)); return; }
+        }
+        CHECK(with > 200 && without > 200);
+    }
+
+    // ELE-04: the cable is long enough for every lamp: to the stairs and up for the lowest one of a floor, across for the rest.
+    void test_cables_reach() {
+        std::vector<int> ids = {5, 14, 15};
+        uint32_t board = 5;
+        for (int n = 0; n < 200; n++, board = next_board(board))
+            for (int k = 0; k < 3; k++) for (int place = 0; place < tune::OFFERS; place++) ids.push_back(offer(board, Category(k), place));
+        float longest = 0.0f;
+        for (const int id : ids) {
+            const Contract& c = contract_at(id);
+            if (c.lamps.empty()) continue;
+            glm::vec3 low(1e9f), high(-1e9f);
+            for (const Slot& a : c.slots) { low = glm::min(low, a.pos); high = glm::max(high, a.pos); }
+            const float wide = high.x - low.x, deep = high.z - low.z;
+            const auto across = [&](glm::vec3 a, glm::vec3 b) { return std::fabs(a.x - b.x) + std::fabs(a.z - b.z) + 2.0f; };      // along the walls
+            for (int s = 0; s < c.storeys; s++) {
+                float best = 1e9f;
+                for (int i = 0; i < int(c.lamps.size()); i++) {
+                    if (c.slots[size_t(c.lamps[size_t(i)])].storey != s) continue;
+                    const glm::vec3 to = lamp_spot(c, i);
+                    if (s == 0) best = std::min(best, across(power_place(c).drum, to) + deep + 2.0f);                              // round the building first
+                    for (int k = 0; s > 0 && k < int(c.lamps.size()); k++) {
+                        if (c.slots[size_t(c.lamps[size_t(k)])].storey != s - 1) continue;
+                        const glm::vec3 stair = scaffold_modules(c)[0], from = lamp_spot(c, k);
+                        best = std::min(best, across(from, stair) + 6.0f + across(stair, to));
+                    }
+                }
+                longest = std::max(longest, best);
+                CHECK(wide < 12.0f);
+            }
+        }
+        if (longest >= tune::CABLE_LENGTH) std::fprintf(stderr, "a cable of %.1f m is needed\n", double(longest));
+        CHECK(longest > 15.0f && longest < tune::CABLE_LENGTH);
     }
 
     void test_climbing_the_scaffold() {   // ASM-09
@@ -2127,6 +2422,34 @@ namespace {
         y.run(1.0f);
     }
 
+    void test_saved_cables() {   // SAV-01, SAV-02, ELE
+        Yard y(15);
+        const Contract& c = contract_of(y.s());
+        y.s().ledger.board = 3;
+        build(y, 0, int(c.slots.size()), false);
+        hang_lamps(y);
+        const glm::vec3 lies = power_place(c).drum + glm::vec3(-3, 0.1f, 2);
+        const uint16_t plug = sim_spawn_prop(&y.sim, Kind::Plug, lies);
+        y.s().power.cables = {{MAINS, 0, 0, {{1, 1, 1}, {2, 1, 3}}, {}}, {0, 2, 0, {}, {}}, {MAINS, LOOSE, plug, {}, lies}};
+        y.s().power.on = true;
+        y.run(0.5f);
+        CHECK(lamps_lit(y.s()) == 2);
+        const std::string text = save_write(y.sim, {"x", 1, 0.0});
+        Sim again;
+        Playthrough info;
+        CHECK(save_read(&again, text, &info));
+        const Power& p = again.state.power;
+        CHECK(p.on && p.hung == 15 && p.cables.size() == 3 && lamps_lit(again.state) == 2);
+        CHECK(p.cables[0].bends.size() == 2 && glm::distance(p.cables[0].bends[1], {2, 1, 3}) < 1e-4f && p.cables[2].plug == plug);
+        CHECK(save_write(again, {"x", 1, 0.0}) == text);
+        sim_destroy(&again);
+        // nonsense is left out or refused, never loaded
+        const auto with = [&](const std::string& line) { return std::string(text).insert(text.find("cable "), line); };
+        CHECK(save_read(&again, with("cable 1 7 0 0\ncable 3 -2 4242 0\ncable 1 1 0 0\n"), &info) && again.state.power.cables.size() == 3);
+        sim_destroy(&again);
+        for (const char* bad : {"cable -2 0 0 0\n", "cable 0 1 0 99\n", "cable 0 1 0 1 nan 0 0\n", "cable 0 1 0 2 1 1 1\n", "power 1 70000\n"}) CHECK(!save_read(&again, with(bad), &info));
+    }
+
     void test_saves() {   // SAV-01, SAV-02
         Yard y(13);
         sim_destroy(&y.sim);
@@ -2285,7 +2608,7 @@ int main(int argc, char** argv) {
         T(test_mixing), T(test_digger_and_truck), T(test_mobile_crane), T(test_boom_clears_the_cab), T(test_contracts_and_scoring),
         T(test_crane_drags_what_it_hooks_at_one_side), T(test_walk_and_jump), T(test_respawn), T(test_grab_carry_throw),
         T(test_things_hang_from_where_they_are_held), T(test_panel_needs_two), T(test_dispenser_and_scrap), T(test_debris_container), T(test_vehicles_wait_at_the_container), T(test_tool_rack), T(test_cigarettes), T(test_smoking_too_much), T(test_site_fence),
-        T(test_snap_and_order), T(test_mortar_and_loose_panels), T(test_mortar_tub), T(test_mortar_in_the_face), T(test_joints), T(test_knockdown), T(test_players_come_and_go),
+        T(test_snap_and_order), T(test_mortar_and_loose_panels), T(test_mortar_tub), T(test_mortar_in_the_face), T(test_joints), T(test_a_lamp_from_crate_to_light), T(test_shocks_and_cables), T(test_cable_has_an_end), T(test_power_places), T(test_cables_reach), T(test_saved_cables), T(test_knockdown), T(test_players_come_and_go),
         T(test_wide_parts), T(test_loadout), T(test_motor_shop), T(test_saves), T(test_damaged_saves),
         T(test_terrain), T(test_run_over), T(test_seats), T(test_bridge), T(test_site_road), T(test_beacons), T(test_horns), T(test_mold_on_the_truck), T(test_mobile_molds),
         T(test_loading_the_truck_by_paw), T(test_hitboxes_match_the_models),

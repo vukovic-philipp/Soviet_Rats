@@ -17,6 +17,7 @@ namespace rats {
         PanelWall2, PanelWindow2, PanelDoor2, PanelSlab2,     // ASM-10: twice as wide, same order
         Mold, MoldWide,
         Tub,                                                  // ASM-11: mortar
+        Lamp, Plug,                                           // ELE: Plug is the loose end of a cable
         Count
     };
     inline bool is_panel(Kind k) { return k >= Kind::PanelWall && k <= Kind::PanelSlab2; }
@@ -140,6 +141,20 @@ namespace rats {
     struct Blob { glm::vec3 pos{0.0f}, vel{0.0f}; uint8_t by = NOBODY; };
     struct Splat { glm::vec3 pos{0.0f}, normal{0.0f, 1.0f, 0.0f}; };
 
+    // ELE: the ends of a cable are the mains, a lamp (its number) or, for `to`, a plug lying or carried around.
+    constexpr int8_t MAINS = -1, LOOSE = -2;
+    struct Cable {
+        int8_t from = MAINS, to = LOOSE;
+        uint16_t plug = 0;         // the thing at the loose end
+        std::vector<glm::vec3> bends;
+        glm::vec3 seen{0.0f};      // host only: where the loose end last was in sight of the last bend
+    };
+    struct Power {
+        bool on = false;           // the main switch
+        uint16_t hung = 0;         // a bit per lamp of the contract that is under its ceiling
+        std::vector<Cable> cables;
+    };
+
     struct ContractState {
         int32_t id = 0;            // see contract_at()
         float time = 0.0f;
@@ -181,7 +196,7 @@ namespace rats {
         int32_t orders = 0;                        // generated contracts finished
     };
 
-    enum class Sound : uint8_t { Grab, Throw, Thud, Splash, Pour, Ding, Clunk, Squeak, Click, Jump, Tamp, Buzzer, Fanfare, Splat, Dig, Engine, Horn, Cough, Slap, Count };
+    enum class Sound : uint8_t { Grab, Throw, Thud, Splash, Pour, Ding, Clunk, Squeak, Click, Jump, Tamp, Buzzer, Fanfare, Splat, Dig, Engine, Horn, Cough, Slap, Zap, Count };
 
     struct Event {
         uint32_t seq = 0;
@@ -200,6 +215,7 @@ namespace rats {
         Tub tub;
         std::vector<Blob> blobs;
         std::vector<Splat> splats; // the newest last, at most tune::SPLATS
+        Power power;
         ContractState contract;
         bool bureau = false;       // in the container, not on a site
         Desk desk;

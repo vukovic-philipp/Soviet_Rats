@@ -98,6 +98,23 @@ namespace rats {
     int trowel_load(const Prop& trowel);              // dollops on it
     bool over_tub(const Prop& tub, glm::vec3 p);
 
+    // --- electricity (ELE) ------------------------------------------------------------------------
+    struct PowerPlace { glm::vec3 post, drum, crate; float yaw; };      // main switch, cable drum, box of lamps
+    PowerPlace power_place(const Contract& c);        // only there if the contract wants lamps
+    inline const glm::vec3 PLUG_TAIL{0.0f, 0.0f, 0.1f};                 // where the cable goes into the plug
+    glm::vec3 lamp_spot(const Contract& c, int lamp);
+    inline bool lamp_hung(const GameState& s, int lamp) { return s.power.hung >> lamp & 1; }
+    bool lamp_open(const GameState& s, int lamp);     // its ceiling is there, the lamp is not
+    bool lamp_lit(const GameState& s, int lamp);
+    int lamps_lit(const GameState& s);
+    glm::vec3 socket_at(const GameState& s, int end); // of a lamp or MAINS
+    bool joined(const GameState& s, int a, int b);    // by cables, over any number of lamps
+    const Cable* cable_of(const GameState& s, uint16_t plug);
+    bool live(const GameState& s, const Cable& c);    // power on its loose end
+    bool can_plug(const GameState& s, const Cable& c, int end);
+    std::vector<glm::vec3> cable_path(const GameState& s, const Cable& c);
+    float cable_left(const GameState& s, const Cable& c);
+
     // --- vehicles ---------------------------------------------------------------------------------
     // Body origin: on the ground between the wheels. Forward is local -Z.
     const char* vehicle_name(int vehicle);
@@ -189,12 +206,14 @@ namespace rats {
         const char* closing = "";   // and the last words of its telegram
         int storeys = 1;
         std::vector<Slot> slots;
+        std::vector<int> lamps;     // ELE-01: the slabs that get a lamp, at most tune::MAX_LAMPS
     };
 
     // The ones written by hand. Everything that has the number of a contract asks contract_at, which knows the rest too.
     const std::vector<Contract>& contracts();
     std::vector<int> contracts_in(Category category);
     int molds_for(Category category);
+    void add_lamp(Contract& c, int slab);
     int add_slot(Contract& c, Kind kind, float x, float z, float yaw, int storey, std::vector<int> supports = {});   // its index
 
     // --- generated contracts (CON-09, orders.cpp) -------------------------------------------------
@@ -222,12 +241,13 @@ namespace rats {
     // --- interaction ------------------------------------------------------------------------------
     enum class Act : uint8_t {
         None, TakeCement, TakeSand, TakeGravel, TakeRebar, FillWater, StartMixer, FillConcrete,
-        MoldType, Demold, Steam, Scoop, Drive, Computer, LockedDoor, Cigarette
+        MoldType, Demold, Steam, Scoop, Drive, Computer, LockedDoor, Cigarette,
+        TakeLamp, TakeCable, PlugIn, WindUp, MainSwitch
     };
 
     struct Interaction {
         Act act = Act::None;
-        int index = 0;              // mold, slot, vehicle or brand
+        int index = 0;              // mold, slot, vehicle or brand; cables: MAINS or the lamp
     };
 
     Interaction find_interaction(const GameState& s, int player);
