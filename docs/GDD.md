@@ -202,11 +202,10 @@ The meadow: a levelled, fenced construction yard, `YARD_HALF` metres each way, o
 hilly landscape of `WORLD_HALF` metres each way.
 
 - West: raw materials (cement pallet, sand, gravel, water tap, rebar rack)
-- Centre-west: the cement truck starts here, hopper towards the raw materials
 - Centre: the molds start here
 - East: foundation with ghost slots
 - South: rat spawn, office container with the tool rack, debris container
-- North: parking for the crane, the excavator and the cargo truck
+- On both sides of the office container: all vehicles, facing the yard (WLD-07)
 - Gates: east (road), west, south
 
 | ID | Requirement | Pri | Check |
@@ -217,6 +216,7 @@ hilly landscape of `WORLD_HALF` metres each way.
 | WLD-04 | A dirt road (`site_road`) from the bridge to the second building plot, levelled and free of trees, so that every vehicle gets there without driving over grass. | SHOULD | H |
 | WLD-05 | Lands differ in height function, scenery, light, sky and base layout, and share the rules. Everything a contract needs stands on level ground inside the fence. Only the meadow has water. | MUST | H (layout), P (looks) |
 | SIT-01 | **Tool rack** on the yard side of the office container in every land: trowels hang on hooks, the buckets stand on a shelf below. Grab takes a trowel off; letting go of it within `HOOK_REACH` of a free hook hangs it up again. Trowels that are lost or scrapped return to a hook. | SHOULD | H |
+| WLD-07 | In every land the vehicles start parked beside the office container, clear of the tool rack and the rats' spawn, and each can drive out on its own. Where they are needed the rats have to take them. | MUST | H |
 | WLD-06 | A construction site fence around the yard: wire panels in tube frames on rubber feet, an onion sign on each. You can see through it, but nothing gets through. | SHOULD | H |
 
 ## 7a. Vehicles

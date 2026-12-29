@@ -6,7 +6,7 @@
 
 namespace rats {
     namespace {
-        constexpr float EAST = glm::half_pi<float>(), WEST = -EAST, SOUTH = glm::pi<float>();
+        constexpr float WEST = -glm::half_pi<float>();
 
         std::vector<LandInfo> make_lands() {
             LandInfo meadow{"Onion Meadows", true, tune::YARD_HALF, {}};
@@ -40,8 +40,8 @@ namespace rats {
             t.scrap = {-2.5f, 0, 11.5f};
             t.office = {5.5f, 0, 15.5f};
             t.spawn = {4, 0.5f, 10.5f};
-            const glm::vec3 tp[tune::VEHICLES] = {{-8, 0, -9.5f}, {8, 0, 0}, {8, 0, -14}, {-1.5f, 0, -14.5f}};
-            for (int i = 0; i < tune::VEHICLES; i++) { t.parking[i] = tp[i]; t.parking_yaw[i] = WEST; }
+            const glm::vec3 tp[tune::VEHICLES] = {{14.2f, 0, 14.6f}, {10.7f, 0, 14.0f}, {1.4f, 0, 15.6f}, {-6.2f, 0, 14.4f}};
+            for (int i = 0; i < tune::VEHICLES; i++) { t.parking[i] = tp[i]; t.parking_yaw[i] = 0.0f; }
             t.heaps = {{t.sand, Kind::Sand, 1.0f}, {t.gravel, Kind::Gravel, 1.0f}};
 
             // supplies in the north, building in the south
@@ -59,9 +59,8 @@ namespace rats {
             s.scrap = {-13.5f, 0, 3.0f};
             s.office = {14, 0, 9};
             s.spawn = {9, 0.5f, 4};
-            const glm::vec3 sp[tune::VEHICLES] = {{-11, 0, 13}, {0, 0, -8}, {14, 0, -14}, {2, 0, 15}};
-            const float sy[tune::VEHICLES] = {EAST, SOUTH, WEST, EAST};
-            for (int i = 0; i < tune::VEHICLES; i++) { s.parking[i] = sp[i]; s.parking_yaw[i] = sy[i]; }
+            const glm::vec3 sp[tune::VEHICLES] = {{15, 0, 2.2f}, {14.4f, 0, 12.7f}, {15.5f, 0, -1.2f}, {14.6f, 0, 16.3f}};
+            for (int i = 0; i < tune::VEHICLES; i++) { s.parking[i] = sp[i]; s.parking_yaw[i] = WEST; }
             s.heaps = {{s.sand, Kind::Sand, 1.0f}, {s.gravel, Kind::Gravel, 1.0f}};
 
             LandInfo bureau{"The Bureau", false, 0.0f, {}};

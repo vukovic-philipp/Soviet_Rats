@@ -354,6 +354,40 @@ namespace {
         }
     }
 
+    void test_vehicles_wait_at_the_container() {   // WLD-07, in every land, with everything a contract can bring
+        for (const int contract : {10, 11, 12}) {
+            Yard y(contract);
+            const Base& b = base_of(y.s());
+            for (int k = 0; k < tune::VEHICLES; k++) {
+                const glm::vec3 d = glm::abs(b.parking[k] - b.office);
+                CHECK(std::max(d.x, d.z) < 12.0f);
+                CHECK(glm::distance(vehicle_closest(y.s().vehicles[k], k, rack_at(b) + glm::vec3(0, 0.5f, -1.2f)), rack_at(b) + glm::vec3(0, 0.5f, -1.2f)) > 1.5f);   // the rack stays free
+                for (int p = 0; p < tune::MAX_PLAYERS; p++) {
+                    const glm::vec3 at = spawn_point(y.s(), p);
+                    CHECK(glm::distance(vehicle_closest(y.s().vehicles[k], k, at), at) > 1.0f);
+                }
+            }
+            // each gets out while the others still stand there, by going forward with some steering
+            for (int k = 0; k < tune::VEHICLES; k++) {
+                float best = 0.0f;
+                for (const float steer : {-1.0f, -0.4f, 0.0f, 0.4f, 1.0f}) {
+                    Yard z(contract);
+                    sim_teleport_player(&z.sim, 0, z.s().vehicles[k].pos + glm::vec3(0, 3, 0));
+                    rats::detail::vehicle_enter(&z.sim, 0, k);
+                    const glm::vec3 from = z.s().vehicles[k].pos;
+                    z.in[0].move_y = 0.6f;
+                    z.in[0].move_x = steer;
+                    z.run(k == int(VehicleKind::Digger) ? 5.0f : 3.0f);
+                    z.in[0].move_x = 0.0f;
+                    z.run(1.5f);
+                    best = std::max(best, glm::distance(from, z.s().vehicles[k].pos));
+                }
+                if (best < 6.0f) std::fprintf(stderr, "contract %d: the %s gets only %.1f m far\n", contract, vehicle_name(k), double(best));
+                CHECK(best > 6.0f);
+            }
+        }
+    }
+
     void test_debris_container() {   // PRD-12: what is in it goes, what lies beside it stays
         Yard y;
         const auto put = [&](Kind kind, glm::vec3 at) {
@@ -798,12 +832,13 @@ namespace {
             y.run(1.0f);
             const float rest = y.s().vehicles[v].pos.y;
             CHECK(std::fabs(rest) < 0.15f);
+            y.park(v, {-10.0f, 0.1f, -13.5f}, EAST);                   // room to manoeuvre
             y.drive(v);
             const glm::vec3 from = y.s().vehicles[v].pos;
             y.in[0].move_y = 1.0f;
             y.run(2.5f);
             const glm::vec3 moved = y.s().vehicles[v].pos - from;
-            CHECK(moved.x > 3.0f && std::fabs(moved.z) < 1.0f);       // parked facing east
+            CHECK(moved.x > 3.0f && std::fabs(moved.z) < 1.0f);
             y.in[0].move_x = 1.0f;                                     // right is south from there
             y.run(1.5f);
             CHECK(y.s().vehicles[v].pos.z > from.z + 0.3f);
@@ -825,7 +860,7 @@ namespace {
 
     void test_run_over() {   // DTH-02
         Yard y(0, 2);
-        y.park(1, {2.0f, 0.1f, 14.0f}, EAST);
+        y.park(1, {-5.0f, 0.1f, 8.0f}, EAST);                          // a clear lane in front of the parked ones
         y.drive(1);
         const glm::vec3 lorry = y.s().vehicles[1].pos;
         y.stand({lorry.x + 11.0f, 0, lorry.z}, 0.0f, 1);
@@ -1814,7 +1849,7 @@ int main(int argc, char** argv) {
         T(test_full_contract_with_the_crane), T(test_molding), T(test_deaths), T(test_driving), T(test_crane),
         T(test_mixing), T(test_digger_and_truck), T(test_mobile_crane), T(test_contracts_and_scoring),
         T(test_crane_drags_what_it_hooks_at_one_side), T(test_walk_and_jump), T(test_respawn), T(test_grab_carry_throw),
-        T(test_things_hang_from_where_they_are_held), T(test_panel_needs_two), T(test_dispenser_and_scrap), T(test_debris_container), T(test_tool_rack), T(test_site_fence),
+        T(test_things_hang_from_where_they_are_held), T(test_panel_needs_two), T(test_dispenser_and_scrap), T(test_debris_container), T(test_vehicles_wait_at_the_container), T(test_tool_rack), T(test_site_fence),
         T(test_snap_and_order), T(test_mortar_and_loose_panels), T(test_knockdown), T(test_players_come_and_go),
         T(test_wide_parts), T(test_loadout), T(test_motor_shop), T(test_saves), T(test_damaged_saves),
         T(test_terrain), T(test_run_over), T(test_bridge), T(test_site_road), T(test_beacons), T(test_mold_on_the_truck), T(test_mobile_molds),

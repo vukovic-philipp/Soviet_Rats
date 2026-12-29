@@ -28,8 +28,8 @@ namespace rats {
         inline const glm::vec3 SCRAP{2.0f, 0.0f, 11.0f};
         inline const glm::vec3 SPAWN{-4.0f, 0.5f, 9.5f};
         inline const glm::vec3 DACHA{64.0f, 2.0f, -14.0f};     // building plot across the river
-        inline const glm::vec3 PARKING[tune::VEHICLES] = {{8.0f, 0.0f, -9.5f}, {-8.0f, 0.0f, 0.0f}, {-8.0f, 0.0f, -14.0f}, {2.0f, 0.0f, -14.5f}};
-        constexpr float PARKING_YAW = 1.5708f;                 // facing east
+        inline const glm::vec3 PARKING[tune::VEHICLES] = {{-13.9f, 0.0f, 14.6f}, {-10.5f, 0.0f, 14.0f}, {-1.4f, 0.0f, 15.6f}, {5.8f, 0.0f, 14.4f}};
+        constexpr float PARKING_YAW = 0.0f;                    // beside the office container, facing the yard (WLD-07)
     }
 
     constexpr uint32_t STATIC_USER = 1;   // body user value of everything that never moves

@@ -217,11 +217,11 @@ namespace {
         g.input[0].presses[PressUse]++;
         g.run(10);
         CHECK(g.sim.state.players[1].vehicle == lorry);
-        const float x = g.sim.state.vehicles[lorry].pos.x;
+        const glm::vec3 parked = g.sim.state.vehicles[lorry].pos;
         g.input[0].move_y = 1.0f;
         g.run(150);
         CHECK(g.clients[0].state.players[1].vehicle == lorry);
-        CHECK(g.clients[0].state.vehicles[lorry].pos.x > x + 3.0f);
+        CHECK(glm::distance(g.clients[0].state.vehicles[lorry].pos, parked) > 3.0f);
         predictor_sync(&p, g.clients[0].state);
         predictor_step(&p, g.clients[0].state, 1, g.input[0], g.seq);
         CHECK(glm::distance(p.position + glm::vec3(0, tune::RAT_EYE, 0), vehicle_eye(g.clients[0].state, lorry)) < 0.05f);
