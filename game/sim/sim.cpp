@@ -455,7 +455,7 @@ namespace rats {
                 case Act::Cigarette:
                     p.smokes = Brand(it.index);
                     p.burns = CIGARETTE_SECONDS;
-                    emit(sim, Sound::Clunk, drawer_at(base_of(sim->state), p.smokes));
+                    emit(sim, Sound::Clunk, p.pos);
                     sim->players[player].smoked += 1.0f;
                     if (sim->players[player].smoked > SMOKE_LIMIT && p.sick <= 0.0f) p.sick = SICK_SECONDS;
                     break;

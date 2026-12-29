@@ -87,9 +87,10 @@ namespace rats {
     glm::vec3 hook_at(const Base& b, int i);          // where a hanging trowel is
     glm::quat hook_pose();                            // handle up, mortar side to the front
     glm::vec3 bucket_spot(const Base& b, int i);
-    // SIT-02: the cigarette machine under the window of the office container, one drawer for each brand.
-    glm::vec3 machine_at(const Base& b);
-    glm::vec3 drawer_at(const Base& b, Brand brand);
+    // SIT-02: a cigarette machine, one drawer for each brand. One belongs to `Base::shed`, under the window of the container;
+    // if the site is away, another stands by itself on the parking lot, at `Base::office`.
+    glm::vec3 machine_at(glm::vec3 office_or_shed);
+    glm::vec3 drawer_at(glm::vec3 office_or_shed, Brand brand);
     const char* brand_name(Brand brand);              // a name: the same in every language
 
     // --- vehicles ---------------------------------------------------------------------------------

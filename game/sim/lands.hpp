@@ -18,7 +18,7 @@ namespace rats {
         glm::vec3 cement, sand, gravel, rebar, tap;
         glm::vec3 mold_home[tune::MOLDS];
         glm::vec3 scrap, office, spawn;     // office: the container of the bureau from outside
-        glm::vec3 shed;                     // the container the tool rack hangs on: the same one, unless the site is away (WLD-10)
+        glm::vec3 shed;                     // the container, with the tool rack. The same as `office`, unless the site is away: then `office` is only the middle of the parking lot's south side (WLD-10)
         glm::vec3 parking[tune::VEHICLES];
         float parking_yaw[tune::VEHICLES];
         std::vector<glm::vec3> plots;       // building plots with a foundation of their own, used or not

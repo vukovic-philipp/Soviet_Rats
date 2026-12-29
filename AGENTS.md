@@ -69,7 +69,7 @@ Look at a screenshot after any change to rendering, HUD or assets.
 - Model parts must touch each other: `make_assets.py` and `export_models.py` list floating parts and fail.
 - Ground is not flat: use `ground_height(world, x, z)`, never y = 0, outside the levelled yard.
 - Places differ per world: use `world_of(state)` and `base_of(state)`, not the `yard::` constants (those are the hand-drawn meadow's).
-- The container with the vehicles and the one with the tools may be two: `Base::office` and `Base::shed` (WLD-10).
+- The container stands at `Base::shed`. If the site is away, `Base::office` is another place: on the parking lot, which has no container (WLD-10).
 - What a seed stands for must not change either: a change in `worldgen.cpp` that moves anything needs new contract numbers (pinned in `sim_test`).
 - Contracts and machines are numbered by their index: append to `make_contracts` and `machines()`, never reorder.
 - Ask `contract_at(id)` for a contract, not `contracts()[id]`: numbers of generated ones are huge, keep them in 32 bits.

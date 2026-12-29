@@ -39,7 +39,7 @@ namespace rats::client {
         std::string title_of(const Contract& c) { return c.number ? format(tr("%s No. %d"), tr(c.name), c.number) : std::string(tr(c.name)); }
         std::string telegram_of(const Contract& c) { return c.closing[0] ? std::string(tr(c.order)) + " " + tr(c.closing) : std::string(tr(c.order)); }
 
-        // The land, and how far the site is from the yard with the container (WLD-10).
+        // The land, and how far the site is from the yard the rats start in (WLD-10).
         std::string place_of(const Contract& c) {
             const std::string land = tr(land_info(c.land).name);
             if (!c.world) return land;

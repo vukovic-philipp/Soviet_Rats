@@ -367,7 +367,7 @@ namespace {
             const Base& b = base_of(y.s());
             const Player& me = y.s().players[0];
             for (const Brand brand : {Brand::RoteFackel, Brand::DerStahlmann}) {
-                y.stand(glm::vec3(drawer_at(b, brand).x, b.office.y, machine_at(b).z - 0.95f), glm::pi<float>());
+                y.stand(glm::vec3(drawer_at(b.shed, brand).x, b.shed.y, machine_at(b.shed).z - 0.95f), glm::pi<float>());
                 const Interaction it = find_interaction(y.s(), 0);
                 CHECK(it.act == Act::Cigarette && Brand(it.index) == brand);
                 y.press(PressUse);
@@ -385,6 +385,30 @@ namespace {
         }
     }
 
+    void test_one_container_when_away() {   // WLD-10, SIT-02: the lot has a cigarette machine but no container, the site has both
+        for (int l = 0; l < int(Land::Bureau); l++) {
+            int id = 0;
+            for (uint32_t board = 1; !id; board++)
+                if (const int k = offer(board, Category::Small, 1); contract_at(k).land == Land(l) && contract_at(k).world->away) id = k;
+            Yard y(id);
+            const Base& b = base_of(y.s());
+            int containers = 0, machines = 0;
+            for (const StaticThing& t : level_things(id)) {
+                containers += std::string(t.model) == "site_office";
+                machines += std::string(t.model) == "cigarette_machine";
+                if (std::string(t.model) == "site_office") CHECK(t.pos == b.shed);
+            }
+            CHECK(containers == 1 && machines == 2);
+            for (const glm::vec3& at : {b.office, b.shed})
+                for (const Brand brand : {Brand::RoteFackel, Brand::DerStahlmann}) {
+                    y.stand(glm::vec3(drawer_at(at, brand).x, at.y, machine_at(at).z - 0.95f), glm::pi<float>());
+                    y.s().players[0].smokes = Brand::None;
+                    y.press(PressUse);
+                    CHECK(y.s().players[0].smokes == brand);
+                }
+        }
+    }
+
     void test_smoking_too_much() {   // SIT-03
         const auto coughs = [](const GameState& s) {
             int n = 0;
@@ -393,7 +417,7 @@ namespace {
         };
         const auto at_machine = [](Yard& y) {
             const Base& b = base_of(y.s());
-            y.stand(glm::vec3(drawer_at(b, Brand::RoteFackel).x, b.office.y, machine_at(b).z - 0.95f), glm::pi<float>());
+            y.stand(glm::vec3(drawer_at(b.shed, Brand::RoteFackel).x, b.shed.y, machine_at(b.shed).z - 0.95f), glm::pi<float>());
         };
         {   // three in a row
             Yard y;
@@ -2377,7 +2401,7 @@ int main(int argc, char** argv) {
         T(test_full_contract_with_the_crane), T(test_molding), T(test_deaths), T(test_driving), T(test_crane),
         T(test_mixing), T(test_digger_and_truck), T(test_mobile_crane), T(test_boom_clears_the_cab), T(test_contracts_and_scoring),
         T(test_crane_drags_what_it_hooks_at_one_side), T(test_walk_and_jump), T(test_respawn), T(test_grab_carry_throw),
-        T(test_things_hang_from_where_they_are_held), T(test_panel_needs_two), T(test_dispenser_and_scrap), T(test_debris_container), T(test_vehicles_wait_at_the_container), T(test_tool_rack), T(test_cigarettes), T(test_smoking_too_much), T(test_site_fence),
+        T(test_things_hang_from_where_they_are_held), T(test_panel_needs_two), T(test_dispenser_and_scrap), T(test_debris_container), T(test_vehicles_wait_at_the_container), T(test_tool_rack), T(test_cigarettes), T(test_one_container_when_away), T(test_smoking_too_much), T(test_site_fence),
         T(test_snap_and_order), T(test_mortar_and_loose_panels), T(test_knockdown), T(test_players_come_and_go),
         T(test_wide_parts), T(test_loadout), T(test_motor_shop), T(test_saves), T(test_damaged_saves),
         T(test_terrain), T(test_run_over), T(test_seats), T(test_bridge), T(test_site_road), T(test_beacons), T(test_horns), T(test_mold_on_the_truck), T(test_mobile_molds),
