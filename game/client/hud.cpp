@@ -39,6 +39,14 @@ namespace rats::client {
         std::string title_of(const Contract& c) { return c.number ? format(tr("%s No. %d"), tr(c.name), c.number) : std::string(tr(c.name)); }
         std::string telegram_of(const Contract& c) { return c.closing[0] ? std::string(tr(c.order)) + " " + tr(c.closing) : std::string(tr(c.order)); }
 
+        // The land, and how far the site is from the yard with the container (WLD-10).
+        std::string place_of(const Contract& c) {
+            const std::string land = tr(land_info(c.land).name);
+            if (!c.world) return land;
+            const glm::vec3 home = c.world->yards.front().middle;
+            return land + ", " + (c.world->away ? format(tr("site %d m from the yard"), int(std::lround(glm::length(glm::vec2(c.site.x - home.x, c.site.z - home.z)) / 10.0f)) * 10) : std::string(tr("site in the yard")));
+        }
+
         std::string finished_text(const Ledger& book) {
             int finished = 0;
             for (uint8_t stars : book.stars) finished += stars > 0;
@@ -164,6 +172,16 @@ namespace rats::client {
                 if (VehicleKind(i) == VehicleKind::Truck)      // PRD-02
                     sign += "\n" + drum_text(v.mixer);
                 ui.world_label(v.pos + glm::vec3(0, 2.9f, 0), 0.42f, MUSTARD, sign);
+            }
+            const World& world = world_of(s);
+            const Player& me = s.players[app.local];
+            const auto point_out = [&](glm::vec3 at, const char* name) {       // WLD-10: where to go, from afar
+                const float d = glm::length(glm::vec2(at.x - me.pos.x, at.z - me.pos.z));
+                if (world.away && d > 30.0f) ui.world_label(at + glm::vec3(0, 7.0f, 0), 0.5f, MUSTARD, std::string(name) + "\n" + format(tr("%d m"), int(std::lround(d))));
+            };
+            if (!s.contract.done) {
+                point_out(world.site, tr("BUILDING SITE"));
+                if (std::max(std::fabs(me.pos.x - world.site.x), std::fabs(me.pos.z - world.site.z)) < tune::YARD_HALF) point_out(world.base.spawn, tr("PARKING LOT"));
             }
             const Base& base = base_of(s);
             const struct { glm::vec3 at; const char* name; } signs[] = {
@@ -363,7 +381,7 @@ namespace rats::client {
                 ui.text_in(tube.left + 16 * tube.u, line_y, tube.right - tube.left - 16 * tube.u, 0.5f * tube.t, PHOSPHOR, value);
                 line_y += 6 * tube.u;
             };
-            fact(tr("Place"), tr(land_info(c.land).name));
+            fact(tr("Place"), place_of(c));
             fact(tr("Building"), trn(c.storeys, "%d floor", "%d floors") + ", " + trn(int(c.slots.size()), "%d panel", "%d panels") + ": " + plan_text(c));
             fact(tr("Pay"), c.deadline > 0 ? format(tr("%s in %s"), trn(c.base_pay, "%d bulble", "%d bulbles").c_str(), trn(int(c.deadline / 60), "%d minute", "%d minutes").c_str())
                                         : std::string(tr("none, but no deadline either")));
@@ -523,7 +541,7 @@ namespace rats::client {
                 line += 34 * k;
                 ui.rect(x + m, line - 17 * k, w - 2 * m, k, faded(INK, 0.16f));
             };
-            row(tr("Place"), tr(land_info(c.land).name));
+            row(tr("Place"), place_of(c));
             row(tr("Building"), trn(c.storeys, "%d floor", "%d floors"));
             row(tr("Panels"), plan_text(c));
             row(tr("Concrete"), trn(int(c.slots.size()) * tune::BUCKETS_PER_PANEL, "%d bucket", "%d buckets"));

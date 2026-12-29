@@ -1,3 +1,4 @@
+#include <iterator>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -18,7 +19,9 @@ namespace {
         "  --user-data <folder>    use this folder for settings and playthroughs\n"
         "  --lang en|de|fr|ru|ro   language of the interface\n"
         "  --assets <folder>\n"
+        "  --land meadow|tundra|steppe|city|bog [--seed n]   with --host or --screenshot: a site in a generated world\n"
         "  --screenshot <file.bmp> [--view menu|yard|site|crane|eyes|cab|seat|haul|truck|cargo|mold|steam|tap|river|hill|dacha|grave|invite|beacon|road|\n"
+        "                          map|lot|away|on_the_road|around (these with --land and --seed)|\n"
         "                          bureau|computer|contracts|paper|packing|machines|pool|shop|wide|rats|tundra|steppe|giant|order|order2|climb|crash|container|sound|rack|driver|exhaust|smoke|cigarettes|sick|settings|game|picture|language|controls|keys|\n"
         "                          signed|inspection|obituary|play|new|load|slot|join]   render a staged scene and quit\n"
         "  --seconds <n>           hidden window, quit after n seconds (automated checks)\n";
@@ -72,6 +75,11 @@ int main(int argc, char** argv) {
         else if (is("--assets") && (v = value())) o.assets = v;
         else if (is("--screenshot") && (v = value())) o.screenshot = v;
         else if (is("--view") && (v = value())) o.view = v;
+        else if (is("--seed") && (v = value())) o.seed = uint32_t(std::strtoul(v, nullptr, 10));
+        else if (is("--land") && (v = value())) {
+            const char* const lands[] = {"meadow", "tundra", "steppe", "city", "bog"};
+            for (int k = 0; k < int(std::size(lands)); k++) if (std::strcmp(v, lands[k]) == 0) o.land = rats::Land(k);
+        }
         else if (is("--seconds") && (v = value())) o.seconds = float(std::atof(v));
         else {
             std::fputs(USAGE, stdout);
@@ -79,6 +87,15 @@ int main(int argc, char** argv) {
         }
     }
     rats::set_assets(o.assets);
+    // the first generated contract from this seed on that is in the land asked for
+    const auto look_for = [&](rats::Land land, bool away) {
+        for (uint32_t board = 1 + o.seed * 997u;; board++) {
+            const int id = rats::offer(board, rats::Category::Medium, 1);
+            const rats::Contract& c = rats::contract_at(id);
+            if (c.land == land && c.world->away == away) return id;
+        }
+    };
+    if (o.land != rats::Land::Count) o.level = look_for(o.land, o.seed % 2 == 0);
     if (o.staged()) {
         const struct { const char* view; int level; } levels[] = {
             {"dacha", 4}, {"bureau", rats::BUREAU}, {"computer", rats::BUREAU}, {"contracts", rats::BUREAU}, {"paper", rats::BUREAU}, {"packing", rats::BUREAU}, {"machines", rats::BUREAU},
@@ -87,6 +104,9 @@ int main(int argc, char** argv) {
             {"order", rats::offer(5, rats::Category::Giant, 2)}, {"order2", rats::offer(5, rats::Category::Medium, 3)}};
         o.level = 2;
         for (const auto& l : levels) if (o.view == l.view) o.level = l.level;
+        // WLD-08: any world: from above, its parking lot, its site, from the road between them
+        if (o.view == "map" || o.view == "lot" || o.view == "away" || o.view == "on_the_road" || o.view == "around")
+            o.level = look_for(o.land == rats::Land::Count ? rats::Land::Meadow : o.land, o.view == "map" || o.view == "around" ? o.seed % 2 == 0 : true);
     }
 
     spaghetti::engine::Engine engine{};

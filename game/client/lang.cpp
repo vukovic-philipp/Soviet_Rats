@@ -170,6 +170,13 @@ namespace rats::client {
             {{"Onion Meadows", "Zwiebelwiesen", "Prairies aux oignons", "Луковые луга", "Pajiștile cu ceapă"}},
             {{"The Far North", "Der hohe Norden", "Le Grand Nord", "Крайний Север", "Nordul îndepărtat"}},
             {{"The Dry Steppe", "Die trockene Steppe", "La steppe aride", "Сухая степь", "Stepa uscată"}},
+            {{"Onion City", "Zwiebelstadt", "Oignonville", "Лукоград", "Orașul Cepei"}},
+            {{"The Great Onion Bog", "Das große Zwiebelmoor", "Le Grand Marais aux oignons", "Большое луковое болото", "Marea mlaștină cu ceapă"}},
+            {{"site in the yard", "Baustelle im Hof", "chantier dans la cour", "стройка во дворе", "șantier în curte"}},
+            {{"site %d m from the yard", "Baustelle %d m vom Hof", "chantier à %d m de la cour", "стройка в %d м от двора", "șantier la %d m de curte"}},
+            {{"BUILDING SITE", "BAUSTELLE", "CHANTIER", "СТРОЙКА", "ȘANTIER"}},
+            {{"PARKING LOT", "PARKPLATZ", "PARKING", "СТОЯНКА", "PARCARE"}},
+            {{"%d m", "%d m", "%d m", "%d м", "%d m"}},
             {{"The Bureau", "Das Büro", "Le bureau", "Бюро", "Biroul"}},
 
             // --- the computer: machines and packing ---

@@ -77,6 +77,18 @@ namespace rats::client {
                 app->previous = app->current = sim.state;
                 return;
             }
+            if (sim.state.contract.id >= int(contracts().size()) && contract_of(sim.state).world) {      // a generated world: a few panels up
+                const Contract& plan = contract_of(sim.state);
+                for (const char* name : {"Boris", "Olga", "Pavel"}) sim_add_player(&sim, name);
+                for (size_t i = 0; i < plan.slots.size() / 2; i++) {
+                    const uint16_t id = sim_spawn_prop(&sim, plan.slots[i].kind, plan.slots[i].pos, yaw_quat(plan.slots[i].yaw));
+                    sim_place_panel(&sim, id, int(i));
+                    sim.state.slots[i].mortared = true;
+                }
+                for (int i = 0; i < 60; i++) sim_step(&sim);
+                app->previous = app->current = sim.state;
+                return;
+            }
             if (shot == "tundra" || shot == "steppe" || shot == "giant" || shot == "order" || shot == "order2" || shot == "climb" || shot == "crash") {
                 const Contract& plan = contract_of(sim.state);
                 sim_add_player(&sim, "Olga");
@@ -511,6 +523,24 @@ namespace rats::client {
                 {"container", {-1.5f, 2.3f, 7.0f}, {4.0f, 0.4f, 13.5f}},
                 {"wide", {-1.0f, 5.2f, 13.5f}, {2.6f, 0.9f, 2.0f}}, {"rats", {5.0f, 1.25f, 11.0f}, {5.5f, 0.45f, 8.0f}}, {"rack", {-4.3f, 1.5f, 11.6f}, {-5.6f, 0.95f, 14.4f}},
                 {"smoke", {-7.0f, 1.25f, 10.4f}, {-7.0f, 0.7f, 13.0f}}, {"exhaust", {-20.0f, 3.6f, 10.0f}, {-11.5f, 2.2f, 14.2f}}, {"driver", {-12.1f, 2.4f, 8.6f}, {-12.1f, 1.7f, 12.4f}}};
+            const World& w = world_of(app->current);
+            if (!w.yards.empty()) {
+                const glm::vec3 lot = w.yards.front().middle, work = w.yards.back().middle;
+                glm::vec3 eye = lot + glm::vec3(-15.0f, 11.0f, -21.0f), at = lot + glm::vec3(0.0f, 0.5f, 4.0f);
+                if (app->options.view == "map") { eye = {0.0f, 200.0f, 30.0f}; at = {0.0f, 0.0f, 2.0f}; }
+                if (app->options.view == "away") { eye = work + glm::vec3(20.0f, 14.0f, 30.0f); at = work + glm::vec3(-2.0f, 0.0f, -4.0f); }
+                if (app->options.view == "around") { eye = lot + glm::vec3(32.0f, 24.0f, 44.0f); at = lot - glm::vec3(20.0f, 0.0f, 40.0f); }
+                if (app->options.view == "on_the_road") {
+                    const Road& road = w.roads.front();
+                    const size_t half = road.line.size() / 2, next = std::min(half + 8, road.line.size() - 1);
+                    eye = {road.line[half].x, road.height[half] + 3.0f, road.line[half].y};
+                    at = {road.line[next].x, road.height[next] + 1.0f, road.line[next].y};
+                }
+                const glm::vec3 d = glm::normalize(at - eye);
+                app->camera = eye;
+                renderer::renderer_set_camera(&e->renderer, eye, std::atan2(d.x, -d.z), std::asin(d.y));
+                return;
+            }
             for (const auto& shot : shots) {
                 if (app->options.view != shot.name) continue;
                 const glm::vec3 d = glm::normalize(shot.at - shot.eye);

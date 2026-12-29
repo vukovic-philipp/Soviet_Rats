@@ -5,6 +5,7 @@
 #include <glm/gtc/constants.hpp>
 
 #include "app.hpp"
+#include "worldgen.hpp"
 
 namespace rats::client {
     namespace {
@@ -26,6 +27,7 @@ namespace rats::client {
             "bureau_window", "bureau_door", "bureau_lamp", "bureau_screen",
             "site_office", "foundation_long", "foundation_tile", "scaffold", "pine_snow", "snowdrift", "saxaul", "hay",
             "pine", "birch", "bush", "rock", "grass", "bridge",
+            "city_tower", "city_shop", "city_kiosk", "street_lamp", "bench", "snag", "reeds", "peat_stack", "parking_sign", "parking_bay",
         };
         const char* const SOUNDS[] = {   // same order as rats::Sound
             "grab", "throw", "thud", "splash", "pour", "ding", "clunk", "squeak", "click", "jump", "tamp", "buzzer", "fanfare",
@@ -218,6 +220,8 @@ namespace rats::client {
             switch (land) {
                 case Land::Tundra: return {{0.8f, 0.86f, 0.92f}, {0.5f, 0.54f, 0.64f}, {0.75f, 0.55f, 0.3f}, {0.95f, 0.95f, 1.0f}, 0.62f, 140.0f};
                 case Land::Steppe: return {{0.95f, 0.84f, 0.66f}, {0.5f, 0.45f, 0.42f}, {-0.4f, 0.9f, 0.25f}, {1.0f, 0.92f, 0.75f}, 0.8f, 210.0f};
+                case Land::City: return {{0.74f, 0.77f, 0.8f}, {0.47f, 0.47f, 0.52f}, {0.6f, 0.9f, -0.35f}, {0.72f, 0.66f, 0.56f}, 0.9f, 170.0f};
+                case Land::Bog: return {{0.66f, 0.7f, 0.62f}, {0.46f, 0.48f, 0.46f}, {-0.6f, 0.6f, 0.45f}, {0.72f, 0.68f, 0.5f}, 0.7f, 105.0f};
                 case Land::Bureau: return {{0.1f, 0.08f, 0.07f}, {0.52f, 0.47f, 0.4f}, {0.2f, 1.0f, 0.35f}, {1.0f, 0.9f, 0.7f}, 0.25f, 0.0f};
                 default: return {{0.62f, 0.78f, 0.9f}, {0.45f, 0.45f, 0.52f}, {0.5f, 1.0f, 0.7f}, {0.62f, 0.58f, 0.5f}, 1.0f, 190.0f};
             }
@@ -228,7 +232,7 @@ namespace rats::client {
             const Look look = look_of(land);
             r.settings.sky = look.sky;
             r.settings.ambient = look.ambient;
-            r.settings.fog_distance = look.fog;
+            r.settings.fog_distance = app->options.view == "map" ? 0.0f : look.fog;
             r.settings.shadows_enabled = land != Land::Bureau;
             renderer::renderer_clear_lights(&r);
             renderer::Light sun;
@@ -248,26 +252,24 @@ namespace rats::client {
             }
         }
 
-        const char* land_model(Land land) {
-            static const char* const names[] = {"land_meadow", "land_tundra", "land_steppe"};
-            return names[int(land)];
-        }
-
-        void draw_backdrop(Painter& p, Land land) {
-            p.draw(land_model(land), glm::vec3(0.0f))->outline = false;
-            if (land_info(land).river) {
-                p.draw("road", glm::vec3(0.0f))->outline = false;
-                renderer::Renderable* water = p.draw("water", {0, tune::WATER_LEVEL + std::sin(float(p.app->clock) * 0.8f) * 0.03f, 0});
-                water->tint = {1, 1, 1, 0.78f};
+        void draw_backdrop(Painter& p, const World& world) {
+            const Land land = world.land;
+            p.draw("land", glm::vec3(0.0f))->outline = false;
+            p.draw("road", glm::vec3(0.0f))->outline = false;
+            if (world.river || world.pools) {
+                const float swell = world.river ? 0.03f : 0.01f;
+                renderer::Renderable* water = p.draw("water", {0, tune::WATER_LEVEL + std::sin(float(p.app->clock) * 0.8f) * swell, 0});
+                water->tint = {1, 1, 1, world.river ? 0.78f : 0.86f};
                 water->outline = false;
             }
-            for (const Placed& d : scenery(land)) {
-                const bool tuft = d.kind == Decor::Grass || d.kind == Decor::Hay;
+            for (const Placed& d : scenery(world)) {
+                const bool tuft = d.kind == Decor::Grass || d.kind == Decor::Hay || d.kind == Decor::Reeds;
                 if (tuft && glm::distance(d.pos, p.app->camera) > 55.0f) continue;
                 renderer::Renderable* r = p.draw(decor_model(d.kind), d.pos, decor_rotation(d));
                 r->scale = d.scale;
-                if (tuft || d.kind == Decor::Fence || d.kind == Decor::Drift) r->outline = false;
+                if (tuft || d.kind == Decor::Fence || d.kind == Decor::Drift || d.kind == Decor::ParkingBay) r->outline = false;
                 if (land == Land::Steppe && d.kind == Decor::Rock) r->tint = {1.25f, 0.95f, 0.7f, 1.0f};
+                if (land == Land::Bog && (d.kind == Decor::Pine || d.kind == Decor::Grass || d.kind == Decor::Bush)) r->tint = {0.95f, 0.8f, 0.6f, 1.0f};
             }
         }
 
@@ -813,19 +815,31 @@ namespace rats::client {
     }
 
     namespace {
-        // WLD-04: a strip of packed earth with two ruts, laid over the ground along a line of points.
-        void lay_road(std::vector<renderer::MeshVertex>* out, const std::vector<glm::vec2>& line) {
+        // How a road is made: packed earth or snow with ruts, asphalt with a line, or logs side by side.
+        struct Paving { glm::vec3 base, rut, crown; bool frayed, asphalt, logs; float step; };
+        Paving paving_of(Land land) {
+            switch (land) {
+                case Land::Tundra: return {{0.74f, 0.77f, 0.82f}, {0.58f, 0.6f, 0.66f}, {0.82f, 0.85f, 0.9f}, true, false, false, 0.5f};
+                case Land::Steppe: return {{0.68f, 0.52f, 0.33f}, {0.54f, 0.4f, 0.25f}, {0.74f, 0.6f, 0.38f}, true, false, false, 0.5f};
+                case Land::City: return {{0.33f, 0.34f, 0.37f}, {0.3f, 0.31f, 0.34f}, {0.86f, 0.85f, 0.78f}, false, true, false, 1.0f};
+                case Land::Bog: return {{0.5f, 0.37f, 0.24f}, {0.42f, 0.3f, 0.19f}, {0.5f, 0.37f, 0.24f}, true, false, true, 0.4f};
+                default: return {{0.6f, 0.47f, 0.31f}, {0.46f, 0.35f, 0.23f}, {0.64f, 0.54f, 0.35f}, true, false, false, 0.5f};
+            }
+        }
+
+        // WLD-04: a strip laid over the ground along a line of points.
+        void lay_road(std::vector<renderer::MeshVertex>* out, const World& world, const std::vector<glm::vec2>& line, float lift = 0.05f) {
             constexpr int COLUMNS = 12;
-            constexpr float STEP = 0.5f;
-            const glm::vec3 earth{0.6f, 0.47f, 0.31f}, rut{0.46f, 0.35f, 0.23f}, crown{0.64f, 0.54f, 0.35f};
+            const Paving look = paving_of(world.land);
             std::vector<glm::vec3> rows;
             const auto row = [&](glm::vec2 at, glm::vec2 d) {
                 const glm::vec2 right(-d.y, d.x);
                 for (int j = 0; j <= COLUMNS; j++) {
                     float side = (float(j) / COLUMNS * 2.0f - 1.0f) * (SITE_ROAD_HALF - 0.2f);
-                    if (j == 0 || j == COLUMNS) side += 0.22f * std::sin(at.x * 2.1f + at.y * 1.7f + float(j));      // frayed edges
+                    if (look.asphalt && j > 4 && j < 8) side = float(j - 6) * 0.09f;                             // the line in the middle
+                    if (look.frayed && (j == 0 || j == COLUMNS)) side += 0.22f * std::sin(at.x * 2.1f + at.y * 1.7f + float(j));
                     const glm::vec2 p = at + right * side;
-                    rows.push_back({p.x, ground_height(Land::Meadow, p.x, p.y) + 0.05f, p.y});
+                    rows.push_back({p.x, ground_height(world, p.x, p.y) + lift, p.y});
                 }
             };
             for (size_t i = 0; i + 1 < line.size(); i++) {
@@ -833,7 +847,7 @@ namespace rats::client {
                 // the direction turns gradually, or the strip would tear at the corners
                 const glm::vec2 from = i ? glm::normalize(d + glm::normalize(line[i] - line[i - 1])) : d;
                 const glm::vec2 to = i + 2 < line.size() ? glm::normalize(d + glm::normalize(line[i + 2] - line[i + 1])) : d;
-                const int steps = std::max(1, int(glm::distance(line[i], line[i + 1]) / STEP));
+                const int steps = std::max(1, int(glm::distance(line[i], line[i + 1]) / look.step));
                 for (int k = i ? 1 : 0; k <= steps; k++) {
                     const float t = float(k) / float(steps);
                     row(glm::mix(line[i], line[i + 1], t), glm::normalize(glm::mix(from, to, t)));
@@ -844,79 +858,113 @@ namespace rats::client {
                     const size_t k = i * (COLUMNS + 1) + size_t(j);
                     const glm::vec3 a = rows[k], b = rows[k + 1], c = rows[k + COLUMNS + 1], d = rows[k + COLUMNS + 2];
                     const int lane = std::min(j, COLUMNS - 1 - j);       // 0 at the edge, 5 in the middle
-                    glm::vec3 colour = lane == 4 ? rut : lane == 5 ? crown : earth;
-                    colour *= 0.95f + 0.1f * std::fabs(std::sin(float(i / 3) * 12.9f + float(j / 2) * 78.2f));
+                    glm::vec3 colour = lane == 4 ? look.rut : lane == 5 && (!look.asphalt || i / 2 % 3 == 0) ? look.crown : look.base;
+                    if (look.logs) colour = look.base * (i % 2 ? 0.8f : 1.08f);
+                    if (!look.asphalt) colour *= 0.95f + 0.1f * std::fabs(std::sin(float(look.logs ? i : i / 3) * 12.9f + (look.logs ? 0.0f : float(j / 2) * 78.2f)));
                     const glm::vec3 n = glm::normalize(glm::cross(b - a, c - a));
                     for (const glm::vec3& p : {a, b, c, c, b, d}) out->push_back({p, n, colour});
                 }
         }
 
-        // The land gets its colours from its height, slope and what it is used for.
-        bool create_meadow(engine::Engine* e) {
-            const std::vector<glm::vec3>& v = terrain_mesh(classic_world(Land::Meadow)).verts;
-            std::vector<renderer::MeshVertex> out(v.size());
-            const glm::vec3 grass{0.52f, 0.62f, 0.32f}, meadow{0.6f, 0.66f, 0.36f}, dirt{0.7f, 0.6f, 0.42f}, sand{0.87f, 0.76f, 0.5f},
-                            rock{0.56f, 0.54f, 0.52f}, mud{0.42f, 0.38f, 0.3f};
-            for (size_t i = 0; i < v.size(); i += 3) {
-                const glm::vec3 n = glm::normalize(glm::cross(v[i + 1] - v[i], v[i + 2] - v[i]));
-                const glm::vec3 c = (v[i] + v[i + 1] + v[i + 2]) / 3.0f;
-                const float speckle = std::fabs(std::fmod(std::sin(c.x * 12.9898f + c.z * 78.233f) * 43758.5453f, 1.0f));
-                const float wobble = std::sin(c.x * 0.31f) + std::sin(c.z * 0.27f + 1.0f);
-                glm::vec3 colour = speckle > 0.5f ? grass : meadow;
-                const float yard_edge = std::max(std::fabs(c.x), std::fabs(c.z)) + wobble;
-                const bool road = c.x > 16.0f && c.x < 66.0f && std::fabs(c.z - ROAD_Z) < 3.2f;
-                const bool quarry = glm::length(glm::vec2(c.x - 74.0f, c.z - ROAD_Z)) < 13.0f + wobble;
-                const bool plot = glm::length(glm::vec2(c.x - yard::DACHA.x, c.z - yard::DACHA.z)) < 6.5f + wobble;
-                if (yard_edge < 21.0f || road || plot) colour = dirt;
-                if (quarry) colour = glm::mix(sand, dirt, 0.4f);
-                if (std::fabs(c.x - river_centre(c.z)) < 14.0f && c.y < 0.2f && !(road && c.y > -0.1f)) colour = c.y < tune::WATER_LEVEL - 0.6f ? mud : sand;
-                if (n.y < 0.72f) colour = rock;
-                colour *= 0.94f + 0.12f * speckle;
-                for (size_t k = 0; k < 3; k++) out[i + k] = {v[i + k], n, colour};
+        // A road without the part that lies on the bridge.
+        std::vector<std::vector<glm::vec2>> without_bridge(const World& world, const std::vector<glm::vec2>& line) {
+            std::vector<std::vector<glm::vec2>> parts(1);
+            for (size_t i = 0; i < line.size(); i++) {
+                const auto over = [&](glm::vec2 p) { return world.river && std::fabs(p.y - world.bridge.z) < 0.5f && std::fabs(p.x - world.bridge.x) < BRIDGE_HALF; };
+                const auto edge = [&](glm::vec2 p) { return glm::vec2(world.bridge.x + (p.x < world.bridge.x ? -BRIDGE_HALF : BRIDGE_HALF), world.bridge.z); };
+                if (!over(line[i])) { parts.back().push_back(line[i]); continue; }
+                if (i && !over(line[i - 1])) { parts.back().push_back(edge(line[i - 1])); parts.emplace_back(); }
+                if (i + 1 < line.size() && !over(line[i + 1])) parts.back().push_back(edge(line[i + 1]));
             }
-            if (!renderer::assets_create_model(&e->assets, &e->renderer, land_model(Land::Meadow), out.data(), uint32_t(out.size()))) return false;
-
-            out.clear();
-            lay_road(&out, {{20.0f, ROAD_Z}, {bridge_centre().x - BRIDGE_HALF, ROAD_Z}});
-            lay_road(&out, site_road());
-            if (!renderer::assets_create_model(&e->assets, &e->renderer, "road", out.data(), uint32_t(out.size()))) return false;
-
-            // the river's surface; it only shows where the ground is lower
-            out.clear();
-            const glm::vec3 blue{0.36f, 0.62f, 0.76f}, light{0.42f, 0.68f, 0.8f};
-            for (float z = -tune::WORLD_HALF; z < tune::WORLD_HALF; z += 4.0f)
-                for (float dx = -14.0f; dx < 14.0f; dx += 4.0f) {
-                    const float x0 = river_centre(z) + dx, x1 = river_centre(z + 4.0f) + dx;
-                    const glm::vec3 a(x0, 0, z), b(x1, 0, z + 4), c(x0 + 4, 0, z), d(x1 + 4, 0, z + 4);
-                    for (const glm::vec3& p : {a, b, c}) out.push_back({p, {0, 1, 0}, blue});
-                    for (const glm::vec3& p : {c, b, d}) out.push_back({p, {0, 1, 0}, light});
-                }
-            return renderer::assets_create_model(&e->assets, &e->renderer, "water", out.data(), uint32_t(out.size())) != nullptr;
+            return parts;
         }
-    }
 
-    namespace {
-        bool create_outpost(engine::Engine* e, Land land) {
-            const std::vector<glm::vec3>& v = terrain_mesh(classic_world(land)).verts;
+        // What the ground is made of: rock, what grows there, and what it is used for.
+        struct Soil { glm::vec3 one, two, trodden, rock, shore, bottom; float cliff; };
+        Soil soil_of(Land land) {
+            switch (land) {
+                case Land::Tundra: return {{0.9f, 0.93f, 0.97f}, {0.83f, 0.88f, 0.95f}, {0.7f, 0.68f, 0.66f}, {0.5f, 0.52f, 0.57f}, {}, {}, 0.8f};
+                case Land::Steppe: return {{0.87f, 0.71f, 0.42f}, {0.8f, 0.67f, 0.38f}, {0.7f, 0.55f, 0.35f}, {0.74f, 0.45f, 0.3f}, {}, {}, 0.86f};
+                case Land::City: return {{0.5f, 0.58f, 0.36f}, {0.55f, 0.61f, 0.38f}, {0.62f, 0.58f, 0.5f}, {0.5f, 0.56f, 0.36f}, {}, {}, 0.6f};
+                case Land::Bog: return {{0.47f, 0.47f, 0.26f}, {0.56f, 0.45f, 0.27f}, {0.45f, 0.37f, 0.27f}, {0.4f, 0.36f, 0.3f}, {0.36f, 0.32f, 0.2f}, {0.2f, 0.18f, 0.13f}, 0.7f};
+                default: return {{0.52f, 0.62f, 0.32f}, {0.6f, 0.66f, 0.36f}, {0.7f, 0.6f, 0.42f}, {0.56f, 0.54f, 0.52f}, {0.87f, 0.76f, 0.5f}, {0.42f, 0.38f, 0.3f}, 0.72f};
+            }
+        }
+
+        bool is_trodden(const World& w, glm::vec3 c, float wobble) {
+            if (w.yards.empty()) return std::max(std::fabs(c.x), std::fabs(c.z)) + wobble < (w.river ? 21.0f : 18.5f);
+            for (const Fenced& f : w.yards) if (std::max(std::fabs(c.x - f.middle.x), std::fabs(c.z - f.middle.z)) + wobble * 0.7f < f.half - 1.5f) return true;
+            return false;
+        }
+
+        glm::vec3 ground_colour(const World& w, const Soil& soil, glm::vec3 c, glm::vec3 n, float speckle) {
+            const float wobble = std::sin(c.x * 0.31f) + std::sin(c.z * 0.27f + 1.0f);
+            const auto around = [&](glm::vec3 at) { return glm::length(glm::vec2(c.x - at.x, c.z - at.z)); };
+            const bool meadow = w.land == Land::Meadow, classic = w.yards.empty();
+            glm::vec3 colour = meadow ? (speckle > 0.5f ? soil.one : soil.two) : std::sin(c.x * 0.21f + wobble) + std::sin(c.z * 0.17f) > 0.4f ? soil.two : soil.one;
+            const bool road = classic && w.river && c.x > 16.0f && c.x < 66.0f && std::fabs(c.z - ROAD_Z) < 3.2f;
+            if (is_trodden(w, c, wobble) || road || (classic && w.river && around(yard::DACHA) < 6.5f + wobble)) colour = soil.trodden;
+            if (w.land == Land::City) {
+                const Fenced& lot = w.yards.front();
+                if (w.away && std::max(std::fabs(c.x - lot.middle.x), std::fabs(c.z - lot.middle.z)) < lot.half) colour = {0.38f, 0.39f, 0.42f};       // asphalt
+                else if (on_a_road(w, c.x, c.z, 2.0f)) colour = {0.68f, 0.67f, 0.64f};                                                              // pavement
+            }
+            const bool quarry = classic ? w.river && glm::length(glm::vec2(c.x - 74.0f, c.z - ROAD_Z)) < 13.0f + wobble : w.has_quarry && around(w.quarry) < 13.5f + wobble;
+            if (quarry) colour = glm::mix(w.land == Land::City ? glm::vec3(0.6f) : glm::vec3(0.87f, 0.76f, 0.5f), soil.trodden, 0.4f);
+            if (w.river && std::fabs(c.x - river_centre(w, c.z)) < 14.0f && c.y < 0.2f && !(road && c.y > -0.1f)) colour = c.y < tune::WATER_LEVEL - 0.6f ? soil.bottom : soil.shore;
+            if (w.pools && c.y < -0.05f) colour = c.y < tune::WATER_LEVEL ? soil.bottom : soil.shore;
+            if (w.lake.radius > 0.0f && glm::distance(glm::vec2(c.x, c.z), w.lake.at) < w.lake.radius) colour = {0.62f, 0.8f, 0.9f};
+            if (n.y < soil.cliff) colour = meadow || w.land == Land::Tundra || std::fmod(c.y, 2.0f) < 0.9f ? soil.rock : soil.rock * 1.15f;      // banded cliffs
+            return colour * (0.94f + 0.12f * speckle);
+        }
+
+        // WLD-08: ground, roads and water of the world we are in. Built when it changes.
+        void enter_world(App* app, engine::Engine* e, const World& w) {
+            if (app->scene.world == &w) return;
+            app->scene.world = &w;
+            for (const char* old : {"land", "road", "water"}) renderer::assets_release_model(&e->assets, &e->renderer, old);
+            const auto create = [&](const char* name, const std::vector<renderer::MeshVertex>& mesh) {
+                if (!mesh.empty() && !renderer::assets_create_model(&e->assets, &e->renderer, name, mesh.data(), uint32_t(mesh.size()))) SDL_Log("could not create the %s", name);
+            };
+
+            const std::vector<glm::vec3>& v = terrain_mesh(w).verts;
             std::vector<renderer::MeshVertex> out(v.size());
-            const bool snow = land == Land::Tundra;
-            const glm::vec3 ground = snow ? glm::vec3(0.9f, 0.93f, 0.97f) : glm::vec3(0.87f, 0.71f, 0.42f);
-            const glm::vec3 patch = snow ? glm::vec3(0.83f, 0.88f, 0.95f) : glm::vec3(0.8f, 0.67f, 0.38f);
-            const glm::vec3 rock = snow ? glm::vec3(0.5f, 0.52f, 0.57f) : glm::vec3(0.74f, 0.45f, 0.3f);
-            const glm::vec3 trodden = snow ? glm::vec3(0.7f, 0.68f, 0.66f) : glm::vec3(0.7f, 0.55f, 0.35f), ice{0.62f, 0.8f, 0.9f};
+            const Soil soil = soil_of(w.land);
             for (size_t i = 0; i < v.size(); i += 3) {
                 const glm::vec3 n = glm::normalize(glm::cross(v[i + 1] - v[i], v[i + 2] - v[i]));
                 const glm::vec3 c = (v[i] + v[i + 1] + v[i + 2]) / 3.0f;
                 const float speckle = std::fabs(std::fmod(std::sin(c.x * 12.9898f + c.z * 78.233f) * 43758.5453f, 1.0f));
-                const float wobble = std::sin(c.x * 0.31f) + std::sin(c.z * 0.27f + 1.0f);
-                glm::vec3 colour = std::sin(c.x * 0.21f + wobble) + std::sin(c.z * 0.17f) > 0.4f ? patch : ground;
-                if (std::max(std::fabs(c.x), std::fabs(c.z)) + wobble < 18.5f) colour = trodden;
-                if (snow && glm::distance(glm::vec2(c.x, c.z), FROZEN_LAKE) < LAKE_RADIUS) colour = ice;
-                if (n.y < (snow ? 0.8f : 0.86f)) colour = std::fmod(c.y, 2.0f) < 0.9f || snow ? rock : rock * 1.15f;      // banded cliffs
-                colour *= 0.95f + 0.08f * speckle;
+                const glm::vec3 colour = ground_colour(w, soil, c, n, speckle);
                 for (size_t k = 0; k < 3; k++) out[i + k] = {v[i + k], n, colour};
             }
-            return renderer::assets_create_model(&e->assets, &e->renderer, land_model(land), out.data(), uint32_t(out.size())) != nullptr;
+            create("land", out);
+
+            out.clear();
+            if (!w.yards.empty()) {
+                float lift = 0.05f;                  // crossing roads must not lie at the same height
+                for (const Road& road : w.roads) {
+                    for (const std::vector<glm::vec2>& part : without_bridge(w, road.line)) if (part.size() > 1) lay_road(&out, w, part, lift);
+                    lift = lift > 0.085f ? 0.05f : lift + 0.008f;
+                }
+            } else if (w.river) {
+                lay_road(&out, w, {{20.0f, ROAD_Z}, {bridge_centre().x - BRIDGE_HALF, ROAD_Z}});
+                lay_road(&out, w, site_road());
+            }
+            create("road", out);
+
+            // the surface; it only shows where the ground is lower
+            out.clear();
+            const glm::vec3 blue = w.pools ? glm::vec3(0.27f, 0.33f, 0.27f) : glm::vec3(0.36f, 0.62f, 0.76f), light = w.pools ? glm::vec3(0.31f, 0.37f, 0.3f) : glm::vec3(0.42f, 0.68f, 0.8f);
+            const float half = w.pools ? tune::WORLD_HALF : 14.0f;
+            if (w.river || w.pools)
+                for (float z = -tune::WORLD_HALF; z < tune::WORLD_HALF; z += 4.0f)
+                    for (float dx = -half; dx < half; dx += 4.0f) {
+                        const float x0 = (w.river ? river_centre(w, z) : 0.0f) + dx, x1 = (w.river ? river_centre(w, z + 4.0f) : 0.0f) + dx;
+                        const glm::vec3 a(x0, 0, z), b(x1, 0, z + 4), c(x0 + 4, 0, z), d(x1 + 4, 0, z + 4);
+                        for (const glm::vec3& p : {a, b, c}) out.push_back({p, {0, 1, 0}, blue});
+                        for (const glm::vec3& p : {c, b, d}) out.push_back({p, {0, 1, 0}, light});
+                    }
+            create("water", out);
         }
     }
 
@@ -928,7 +976,6 @@ namespace rats::client {
             const std::string path = dir + "/models/" + name + ".glb";
             if (!renderer::assets_load_model(&e->assets, &e->renderer, name, path.c_str())) return false;
         }
-        if (!create_meadow(e) || !create_outpost(e, Land::Tundra) || !create_outpost(e, Land::Steppe)) return false;
         e->renderer.settings.shadow_extent = 30.0f;
         e->renderer.settings.near_plane = 0.06f;
         e->renderer.settings.far_plane = 320.0f;
@@ -963,7 +1010,8 @@ namespace rats::client {
             draw_bureau(p);
             if (const int machine = machine_shown(s, app->local); machine >= 0) draw_model(p, machine, dt);
         } else {
-            draw_backdrop(p, land_of(s));
+            enter_world(app, e, world_of(s));
+            draw_backdrop(p, world_of(s));
             draw_things(p, level_of(s));
             draw_molds(p, s);
             draw_vehicles(p, s, dt);
