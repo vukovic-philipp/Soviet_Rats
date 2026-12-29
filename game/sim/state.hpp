@@ -189,7 +189,7 @@ namespace rats {
 
     // What one player is pressing. "presses" count up so that a lost packet cannot lose a press.
     enum Buttons : uint8_t { BtnJump = 1, BtnSprint = 2, BtnUse = 4, BtnDown = 8 };
-    enum Press { PressGrab, PressThrow, PressUse, PressRotate, PressRespawn, PressBeacon, PressCount };
+    enum Press { PressGrab, PressThrow, PressUse, PressRotate, PressRespawn, PressBeacon, PressHorn, PressCount };
 
     struct PlayerInput {
         float move_x = 0.0f, move_y = 0.0f;   // right, forward

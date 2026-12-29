@@ -94,7 +94,6 @@ namespace rats::client {
             {{"[LMB] hook what is below", "[LMT] einhaken, was darunter ist", "[clic g.] accrocher ce qui est dessous", "[ЛКМ] зацепить то, что внизу", "[clic st.] agață ce e dedesubt"}},
             {{"CHUTE   A/D swing   hold Space to pour", "RUTSCHE   A/D schwenken   Leertaste halten: gießen", "GOULOTTE   A/D pivoter   maintenir Espace : couler", "ЛОТОК   A/D поворот   держать Пробел: лить", "JGHEAB   A/D rotire   ține Spațiu: toarnă"}},
             {{"[R] start the drum", "[R] Trommel starten", "[R] démarrer la toupie", "[R] запустить барабан", "[R] pornește toba"}},
-            {{"[LMB] horn", "[LMT] Hupe", "[clic g.] klaxon", "[ЛКМ] гудок", "[clic st.] claxon"}},
             {{"ARM   A/D swing   W/S reach   Space/Ctrl up, down", "ARM   A/D schwenken   W/S Reichweite   Leertaste/Strg hoch, runter", "BRAS   A/D pivoter   W/S portée   Espace/Ctrl haut, bas",
               "КОВШ   A/D поворот   W/S вылет   Пробел/Ctrl вверх, вниз", "BRAȚ   A/D rotire   W/S întindere   Spațiu/Ctrl sus, jos"}},
             {{"[LMB] dump the %s", "[LMT] abkippen: %s", "[clic g.] vider : %s", "[ЛКМ] высыпать: %s", "[clic st.] descarcă: %s"}},
@@ -104,7 +103,7 @@ namespace rats::client {
             {{"[RMB] use the boom", "[RMT] Ausleger bedienen", "[clic d.] utiliser la flèche", "[ПКМ] управлять стрелой", "[clic dr.] folosește brațul"}},
             {{"[RMB] use the chute", "[RMT] Rutsche bedienen", "[clic d.] utiliser la goulotte", "[ПКМ] управлять лотком", "[clic dr.] folosește jgheabul"}},
             {{"[RMB] use the arm", "[RMT] Arm bedienen", "[clic d.] utiliser le bras", "[ПКМ] управлять ковшом", "[clic dr.] folosește brațul"}},
-            {{"[L] beacon   [E] get out   [F5] tow home", "[L] Rundumleuchte   [E] aussteigen   [F5] abschleppen", "[L] gyrophare   [E] descendre   [F5] remorquer", "[L] маячок   [E] выйти   [F5] эвакуатор", "[L] girofar   [E] coboară   [F5] tractare"}},
+            {{"[H] horn   [L] beacon   [E] get out   [F5] tow home", "[H] Hupe   [L] Rundumleuchte   [E] aussteigen   [F5] abschleppen", "[H] klaxon   [L] gyrophare   [E] descendre   [F5] remorquer", "[H] гудок   [L] маячок   [E] выйти   [F5] эвакуатор", "[H] claxon   [L] girofar   [E] coboară   [F5] tractare"}},
 
             // --- deaths ---
             {{"FLATTENED BY HOUSING", "VOM WOHNUNGSBAU PLATTGEMACHT", "APLATI PAR LE LOGEMENT", "РАЗДАВЛЕН ЖИЛФОНДОМ", "TURTIT DE LOCUINȚE"}},
@@ -297,6 +296,7 @@ namespace rats::client {
             {{"Turn the load", "Last drehen", "Tourner la charge", "Повернуть груз", "Rotește sarcina"}},
             {{"Hook down", "Haken runter", "Descendre le crochet", "Крюк вниз", "Cârlig jos"}},
             {{"Beacon", "Rundumleuchte", "Gyrophare", "Маячок", "Girofar"}},
+            {{"Horn", "Hupe", "Klaxon", "Гудок", "Claxon"}},
             {{"Respawn, tow home", "Neu anfangen, abschleppen", "Réapparaître, remorquer", "Возродиться, эвакуатор", "Reapari, tractează acasă"}},
             {{"Help", "Hilfe", "Aide", "Справка", "Ajutor"}},
             // --- contracts ---

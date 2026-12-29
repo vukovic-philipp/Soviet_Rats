@@ -65,6 +65,7 @@ namespace rats::client {
             if (differs(KeyUse)) add({"[E]"}, "[" + name(KeyUse) + "]");
             if (differs(KeyRotate)) add({"[R]"}, "[" + name(KeyRotate) + "]");
             if (differs(KeyBeacon)) add({"[L]"}, "[" + name(KeyBeacon) + "]");
+            if (differs(KeyHorn)) add({"[H]"}, "[" + name(KeyHorn) + "]");
             if (moved(KeyRespawn)) add({"[F5]"}, "[" + name(KeyRespawn) + "]");
             if (moved(KeyRespawn)) add({"F5"}, name(KeyRespawn));
             if (moved(KeyHelp)) add({"F1"}, name(KeyHelp));
@@ -80,6 +81,7 @@ namespace rats::client {
             {"grab", "Grab, let go, hook", mouse_button(SDL_BUTTON_LEFT), ActGrab}, {"throw", "Throw, vehicle tool", mouse_button(SDL_BUTTON_RIGHT), ActThrow},
             {"use", "Use, get in and out", input::key(SDL_SCANCODE_E), ActUse}, {"rotate", "Turn the load", input::key(SDL_SCANCODE_R), ActRotate},
             {"down", "Hook down", input::key(SDL_SCANCODE_LCTRL), ActDown}, {"beacon", "Beacon", input::key(SDL_SCANCODE_L), ActBeacon},
+            {"horn", "Horn", input::key(SDL_SCANCODE_H), ActHorn},
             {"respawn", "Respawn, tow home", input::key(SDL_SCANCODE_F5), ActRespawn}, {"help", "Help", input::key(SDL_SCANCODE_F1), ActHelp}};
         return list[key];
     }
@@ -148,6 +150,15 @@ namespace rats::client {
         s->keys[key] = source;
     }
 
+    std::string key_label(const std::string& place, const std::string& printed) {
+        if (printed.empty()) return place;
+        // Windows adds a waiting accent to the next letter it is asked about: L came back as an accented L, which our
+        // fonts do not even have. Accented Latin letters (U+00C0 to U+024F) are never what stands on the key of a plain one.
+        const unsigned char lead = static_cast<unsigned char>(printed[0]);
+        const bool letter = place.size() == 1 && place[0] >= 'A' && place[0] <= 'Z';
+        return letter && lead >= 0xC3 && lead <= 0xC9 ? place : printed;
+    }
+
     std::string source_name(Source s) {
         if (s.type == SourceType::MouseButton) {
             if (s.code == SDL_BUTTON_LEFT) return tr("LMB");
@@ -157,7 +168,7 @@ namespace rats::client {
         const std::string place = SDL_GetScancodeName(SDL_Scancode(s.code));
         if (place.size() != 1) return place;
         const std::string printed = SDL_GetKeyName(SDL_GetKeyFromScancode(SDL_Scancode(s.code), SDL_KMOD_NONE, false));
-        return printed.empty() ? place : printed;
+        return key_label(place, printed);
     }
 
     void bind_inputs(input::Input* in, const Settings& s) {
@@ -174,7 +185,7 @@ namespace rats::client {
 
         const std::pair<int, SDL_GamepadButton> pad[] = {
             {ActJump, SDL_GAMEPAD_BUTTON_SOUTH}, {ActSprint, SDL_GAMEPAD_BUTTON_LEFT_STICK}, {ActUse, SDL_GAMEPAD_BUTTON_WEST},
-            {ActRotate, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER}, {ActDown, SDL_GAMEPAD_BUTTON_EAST}, {ActBeacon, SDL_GAMEPAD_BUTTON_NORTH},
+            {ActRotate, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER}, {ActDown, SDL_GAMEPAD_BUTTON_EAST}, {ActBeacon, SDL_GAMEPAD_BUTTON_NORTH}, {ActHorn, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER},
             {ActRespawn, SDL_GAMEPAD_BUTTON_BACK}, {ActMenu, SDL_GAMEPAD_BUTTON_START}, {ActUp, SDL_GAMEPAD_BUTTON_DPAD_UP},
             {ActMenuDown, SDL_GAMEPAD_BUTTON_DPAD_DOWN}, {ActLeft, SDL_GAMEPAD_BUTTON_DPAD_LEFT}, {ActRight, SDL_GAMEPAD_BUTTON_DPAD_RIGHT},
             {ActAccept, SDL_GAMEPAD_BUTTON_SOUTH}};

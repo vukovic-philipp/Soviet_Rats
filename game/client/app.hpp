@@ -80,6 +80,13 @@ namespace rats::client {
         bool good = false;                 // false: damaged, or from a newer version
     };
 
+    // A cloud of steam (PRD-15) or exhaust smoke (VEH-12) on its way up. Only for the eye: every client has its own.
+    struct Puff {
+        glm::vec3 pos{0.0f}, vel{0.0f};
+        float age = 0.0f, life = 1.0f, size = 0.3f, growth = 0.4f, density = 0.3f, turn = 0.0f;
+        glm::vec3 colour{1.12f, 1.14f, 1.16f};
+    };
+
     struct App {
         Options options;
         Mode mode = Mode::Menu;
@@ -118,7 +125,11 @@ namespace rats::client {
         // presentation
         Scene scene;
         RatAnim anim[tune::MAX_PLAYERS];
-        float drum_angle = 0.0f, truck_drum = 0.0f, wheel_angle[tune::MOLDS] = {};
+        float drum_angle = 0.0f, truck_drum = 0.0f, steam_open[tune::MOLDS] = {};   // 0 shut, 1 full pressure
+        float steam_due[tune::MOLDS] = {}, wisp_due[tune::MOLDS] = {}, jet_due[tune::MOLDS] = {}, smoke_due[tune::VEHICLES] = {};
+        std::vector<Puff> puffs;
+        uint32_t puff_dice = 1;
+        double tap_opened = -100.0;        // on our clock: when somebody last filled a bucket
         audio::Audio audio;
         std::vector<int> sounds;
         int loop_mixer = -1, loop_steam = -1, loop_crane = -1, loop_roll = -1, loop_tracks = -1, loop_reverse = -1, loop_ambient = -1;

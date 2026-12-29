@@ -177,9 +177,9 @@ namespace rats::client {
             const std::string& view = app->options.view;
             if (view == "beacon" || view == "haul")
                 for (Vehicle& v : sim.state.vehicles) v.beacon = true;
-            if (view == "driver") {                    // two drivers looking opposite ways
+            if (view == "driver" || view == "exhaust") {      // two drivers looking opposite ways; all engines running
                 const float looks[tune::VEHICLES] = {-0.55f, 1.2f, 0.0f, 0.0f};
-                for (int i = 0; i < 2; i++) {
+                for (int i = 0; i < (view == "exhaust" ? 4 : 2); i++) {
                     sim.state.players[i].vehicle = uint8_t(i);
                     sim.state.vehicles[i].driver = uint8_t(i);
                     PlayerInput in;
@@ -204,6 +204,7 @@ namespace rats::client {
                     sim_step(&sim);
                 }
             }
+            if (view == "steam") sim.state.steam[0] = true;
             if (app->options.view == "grave") {
                 sim_teleport_player(&sim, 0, {14, 0.45f, 8}, 0.0f);
                 sim_spawn_prop(&sim, Kind::PanelWindow, {14.4f, 3.5f, 8}, glm::angleAxis(1.45f, glm::vec3(1, 0, 0)));
@@ -307,7 +308,7 @@ namespace rats::client {
             if (input::action_down(in, ActSprint)) out.buttons |= BtnSprint;
             if (input::action_down(in, ActUse)) out.buttons |= BtnUse;
             if (input::action_down(in, ActDown)) out.buttons |= BtnDown;
-            const int actions[PressCount] = {ActGrab, ActThrow, ActUse, ActRotate, ActRespawn, ActBeacon};
+            const int actions[PressCount] = {ActGrab, ActThrow, ActUse, ActRotate, ActRespawn, ActBeacon, ActHorn};
             for (int k = 0; k < PressCount; k++)
                 if (input::action_pressed(in, actions[k])) out.presses[k]++;
             if (at_desk) {                       // the computer also takes the arrow keys and Enter
@@ -476,6 +477,7 @@ namespace rats::client {
                 {"yard", {-9, 9, 19}, {-3, 0.3f, -2}}, {"site", {1.5f, 4.2f, 8.5f}, {3, 0.8f, 0}},
                 {"crane", {-20, 5, 6}, {-12.5f, 1.8f, 13}},
                 {"truck", {-7.0f, 2.2f, 8.6f}, {-10.5f, 1.2f, 14}}, {"cargo", {10.5f, 2.2f, 9.0f}, {5.8f, 1.1f, 14.4f}}, {"mold", {-5.2f, 1.7f, 2.0f}, {-1.4f, 0.3f, 4.6f}},
+                {"steam", {-5.4f, 2.0f, -6.6f}, {-1.7f, 0.8f, -4.6f}}, {"tap", {-10.1f, 1.35f, 5.3f}, {-8.9f, 0.6f, 7.0f}},
                 {"digger", {-4.6f, 2.3f, 11.0f}, {-1.5f, 1.4f, 14.6f}},
                 {"river", {24, 6, 24}, {48, -1, 8}}, {"hill", {-40, 14, 20}, {-62, 6, -22}}, {"dacha", {58, 6, 2}, {66, 2.5f, -14}},
                 {"beacon", {-4.0f, 7.0f, 2.0f}, {-4.0f, 0.8f, 15.0f}}, {"road", {52, 13, 25}, {68, 0, -2}},
@@ -483,7 +485,7 @@ namespace rats::client {
                 {"giant", {17, 10, 27}, {-3, 5.5f, 0}}, {"order", {21, 13, 25}, {4, 3, 0}}, {"order2", {21, 13, 25}, {4, 3, 0}}, {"climb", {17.5f, 7.5f, 8.5f}, {10, 4.5f, 1}}, {"crash", {17, 9, 19}, {5, 5, 0}},
                 {"container", {-1.5f, 2.3f, 7.0f}, {4.0f, 0.4f, 13.5f}},
                 {"wide", {-1.0f, 5.2f, 13.5f}, {2.6f, 0.9f, 2.0f}}, {"rats", {5.0f, 1.25f, 11.0f}, {5.5f, 0.45f, 8.0f}}, {"rack", {-4.3f, 1.5f, 11.6f}, {-5.6f, 0.95f, 14.4f}},
-                {"driver", {-12.1f, 2.4f, 8.6f}, {-12.1f, 1.7f, 12.4f}}};
+                {"exhaust", {-20.0f, 3.6f, 10.0f}, {-11.5f, 2.2f, 14.2f}}, {"driver", {-12.1f, 2.4f, 8.6f}, {-12.1f, 1.7f, 12.4f}}};
             for (const auto& shot : shots) {
                 if (app->options.view != shot.name) continue;
                 const glm::vec3 d = glm::normalize(shot.at - shot.eye);
@@ -505,12 +507,24 @@ namespace rats::client {
         }
 
         // Everything the game plays goes through these two, so no sound can escape its slider.
-        void play(App* app, int sound, Volume group, float volume) {
+        void play(App* app, int sound, Volume group, float volume, float pitch = 1.0f) {
             const float v = volume * volume_of(app, group);
-            if (v > 0.0f) audio::audio_play(&app->audio, sound, v);
+            if (v > 0.0f) audio::audio_play(&app->audio, sound, v, pitch);
         }
         void loop(App* app, int sound, Volume group, bool on, float volume, float pitch = 1.0f) {
             audio::audio_set_loop(&app->audio, sound, on, volume * volume_of(app, group), pitch);
+        }
+
+        // VEH-11: one recording, four voices. The horn belongs to whatever stands where it came from.
+        float horn_pitch(const GameState& s, glm::vec3 at) {
+            const float voices[tune::VEHICLES] = {0.86f, 1.14f, 1.5f, 1.0f};       // crane, cement truck, excavator, cargo truck
+            int nearest = int(VehicleKind::Cargo);
+            float best = 1e9f;
+            for (int i = 0; i < tune::VEHICLES; i++) {
+                const float d = glm::distance(s.vehicles[i].pos, at);
+                if (s.vehicles[i].model && d < best) { best = d; nearest = i; }
+            }
+            return voices[nearest];
         }
 
         void play_events(App* app, const GameState& s) {
@@ -520,9 +534,11 @@ namespace rats::client {
                 const Event& ev = s.events[seq % EVENT_HISTORY];
                 if (ev.seq != seq) continue;
                 const float volume = glm::clamp(1.3f - glm::distance(ev.pos, app->camera) / 30.0f, 0.1f, 1.0f);
+                if (ev.sound == Sound::Splash && !s.bureau && glm::distance(ev.pos, base_of(s).tap) < 0.1f) app->tap_opened = app->clock;
                 const int i = int(ev.sound);
                 if (i < int(app->sounds.size()))
-                    play(app, app->sounds[size_t(i)], volume_group(ev.sound), ev.sound == Sound::Fanfare ? 1.0f : volume);
+                    play(app, app->sounds[size_t(i)], volume_group(ev.sound), ev.sound == Sound::Fanfare ? 1.0f : volume,
+                         ev.sound == Sound::Horn ? horn_pitch(s, ev.pos) : 1.0f);
             }
             app->heard = s.event_seq;
         }
@@ -592,9 +608,13 @@ namespace rats::client {
             const auto near = [&](glm::vec3 p) { return glm::clamp(1.2f - glm::distance(p, app->camera) / 22.0f, 0.0f, 1.0f); };
             const Vehicle& lorry = s.vehicles[int(VehicleKind::Truck)];
             loop(app, app->loop_mixer, VolMachines, lorry.mixer.state == MixerState::Mixing, 0.7f * near(lorry.pos));
-            const int hissing = int(std::find(std::begin(s.steam), std::end(s.steam), true) - std::begin(s.steam));
-            const Prop* steaming = hissing < tune::MOLDS ? find_prop(s, s.molds[hissing].prop) : nullptr;
-            loop(app, app->loop_steam, VolMachines, steaming != nullptr, steaming ? 0.6f * near(steaming->pos) : 0.0f);
+            float hiss = 0.0f, pressure = 0.0f;
+            for (int i = 0; i < tune::MOLDS; i++) {          // swells and dies away with the steam one sees
+                const Prop* body = find_prop(s, s.molds[i].prop);
+                const float loud = body ? app->steam_open[i] * near(body->pos) : 0.0f;
+                if (loud > hiss) { hiss = loud; pressure = app->steam_open[i]; }
+            }
+            loop(app, app->loop_steam, VolMachines, hiss > 0.02f, 0.6f * hiss, 0.8f + 0.2f * pressure);
             vehicle_sounds(app, s, dt);
         }
 

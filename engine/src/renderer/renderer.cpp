@@ -348,9 +348,9 @@ namespace spaghetti::renderer {
                                       * glm::scale(glm::mat4(1.0f), scale);
                 const mesh::Mesh* m = rd->model->mesh;
                 const bool posed = m->skin_buffer && rd->joints && rd->model->skeleton && rd->joints->size() == rd->model->skeleton->joints.size();
-                const pipelines::InstanceData data{model, rd->tint, glm::uvec4(uint32_t(im.joint_matrices.size()), 0, 0, 0)};
+                const pipelines::InstanceData data{model, rd->soft ? glm::vec4(glm::vec3(rd->tint), -rd->tint.a) : rd->tint, glm::uvec4(uint32_t(im.joint_matrices.size()), 0, 0, 0)};
                 if (posed) im.joint_matrices.insert(im.joint_matrices.end(), rd->joints->begin(), rd->joints->end());
-                const bool ghost = rd->tint.a < 0.999f;
+                const bool ghost = rd->soft || rd->tint.a < 0.999f;
                 const float radius = m->radius * std::max({scale.x, scale.y, scale.z}) * (posed ? 1.5f : 1.0f);      // limbs reach out
                 const bool seen = sphere_visible(frustum, glm::vec3(model * glm::vec4(m->center, 1.0f)), radius);
 

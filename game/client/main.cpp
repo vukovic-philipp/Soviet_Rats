@@ -18,8 +18,8 @@ namespace {
         "  --user-data <folder>    use this folder for settings and playthroughs\n"
         "  --lang en|de|fr|ru|ro   language of the interface\n"
         "  --assets <folder>\n"
-        "  --screenshot <file.bmp> [--view menu|yard|site|crane|eyes|cab|seat|haul|truck|cargo|mold|river|hill|dacha|grave|invite|beacon|road|\n"
-        "                          bureau|computer|contracts|paper|packing|pool|shop|wide|rats|tundra|steppe|giant|order|order2|climb|crash|container|sound|rack|driver|settings|game|picture|language|controls|keys|\n"
+        "  --screenshot <file.bmp> [--view menu|yard|site|crane|eyes|cab|seat|haul|truck|cargo|mold|steam|tap|river|hill|dacha|grave|invite|beacon|road|\n"
+        "                          bureau|computer|contracts|paper|packing|pool|shop|wide|rats|tundra|steppe|giant|order|order2|climb|crash|container|sound|rack|driver|exhaust|settings|game|picture|language|controls|keys|\n"
         "                          signed|inspection|obituary|play|new|load|slot|join]   render a staged scene and quit\n"
         "  --seconds <n>           hidden window, quit after n seconds (automated checks)\n";
 

@@ -188,7 +188,7 @@ namespace rats::client {
                     if (v.working) add(tr("CHUTE   A/D swing   hold Space to pour"));
                     else if (v.mixer.state == MixerState::Loading && v.mixer.count[IngCement]) add(tr("[R] start the drum"));
                     break;
-                case VehicleKind::Cargo: add(tr("[LMB] horn")); break;
+                case VehicleKind::Cargo: break;
                 case VehicleKind::Digger:
                     if (!v.working) break;
                     first = tr("ARM   A/D swing   W/S reach   Space/Ctrl up, down");
@@ -198,7 +198,7 @@ namespace rats::client {
             if (!v.working) add(tr("WASD drive   Space brake"));
             const char* tools[] = {tr("[RMB] use the boom"), tr("[RMB] use the chute"), tr("[RMB] use the arm")};
             if (VehicleKind(k) != VehicleKind::Cargo) add(v.working ? tr("[RMB] drive") : tools[k]);
-            add(tr("[L] beacon   [E] get out   [F5] tow home"));
+            add(tr("[H] horn   [L] beacon   [E] get out   [F5] tow home"));
             return first.empty() ? p : first + "\n" + p;
         }
 

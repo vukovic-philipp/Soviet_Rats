@@ -49,6 +49,7 @@ void main() {
     vec3 N = normalize(v_normal);
     vec3 albedo = texture(u_tex, v_uv).rgb * v_color * mat.base_color.rgb * v_tint.rgb;
     vec3 light = frame.ambient.rgb;
+    bool soft = v_tint.a < 0.0;                    // Renderable::soft: smoke and steam
 
     int count = int(frame.params.x);
     for (int i = 0; i < count; i++) {
@@ -56,7 +57,7 @@ void main() {
         float atten = 1.0;
         if (frame.lights[i].pos_type.w < 0.5) {
             L = normalize(frame.lights[i].pos_type.xyz);
-            if (i == 0) atten = shadow_factor(v_world_pos, N);   // light 0 is the shadow caster
+            if (i == 0 && !soft) atten = shadow_factor(v_world_pos, N);   // light 0 is the shadow caster
         } else {
             vec3 d = frame.lights[i].pos_type.xyz - v_world_pos;
             float r = frame.lights[i].color_range.a;
@@ -67,10 +68,16 @@ void main() {
         // two hard bands instead of a smooth gradient
         float ndl = dot(N, L) * atten;
         float band = 0.65 * smoothstep(0.02, 0.08, ndl) + 0.35 * smoothstep(0.55, 0.6, ndl);
+        if (soft) band = (0.5 + 0.5 * dot(N, L)) * atten;   // light goes through it
         light += frame.lights[i].color_range.rgb * band;
     }
     vec3 color = albedo * light;
     if (frame.fog.w > 0.0)
         color = mix(color, frame.fog.rgb, 0.8 * smoothstep(0.25 * frame.fog.w, frame.fog.w, distance(v_world_pos, frame.cam_pos.xyz)));
-    out_color = vec4(color, v_tint.a);
+    float alpha = v_tint.a;
+    if (soft) {
+        float facing = max(dot(N, normalize(frame.cam_pos.xyz - v_world_pos)), 0.0);
+        alpha = -alpha * facing * facing;          // thin at the rim, so it has no edge
+    }
+    out_color = vec4(color, alpha);
 }

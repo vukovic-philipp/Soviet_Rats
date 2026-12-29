@@ -31,6 +31,7 @@ C = {
     "glass": "#9fd0e8", "pine": "#3f6b45", "pine_light": "#4f8052", "leaf": "#8fb04a", "bark": "#6e4a2f",
     "rubber": "#2f2d2e", "grass": "#7f9a48", "onion": "#d9a441", "onion_dark": "#b97f2c", "overall": "#4f6d8a",
     "olive": "#6b7046", "olive_dark": "#4f5434", "lamp": "#f6e7b0", "orange": "#e07b2a", "zinc": "#c9d1d6",
+    "brass": "#c9993a", "pipe": "#8f9aa0", "puddle": "#5b8796", "puddle_light": "#9cc3cf", "foam": "#e4f3f7", "steam": "#ffffff",
 }
 
 
@@ -610,13 +611,6 @@ def yard_sources():
         z = -0.24 + i * 0.06
         rod((-0.85, 0.6 + (i % 2) * 0.01, z), (0.85, 0.6 + (i % 2) * 0.01, z), 0.026, "rust", 6)
     export("rebar_rack")
-
-    cylinder((0, 0.02, -0.25), 0.55, 0.04, "water", sides=10)
-    rod((0, 0, 0.1), (0, 1.15, 0.1), 0.07, "metal")
-    rod((0, 1.05, 0.1), (0, 1.05, -0.25), 0.055, "metal")
-    rod((0, 1.05, -0.25), (0, 0.92, -0.25), 0.055, "metal")
-    cylinder((0, 1.17, 0.1), 0.13, 0.06, "red", sides=8)
-    export("tap")
 
     # tool rack: hangs on the container at z = 0, front to -Z. Hooks and shelf match hook_at and bucket_spot (rules.cpp).
     for x in (-0.92, 0.92):

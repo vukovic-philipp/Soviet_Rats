@@ -112,6 +112,8 @@ a kind at a time. Buckets (up to `BUCKETS`) and trowels (up to `TROWELS`) are to
 | PRD-09 | **Tamping.** While the concrete is wet, rats jumping on it remove air bubbles: `TAMP_PER_JUMP` quality each, up to `TAMP_MAX`. Slop (below `MIX_MIN_QUALITY`) cannot be tamped. Panel quality = 0.8 x mix + tamping - rebar penalty. | MUST | H |
 | PRD-10 | **Curing** takes `CURE_SECONDS` after the mold is full, wherever the mold is. The steam valve on the mold speeds it up while held. | MUST | H |
 | PRD-11 | **Demold.** Using the lever of a cured mold ejects the panel as a heavy dynamic body and empties the mold. Walls stand up beside it; without room there (on a truck, or something in the way) they come out lying flat. | MUST | H |
+| PRD-15 | Steam looks like steam: while the valve is open it blows out of nozzles around the mold and from a relief pipe on the boiler, rises, spreads, drifts and fades; it builds up and dies away with the hiss, the valve wheel and the pressure gauge. Curing concrete gives off thin wisps by itself. Steam close to the camera is thinner, so nobody works blind. | SHOULD | P |
+| PRD-16 | The water tap is a standpipe with a brass tap over a basin. It drips, and runs for a moment when a bucket is filled. | SHOULD | P |
 | PRD-12 | Drop a panel or item that is stuck or wrong into the debris container to destroy it (a panel may also lean on it); tools go back to their place instead. Tools and molds lost in the river or off the world return too. Guarantees P3. | MUST | H |
 | PRD-14 | **Wide mold (2x1).** Twice as long, casts the wide parts of ASM-10. Its lever goes round among those; it needs twice the buckets and one rebar bundle. | MUST | H |
 | PRD-13 | A mold tipped past `MOLD_SPILL` loses its wet concrete. | SHOULD | H |
@@ -245,8 +247,10 @@ hilly landscape of `WORLD_HALF` metres each way.
 | VEH-05 | **Excavator.** Digs `DIG_SCOOPS` scoops from a sand or gravel heap and dumps them into a drum or on the ground. Its bucket shoves things. Hydraulic cylinders at boom, stick and bucket extend with the arm (looks only). | MUST | H |
 | VEH-06 | A sunk or overturned vehicle returns to its parking spot; the driver can have it towed any time (Respawn). | MUST | H |
 | VEH-07 | Digging into the terrain itself, felling trees. | LATER | - |
-| VEH-08 | **Cargo truck.** Six wheels, long bonnet, stake bed wide enough for a mold or a slab. Whatever lies on the bed rides along by friction alone. Grab sounds the horn. | MUST | H |
+| VEH-08 | **Cargo truck.** Six wheels, long bonnet, stake bed wide enough for a mold or a slab. Whatever lies on the bed rides along by friction alone. | MUST | H |
 | VEH-09 | Every vehicle has one or two orange beacons on its roof. The driver switches them on and off (L); they stay as they are when the driver gets out. Lit, they turn and sweep light over the surroundings. | SHOULD | H (switching), P (looks) |
+| VEH-11 | Every vehicle has a horn (H), driving or working, each with its own pitch: the crane the deepest, the excavator the highest. Everybody hears it from where the vehicle stands. On foot the key does nothing. | SHOULD | H (sounding), P (pitch) |
+| VEH-12 | A little grey smoke comes out of the exhaust pipe of every vehicle while its engine runs: a dark cough at the start, a thin thread when idling, more and darker under load. It thins out within two seconds and never hides the work. | SHOULD | P |
 | VEH-10 | Every vehicle has its own engine sound: starter, idling, revs that rise through the gears and under load, dying away when the driver leaves. Tyres rumble, tracks clank, hydraulics whine, brakes hiss, reversing beeps. | SHOULD | P |
 
 ### Machines: owning, buying, packing
@@ -291,7 +295,7 @@ contract pays for a machine by itself, the cargo truck takes one or two medium o
 | ID | Rule |
 |---|---|
 | ART-01 | Cartoon, low poly, flat vertex colours. No photo textures. |
-| ART-02 | Two-band toon lighting plus a dark outline on objects. |
+| ART-02 | Two-band toon lighting plus a dark outline on objects. Steam and smoke (`Renderable::soft`) are the exception: smooth light, no edge. |
 | ART-03 | Chunky proportions, hard shapes with a small chamfer that catches the light, exaggerated rat head, ears, teeth and hat. |
 | ART-04 | Palette: concrete greys, warm khaki ground, red/mustard accents, pale blue sky. |
 | ART-05 | Blender is the source of the models. New and reworked ones are made by hand in Blender and saved as `.blend` files under `art/`; `tools/export_models.py` writes their `.glb`. The vehicles are there already: `art/vehicles/`, one file each, and `wheel.blend` for the wheel and axle they share. Models without a `.blend` still come from `tools/make_assets.py` until they are reworked; a model has only one of the two sources. Without Blender at hand the committed `.glb` files are enough to build and play. Never edit a `.glb`. |
@@ -325,12 +329,13 @@ The usual keys; UI-05 lets players choose others.
 | Camera | mouse | right stick |
 | Jump; brake or hook / bucket up in a vehicle; pour from the chute | Space | A |
 | Sprint | Shift | left stick press |
-| Grab / release; hook, dig, horn in a vehicle | left mouse | right trigger |
+| Grab / release; hook, dig in a vehicle | left mouse | right trigger |
 | Throw | right mouse | left trigger |
 | Use | E | X |
 | Rotate held or hanging load; start the drum in the cement truck | R | right shoulder |
 | Hook / bucket down | Ctrl or C | B |
 | Vehicle beacons on/off | L | Y |
+| Vehicle horn | H | left shoulder |
 | Vehicle tool on/off | right mouse | left trigger |
 | Respawn; tow the vehicle home | F5 | back |
 | Menu | Esc | start |

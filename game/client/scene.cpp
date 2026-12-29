@@ -14,7 +14,8 @@ namespace rats::client {
             "panel_wall", "panel_door", "panel_window", "panel_slab", "panel_wall2", "panel_door2", "panel_window2", "panel_slab2", "mortar_post",
             "lever", "truck_drum", "cargo_body", "axle",
             "pile_cement", "pile_sand", "pile_gravel", "rebar_rack", "tap", "tool_rack",
-            "mold", "mold2", "rebar_grid", "concrete_fill", "valve_wheel", "crane_cable", "crane_hook",
+            "mold", "mold2", "rebar_grid", "concrete_fill", "valve_wheel", "steam_puff", "steam_pipes", "steam_pipes2", "steam_gauge", "steam_needle",
+            "water_stream", "water_drop", "water_ring", "crane_cable", "crane_hook",
             "foundation", "fence", "scrap_bin", "banner", "block",
             "truck_body", "truck_chute", "crane_body", "crane_house", "crane_leg", "crane_jack", "crane_barrel", "crane_piston",
             "boom_outer", "boom_1", "boom_2", "boom_3", "boom_4", "boom_head",
@@ -52,6 +53,7 @@ namespace rats::client {
                 r->tint = glm::vec4(1.0f);
                 r->visible = true;
                 r->outline = true;
+                r->soft = false;
                 r->joints = nullptr;
                 return r;
             }
@@ -445,7 +447,167 @@ namespace rats::client {
             }
         }
 
-        void draw_molds(Painter& p, const GameState& s, float dt) {
+        float dice(App& app, float from, float to) {
+            app.puff_dice = app.puff_dice * 1664525u + 1013904223u;
+            return from + (to - from) * float(app.puff_dice >> 8) / float(1u << 24);
+        }
+
+        // Counts up to the next puff; true whenever one is due.
+        bool puff_due(const App& app, float& count, float per_second, float dt, size_t most) {
+            count += per_second * dt;
+            if (count < 1.0f || app.puffs.size() >= most) { count = std::min(count, 1.0f); return false; }
+            count -= 1.0f;
+            return true;
+        }
+
+        // VEH-12: thin grey smoke out of the exhaust pipe while the engine runs. More and darker the harder it works, and
+        // one dark cough when it starts. Mouths and directions of the pipes are those of art/vehicles/*.blend.
+        void smoke_exhausts(App& app, const GameState& s, float dt) {
+            const struct { glm::vec3 mouth, way; } pipes[tune::VEHICLES] = {
+                {{-0.60f, 2.34f, -0.87f}, {0, 0.90f, 0.44f}}, {{-0.70f, 2.66f, -1.01f}, {0, 0.60f, 0.80f}},
+                {{0.60f, 2.06f, 0.73f}, {0, 0.60f, 0.80f}}, {{0.80f, 2.69f, -0.67f}, {0, 0.70f, 0.71f}}};
+            for (int i = 0; i < tune::VEHICLES; i++) {
+                const Vehicle& v = s.vehicles[i];
+                const MotorSound& m = app.motors[i];
+                const bool staged = app.options.staged();
+                const float since = staged ? 10.0f : float(app.clock - m.started);
+                if (!v.model || v.driver == NOBODY || !(m.running || staged) || since < 0.7f) continue;      // the starter still turns
+                if (glm::distance(v.pos, app.camera) > 60.0f) continue;
+                const float work = staged ? 0.4f : glm::clamp(m.revs - 1.0f, 0.0f, 1.0f), cough = since < 1.3f ? 1.0f : 0.0f;
+                const glm::quat rot = VehicleKind(i) == VehicleKind::Digger ? v.rot * yaw_quat(v.swing) : v.rot;
+                const float speed = glm::length(v.vel);
+                while (puff_due(app, app.smoke_due[i], 9.0f + 13.0f * work + 14.0f * cough + 1.5f * speed, dt, 600)) {
+                    const glm::vec3 stray(dice(app, -0.12f, 0.12f), dice(app, -0.05f, 0.05f), dice(app, -0.12f, 0.12f));
+                    const float shade = 0.5f - 0.2f * work - 0.25f * cough;
+                    const glm::vec3 from = v.pos + rot * pipes[i].mouth - v.vel * dice(app, 0.0f, dt);     // no gaps at speed
+                    app.puffs.push_back({from, rot * pipes[i].way * dice(app, 0.7f, 1.0f) * (1.0f + work + 0.6f * cough) + stray + v.vel * 0.4f,
+                                         0.0f, dice(app, 1.0f, 1.7f) + 0.4f * work, 0.13f, dice(app, 0.3f, 0.44f), 0.5f + 0.2f * work + 0.2f * cough,
+                                         dice(app, 0.0f, 6.28f), glm::vec3(shade, shade, shade * 1.05f)});
+                }
+            }
+        }
+
+        // PRD-15: steam blows out of the nozzles around a mold and out of the relief pipe on its boiler. It rises, slows
+        // down, spreads and drifts with the wind. Wet concrete is warm: a little comes off it with the valve shut, too.
+        void blow_steam(App& app, const GameState& s, float dt) {
+            constexpr size_t MOST = 480;
+            for (int i = 0; i < tune::MOLDS; i++) {
+                const Mold& m = s.molds[i];
+                const Prop* body = find_prop(s, m.prop);
+                const bool on = body && s.steam[i];
+                float& open = app.steam_open[i];
+                open += ((on ? 1.0f : 0.0f) - open) * (1.0f - std::exp(-(on ? 3.5f : 1.8f) * dt));
+                if (!on && open < 0.01f) open = 0.0f;
+                if (!body || glm::distance(body->pos, app.camera) > 60.0f) continue;
+                const auto at = [&](glm::vec3 local) { return body->pos + body->rot * local; };
+                const float x = 1.37f, z = is_wide(m.type) ? 2.69f : 1.37f;
+                const auto due = [&](float& count, float per_second) { return puff_due(app, count, per_second, dt, MOST); };
+                while (due(app.steam_due[i], 46.0f * open * (x + z) / (2.0f * x))) {
+                    const bool along = dice(app, 0.0f, x + z) < z;       // which side of the frame
+                    const float side = dice(app, 0.0f, 1.0f) < 0.5f ? -1.0f : 1.0f;
+                    const glm::vec3 from = along ? glm::vec3(side * x, 0.46f, dice(app, -z, z)) : glm::vec3(dice(app, -x, x), 0.46f, side * z);
+                    const glm::vec3 out = body->rot * (along ? glm::vec3(-side, 0, 0) : glm::vec3(0, 0, -side));
+                    app.puffs.push_back({at(from), out * dice(app, -0.25f, 0.75f) + glm::vec3(dice(app, -0.15f, 0.15f), dice(app, 0.5f, 1.1f), dice(app, -0.15f, 0.15f)),
+                                         0.0f, dice(app, 1.5f, 2.9f), 0.17f, dice(app, 0.3f, 0.5f), 0.62f * open, dice(app, 0.0f, 6.28f)});
+                }
+                while (due(app.jet_due[i], 44.0f * open)) {              // thin and fast
+                    const glm::vec3 way = body->rot * glm::normalize(glm::vec3(dice(app, -0.1f, 0.1f), 1.7f, 1.0f + dice(app, -0.1f, 0.1f)));
+                    app.puffs.push_back({at({-1.6f, 0.83f, 0.74f}), way * dice(app, 2.6f, 3.4f) * open, 0.0f, dice(app, 0.6f, 1.1f), 0.07f, 0.55f, 0.6f * open, dice(app, 0.0f, 6.28f)});
+                }
+                if (m.buckets >= buckets_for(m) && m.cure < 1.0f)
+                    while (due(app.wisp_due[i], 3.0f))
+                        app.puffs.push_back({at({dice(app, -1.1f, 1.1f), 0.4f, dice(app, -z + 0.25f, z - 0.25f)}), {0.0f, dice(app, 0.15f, 0.3f), 0.0f},
+                                             0.0f, dice(app, 2.0f, 3.2f), 0.12f, 0.14f, 0.26f, dice(app, 0.0f, 6.28f)});
+            }
+            const glm::vec3 wind(0.28f, 0.0f, 0.12f);
+            for (Puff& f : app.puffs) {
+                f.age += dt;
+                const glm::vec3 eddy(std::sin(f.turn * 5.0f + f.age * 2.3f), 0.0f, std::cos(f.turn * 3.0f + f.age * 1.9f));
+                const glm::vec3 want = wind + eddy * 0.16f + glm::vec3(0, 0.42f, 0);      // what the air around it does
+                f.vel += (want - f.vel) * (1.0f - std::exp(-2.6f * dt));
+                f.pos += f.vel * dt;
+                f.size += f.growth * dt;
+            }
+            std::erase_if(app.puffs, [](const Puff& f) { return f.age >= f.life; });
+        }
+
+        void draw_steam(Painter& p, const GameState& s, float dt) {
+            App& app = *p.app;
+            if (app.options.staged()) {                                  // the same picture every time
+                app.puffs.clear();
+                app.puff_dice = 1;
+                for (int i = 0; i < 180; i++) {
+                    smoke_exhausts(app, s, 1.0f / 60.0f);
+                    blow_steam(app, s, 1.0f / 60.0f);
+                }
+            } else {
+                smoke_exhausts(app, s, std::min(dt, 0.1f));
+                blow_steam(app, s, std::min(dt, 0.1f));
+            }
+            // translucent: the far ones first
+            std::sort(app.puffs.begin(), app.puffs.end(), [&](const Puff& a, const Puff& b) { return glm::distance(a.pos, app.camera) > glm::distance(b.pos, app.camera); });
+            for (const Puff& f : app.puffs) {
+                const float t = f.age / f.life;
+                const float near = glm::smoothstep(0.4f, 1.8f, glm::distance(f.pos, app.camera));      // nobody works blind
+                const float alpha = f.density * glm::smoothstep(0.0f, 0.12f, t) * (1.0f - t) * (1.0f - 0.4f * t) * near;
+                if (alpha < 0.004f) continue;
+                renderer::Renderable* r = p.draw("steam_puff", f.pos, about(Y, f.turn + f.age * 0.5f) * about(X, f.turn * 2.0f));
+                r->scale = f.size;
+                r->soft = true;
+                r->tint = glm::vec4(f.colour, alpha);
+            }
+        }
+
+        // The tap drips; when a bucket is filled the water runs for a moment.
+        void draw_tap_water(Painter& p, const GameState& s) {
+            App& app = *p.app;
+            const glm::vec3 tap = base_of(s).tap;
+            if (glm::distance(tap, app.camera) > 40.0f) return;
+            const float spout = 0.92f, water = 0.052f;
+            const glm::vec3 foot = tap + glm::vec3(0, water, -0.25f);
+            const auto ring = [&](float t, glm::vec3 at, float widest) {
+                renderer::Renderable* r = p.draw("water_ring", at);
+                const float size = 0.03f + widest * t;
+                r->stretch = {size, 1.0f, size};
+                r->tint = {1.0f, 1.0f, 1.0f, 0.6f * (1.0f - t)};
+            };
+            const float ran = app.options.staged() ? 0.6f : float(app.clock - app.tap_opened);
+            constexpr float RUNS = 1.1f, FALL = 0.3f;
+            const float now = float(std::fmod(app.clock, 1000.0));
+            if (ran >= 0.0f && ran < RUNS + FALL) {
+                // the front of the water falls first, its end follows after the tap is shut
+                const auto fallen = [&](float t) { return (spout - water) * glm::clamp(t / FALL, 0.0f, 1.0f) * glm::clamp(t / FALL, 0.0f, 1.0f); };
+                const float top = fallen(ran - RUNS), bottom = fallen(ran);
+                if (bottom - top > 0.01f) {
+                    renderer::Renderable* r = p.draw("water_stream", tap + glm::vec3(0, spout - top, -0.25f), about(Y, now * 9.0f));
+                    const float width = 0.03f + 0.002f * std::sin(now * 31.0f);
+                    r->stretch = {width, bottom - top, width};
+                    r->tint = {1.6f, 1.55f, 1.55f, 0.8f};
+                }
+                if (ran > FALL) {
+                    for (int k = 0; k < 3; k++) ring(std::fmod(now * 1.6f + float(k) / 3.0f, 1.0f), foot, 0.24f);
+                    for (int k = 0; k < 9; k++) {                        // splashes
+                        const float t = std::fmod(now * 2.6f + float(k) * 0.377f, 1.0f), a = float(k) * 2.4f;
+                        const float reach = 0.09f + 0.05f * float(k % 3), high = 0.1f + 0.04f * float(k % 4);
+                        renderer::Renderable* r = p.draw("water_drop", foot + glm::vec3(std::cos(a) * reach * t, 4.0f * high * t * (1.0f - t), std::sin(a) * reach * t));
+                        r->scale = 0.022f;
+                        r->outline = false;
+                    }
+                }
+                return;
+            }
+            const float every = 1.9f, t = std::fmod(now, every);
+            const float swell = 1.1f;                                    // hangs and grows, falls, spreads
+            if (t < swell + FALL) {
+                const float drop = std::max(0.0f, t - swell) / FALL;
+                renderer::Renderable* r = p.draw("water_drop", tap + glm::vec3(0, spout - 0.01f - (spout - water) * drop * drop, -0.25f));
+                r->scale = 0.03f * std::min(1.0f, 0.2f + t / swell);
+                r->outline = false;
+            }
+            if (t >= swell + FALL) ring((t - swell - FALL) / (every - swell - FALL), foot, 0.17f);
+        }
+
+        void draw_molds(Painter& p, const GameState& s) {
             App& app = *p.app;
             for (int i = 0; i < tune::MOLDS; i++) {
                 const Mold& m = s.molds[i];
@@ -459,7 +621,7 @@ namespace rats::client {
                     renderer::Renderable* fill = p.draw("concrete_fill", at({0, floor + depth / 2, 0}), body->rot);
                     fill->stretch = {2.66f, depth, 2.66f + (length - 1.0f) * tune::PANEL_PITCH};
                     fill->outline = false;
-                    const float dry = 1.0f + m.cure * 0.45f;
+                    const float dry = 1.0f + m.cure * 0.45f - 0.12f * app.steam_open[i];      // wet with condensed steam
                     fill->tint = {dry, dry, dry, 1.0f};
                 } else {
                     // a faint preview of what the mold is set to
@@ -467,17 +629,13 @@ namespace rats::client {
                     ghost->tint = {1.0f, 0.85f, 0.45f, 0.28f};
                 }
                 p.draw("lever", at(MOLD_LEVER + glm::vec3(0, 0.03f, 0)), body->rot * about(Z, m.cure >= 1.0f ? -0.5f : 0.5f));
-                if (s.steam[i]) app.wheel_angle[i] += dt * 6.0f;
-                p.draw("valve_wheel", at(MOLD_VALVE + glm::vec3(0, 0.58f, 0)), body->rot * about(Y, app.wheel_angle[i]));
-                if (s.steam[i]) {
-                    for (int k = 0; k < 6; k++) {
-                        const float t = std::fmod(float(app.clock) * 1.4f + float(k) / 6.0f, 1.0f);
-                        const glm::vec3 puff = at(MOLD_VALVE * (1.0f - t * 0.7f)) + glm::vec3(std::sin(float(k) * 2.4f) * 0.3f, 0.5f + t, 0);
-                        renderer::Renderable* r = p.draw("sand", puff);
-                        r->tint = {1.6f, 1.7f, 1.9f, 0.45f * (1.0f - t)};
-                        r->scale = 0.5f + t;
-                    }
-                }
+                // the steam gear: pipes on the rim, the valve opens two turns, the gauge climbs and trembles
+                const float open = app.steam_open[i];
+                p.draw(is_wide(m.type) ? "steam_pipes2" : "steam_pipes", body->pos, body->rot);
+                p.draw("valve_wheel", at(MOLD_VALVE + glm::vec3(0, 0.58f, 0)), body->rot * about(Y, open * 12.5f));
+                const float tremble = 0.05f * open * (std::sin(float(app.clock) * 41.0f) + std::sin(float(app.clock) * 67.0f));
+                p.draw("steam_gauge", at(MOLD_VALVE + glm::vec3(0, 0.22f, -0.175f)), body->rot);
+                p.draw("steam_needle", at(MOLD_VALVE + glm::vec3(0, 0.22f, -0.2f)), body->rot * about(Z, -2.1f + 3.7f * open + tremble));
             }
 
             // where the load would come down
@@ -701,14 +859,17 @@ namespace rats::client {
         Painter p{app, e};
         light_up(e, land_of(s));                         // beacons add theirs every frame
         if (s.bureau) {
+            app->puffs.clear();
             draw_bureau(p);
         } else {
             draw_backdrop(p, land_of(s));
             draw_things(p, level_of(s));
-            draw_molds(p, s, dt);
+            draw_steam(p, s, dt);
+            draw_molds(p, s);
             draw_vehicles(p, s, dt);
             draw_slots(p, s, app->local);
             draw_props(p, s, app->local);
+            draw_tap_water(p, s);
         }
         for (int i = 0; i < tune::MAX_PLAYERS; i++) {
             const Player& player = s.players[i];

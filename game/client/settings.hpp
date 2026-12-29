@@ -11,7 +11,7 @@ namespace rats::client {
 
     enum Action {
         ActJump, ActSprint, ActGrab, ActThrow, ActUse, ActRotate, ActDown, ActRespawn, ActMenu, ActHelp,
-        ActUp, ActLeft, ActRight, ActAccept, ActMenuDown, ActPaste, ActBeacon
+        ActUp, ActLeft, ActRight, ActAccept, ActMenuDown, ActPaste, ActBeacon, ActHorn
     };
     enum Axis { AxMoveX, AxMoveY, AxLookX, AxLookY };
 
@@ -20,7 +20,7 @@ namespace rats::client {
 
     // UI-05: the keys that can be changed.
     enum Key {
-        KeyForward, KeyBack, KeyLeft, KeyRight, KeyJump, KeySprint, KeyGrab, KeyThrow, KeyUse, KeyRotate, KeyDown, KeyBeacon, KeyRespawn, KeyHelp, KeyCount
+        KeyForward, KeyBack, KeyLeft, KeyRight, KeyJump, KeySprint, KeyGrab, KeyThrow, KeyUse, KeyRotate, KeyDown, KeyBeacon, KeyHorn, KeyRespawn, KeyHelp, KeyCount
     };
     struct KeyInfo {
         const char* id;                // in the file
@@ -29,6 +29,8 @@ namespace rats::client {
         int action;                    // -1: a direction to walk
     };
     const KeyInfo& key_info(int key);
+    // What to call a key: the letter printed on it, unless that is only an accent left over from another key.
+    std::string key_label(const std::string& place, const std::string& printed);
 
     constexpr int SHADOW_STEPS = 4;    // off, low, medium, high
 

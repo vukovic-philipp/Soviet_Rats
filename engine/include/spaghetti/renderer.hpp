@@ -42,6 +42,7 @@ namespace spaghetti::renderer {
         glm::vec4 tint{1.0f};             // multiplies the colour; alpha < 1 draws translucent, without shadow
         bool visible = true;
         bool outline = true;
+        bool soft = false;                // translucent, fading out towards its silhouette, with smooth light: smoke and steam
         glm::vec3 prev_position{0.0f};
         glm::quat prev_rotation{1.0f, 0.0f, 0.0f, 0.0f};
         // Pose of a skinned model (anim::pose_to_skin). Read when the frame is drawn, so it must live that long.

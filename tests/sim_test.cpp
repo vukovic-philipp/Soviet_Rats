@@ -958,6 +958,34 @@ namespace {
         }
     }
 
+    void test_horns() {   // VEH-11
+        Yard y;
+        const auto honks = [&] {
+            int n = 0;
+            for (const Event& e : y.s().events) n += e.seq && e.sound == Sound::Horn;
+            return n;
+        };
+        y.press(PressHorn);                          // on foot the key does nothing
+        CHECK(honks() == 0);
+        for (int k = 0; k < tune::VEHICLES; k++) {
+            for (const bool working : {false, true}) {
+                y.drive(k);
+                y.s().vehicles[k].working = working;
+                for (Event& e : y.s().events) e = {};
+                y.press(PressHorn);
+                CHECK(honks() == 1);
+                for (const Event& e : y.s().events)
+                    if (e.sound == Sound::Horn && e.seq) CHECK(glm::distance(e.pos, y.s().vehicles[k].pos) < 1.0f);
+                y.s().vehicles[k].working = false;
+                y.press(PressUse);
+            }
+        }
+        y.drive(int(VehicleKind::Cargo));            // the left button no longer honks
+        for (Event& e : y.s().events) e = {};
+        y.press(PressGrab);
+        CHECK(honks() == 0);
+    }
+
     void test_digger_and_truck() {   // VEH-03, VEH-04, VEH-05
         Yard y;
         const int dig = int(VehicleKind::Digger), lorry = int(VehicleKind::Truck);
@@ -2044,7 +2072,7 @@ int main(int argc, char** argv) {
         T(test_things_hang_from_where_they_are_held), T(test_panel_needs_two), T(test_dispenser_and_scrap), T(test_debris_container), T(test_vehicles_wait_at_the_container), T(test_tool_rack), T(test_site_fence),
         T(test_snap_and_order), T(test_mortar_and_loose_panels), T(test_knockdown), T(test_players_come_and_go),
         T(test_wide_parts), T(test_loadout), T(test_motor_shop), T(test_saves), T(test_damaged_saves),
-        T(test_terrain), T(test_run_over), T(test_seats), T(test_bridge), T(test_site_road), T(test_beacons), T(test_mold_on_the_truck), T(test_mobile_molds),
+        T(test_terrain), T(test_run_over), T(test_seats), T(test_bridge), T(test_site_road), T(test_beacons), T(test_horns), T(test_mold_on_the_truck), T(test_mobile_molds),
         T(test_loading_the_truck_by_paw), T(test_hitboxes_match_the_models),
         T(test_bureau), T(test_back_to_the_bureau), T(test_categories_and_lands), T(test_climbing_the_scaffold), T(test_generated_contracts), T(test_generated_contracts_are_built),
         T(test_crane_reaches_the_fifth_floor), T(test_crashes_break_the_building), T(test_collapse)};

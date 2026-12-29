@@ -55,7 +55,7 @@ namespace spaghetti::audio {
         return int(a->impl->sounds.size()) - 1;
     }
 
-    void audio_play(Audio* a, int sound, float volume) {
+    void audio_play(Audio* a, int sound, float volume, float pitch) {
         if (!a->impl || sound < 0 || sound >= int(a->impl->sounds.size())) return;
         const Sound& s = a->impl->sounds[size_t(sound)];
         SDL_AudioStream*& v = a->impl->voices[a->impl->next];
@@ -64,6 +64,7 @@ namespace spaghetti::audio {
         v = SDL_CreateAudioStream(&s.spec, nullptr);
         if (!v) return;
         SDL_SetAudioStreamGain(v, volume);
+        SDL_SetAudioStreamFrequencyRatio(v, pitch);
         SDL_BindAudioStream(a->impl->device, v);
         SDL_PutAudioStreamData(v, s.data, int(s.size));
         SDL_FlushAudioStream(v);

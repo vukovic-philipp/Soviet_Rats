@@ -18,6 +18,9 @@ int main() {
     a.shadows = 0;
     a.view_width = 9;
     rebind(&a, KeyUse, input::key(SDL_SCANCODE_F));
+    // UI-05: names of keys: AZERTY and Cyrillic letters stay, a stray accent does not
+    CHECK(key_label("Q", "A") == "A" && key_label("L", "\xD0\x94") == "\xD0\x94" && key_label("L", "") == "L");
+    CHECK(key_label("L", "\xC4\xB9") == "L" && key_label("E", "\xC3\x89") == "E" && key_label("2", "\xC3\x89") == "\xC3\x89");
     rebind(&a, KeyBeacon, input::mouse_button(4));
     set_language(Lang::German);
     const std::string text = settings_text(a);

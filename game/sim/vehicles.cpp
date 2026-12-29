@@ -279,6 +279,7 @@ namespace rats::detail {
         if (pressed[PressUse]) { vehicle_leave(sim, player); return; }
         if (pressed[PressThrow] && VehicleKind(k) != VehicleKind::Cargo) { v.working = !v.working; emit(sim, Sound::Click, v.pos); }
         if (pressed[PressBeacon]) { v.beacon = !v.beacon; emit(sim, Sound::Click, v.pos); }
+        if (pressed[PressHorn]) emit(sim, Sound::Horn, v.pos);
 
         rt.throttle = rt.turn = 0.0f;
         rt.brake = 1.0f;
@@ -323,7 +324,6 @@ namespace rats::detail {
                 }
                 break;
             case VehicleKind::Cargo:
-                if (pressed[PressGrab]) emit(sim, Sound::Horn, v.pos);
                 break;
             case VehicleKind::Digger:
                 if (v.working) {
