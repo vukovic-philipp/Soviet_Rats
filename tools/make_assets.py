@@ -1,10 +1,11 @@
-# Generates every model in assets/models. Run:
+# Generates the models in assets/models that have no .blend in art/ (those: export_models.py). Run:
 #   blender --background --factory-startup --python tools/make_assets.py
 # or only some of the sections in main(), which leaves the other files alone:
 #   blender --background --factory-startup --python tools/make_assets.py -- rat items
 #
 # Everything here is written in GAME space (metres, Y up, a rat faces -Z) and converted to Blender's
 # Z-up on the way in; the glTF exporter converts it back.
+import glob
 import math
 import os
 import random
@@ -15,7 +16,9 @@ import bpy
 from mathutils import Quaternion, Vector
 from mathutils.bvhtree import BVHTree
 
-OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "models")
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OUT = os.path.join(ROOT, "assets", "models")
+ART = os.path.join(ROOT, "art")
 random.seed(7)
 
 # --- palette (sRGB hex) ------------------------------------------------------------------------
@@ -636,7 +639,7 @@ def yard_sources():
     export("tool_rack")
 
 
-def mold_and_crane():
+def molds():
     # Molds on casters; origin on the ground, tray floor at 0.22. Boxes in prop_shape(Kind::Mold, Kind::MoldWide).
     for name, l in (("mold", 1.42), ("mold2", 2.74)):               # l: half the length, along Z
         box((0, 0.13, 0), (2.84, 0.18, 2 * l), "metal_dark")
@@ -687,13 +690,6 @@ def mold_and_crane():
     # cable: unit length downwards from the origin (stretched at run time)
     rod((0, 0, 0), (0, -1, 0), 0.025, "black", 6)
     export("crane_cable")
-
-    box((0, 0.1, 0), (0.3, 0.2, 0.3), "mustard")
-    for i in range(6):
-        a, b = math.pi * (0.1 + i * 0.28), math.pi * (0.1 + (i + 1) * 0.28)
-        rod((math.sin(a) * 0.13, -0.12 + math.cos(a) * 0.13, 0), (math.sin(b) * 0.13, -0.12 + math.cos(b) * 0.13, 0),
-            0.04, "metal_dark", 6)
-    export("crane_hook")
 
 
 def scenery():
@@ -798,301 +794,6 @@ def scenery():
 
 
 # --- vehicles, origin on the ground between the wheels, facing -Z -------------------------------
-def lamps(xs, y, z, r=0.1):
-    for x in xs:
-        cylinder((x, y, z), r * 1.25, 0.08, "metal_dark", (math.pi / 2, 0, 0), sides=12)
-        cylinder((x, y, z - 0.04), r, 0.05, "lamp", (math.pi / 2, 0, 0), sides=12)
-
-
-def seat(x, y, z):
-    box((x, y, z), (0.5, 0.18, 0.48), "black")
-    box((x, y + 0.27, z + 0.22), (0.5, 0.46, 0.12), "black")
-
-
-def wheel_and_column(x, y, z, floor):
-    rod((x, floor, z - 0.18), (x, y, z), 0.028, "metal_dark", 6)
-    cylinder((x, y, z), 0.18, 0.035, "black", (0.6, 0, 0), sides=12)
-
-
-def cab(color, roof=True):
-    """Forward control cab on the frame: open between the pillars so the driver can be seen."""
-    box((0, 0.99, -1.9), (1.72, 0.12, 1.24), "metal_dark")
-    box((0, 1.22, -2.47), (1.74, 0.56, 0.1), color)
-    box((0, 1.24, -1.3), (1.74, 0.6, 0.1), color)
-    for x in (-0.83, 0.83):
-        box((x, 1.2, -1.9), (0.08, 0.52, 1.2), color)
-        for z in (-2.46, -1.32):
-            rod((x, 1.3, z), (x, 2.42, z), 0.04, color, 6)
-        rod((x, 2.4, -2.46), (x, 2.4, -1.32), 0.04, color, 6)
-        rod((x, 1.5, -2.44), (x * 1.22, 1.62, -2.5), 0.015, "metal_dark", 5)
-        box((x * 1.24, 1.72, -2.5), (0.12, 0.26, 0.04), "metal_dark")
-        # wheel arch and step
-        box((x * 1.08, 0.98, -1.75), (0.3, 0.07, 1.1), "metal_dark")
-        box((x, 0.6, -1.08), (0.24, 0.06, 0.3), "metal_dark")
-        rod((x, 0.6, -1.08), (x, 0.99, -1.32), 0.03, "metal_dark", 5)
-    for z in (-2.46, -1.32):
-        rod((-0.83, 2.4, z), (0.83, 2.4, z), 0.04, color, 6)
-    if roof:
-        box((0, 2.44, -1.89), (1.82, 0.1, 1.32), color)
-        box((0, 2.52, -1.7), (0.5, 0.1, 0.2), "mustard")
-    for x in (-0.4, 0.4):
-        seat(x, 1.12, -1.65)
-    wheel_and_column(-0.4, 1.46, -2.2, 1.02)
-    lamps((-0.62, 0.62), 1.14, -2.54)
-    onion((0, 1.24, -2.54), 0.28)
-    box((0, 0.82, -2.56), (1.85, 0.2, 0.16), "metal_dark")
-    for x in (-0.45, 0.45):
-        box((x, 0.85, -2.4), (0.2, 0.2, 0.3), "metal_dark")
-
-
-def chassis(front=-2.45, back=2.45, half=0.45, y=0.8, axles=(-1.75, 0.95, 1.9), r=0.42):
-    for x in (-half, half):
-        box((x, y, (front + back) / 2), (0.2, 0.24, back - front), "metal_dark")
-    for k in range(5):
-        z = front + 0.15 + k * (back - front - 0.3) / 4
-        box((0, y, z), (half * 2, 0.14, 0.14), "metal_dark")
-    for z in axles:                                  # springs the axles sit in
-        for x in (-half, half):
-            box((x, y - 0.16, z), (0.12, 0.22, 0.5), "black")
-
-
-def vehicles():
-    # cement truck
-    chassis()
-    cab("blue")
-    for x in (-0.85, 0.85):
-        box((x, 0.97, 1.42), (0.34, 0.06, 2.1), "metal_dark")           # fender over the rear axles
-        box((x * 0.76, 0.94, 1.42), (0.3, 0.06, 0.4), "metal_dark")
-    box((0, 1.12, -0.62), (0.9, 0.5, 0.5), "metal_dark")                 # drum motor
-    rod((0, 1.3, -0.5), (0, 1.38, -0.28), 0.12, "metal")
-    for x in (-0.38, 0.38):
-        rod((x, 0.85, 1.15), (x, 1.28, 1.15), 0.08, "metal_dark", 6)     # cradle under the drum
-        cylinder((x, 1.28, 1.15), 0.13, 0.2, "black", (math.pi / 2, 0, 0), sides=10)
-        rod((x, 0.85, 2.3), (x * 0.78, 1.98, 2.25), 0.045, "metal_dark", 6)
-    box((0, 0.86, 1.15), (0.9, 0.12, 0.2), "metal_dark")
-    cylinder((0, 2.06, 2.2), 0.24, 0.36, "metal", top=0.55, sides=12)
-    box((0, 0.84, 2.44), (0.96, 0.16, 0.14), "metal_dark")
-    box((0, 1.05, 2.5), (0.26, 0.5, 0.2), "metal_dark")                  # chute bearing
-    cylinder((-0.72, 1.05, -0.95), 0.05, 0.3, "metal_dark", sides=8)
-    rod((-0.72, 0.95, -1.05), (-0.72, 2.3, -1.12), 0.05, "metal", 8)     # exhaust
-    rod((-0.72, 0.95, -1.05), (-0.45, 0.85, -1.05), 0.05, "metal", 8)
-    export("truck_body")
-
-    # drum: origin at its middle, turning axis along +Y (towards the hopper)
-    cylinder((0, -0.62, 0), 0.24, 0.5, "mustard", top=0.62, sides=16)
-    cylinder((0, -0.12, 0), 0.62, 0.52, "mustard", sides=16)
-    cylinder((0, 0.6, 0), 0.62, 0.94, "mustard", top=0.3, sides=16)
-    cylinder((0, 1.08, 0), 0.32, 0.08, "metal_dark", sides=16)
-    cylinder((0, 1.12, 0), 0.22, 0.06, "black", sides=16)
-    cylinder((0, -0.12, 0), 0.645, 0.1, "metal_dark", sides=16)
-    for i in range(4):
-        a = i * math.tau / 4
-        box((math.cos(a) * 0.6, -0.12, math.sin(a) * 0.6), (0.12, 0.5, 0.2), "red", (0, -a, 0))
-        b = a + 0.5
-        box((math.cos(b) * 0.47, 0.55, math.sin(b) * 0.47), (0.08, 0.6, 0.16), "red", (0, -b, 0.33))
-    export("truck_drum")
-
-    # chute: origin at its bearing, pours towards +Z, tip at (0, -0.4, 1.9)
-    cylinder((0, 0.0, 0), 0.16, 0.16, "black", sides=12)
-    box((0, -0.2, 0.95), (0.44, 0.05, 2.0), "metal", (0.2, 0, 0))
-    for x in (-0.22, 0.22):
-        box((x, -0.12, 0.95), (0.05, 0.2, 2.0), "metal", (0.2, 0, 0))
-    box((0, -0.02, 0.05), (0.3, 0.12, 0.3), "metal_dark")
-    export("truck_chute")
-
-    # mobile crane
-    chassis()
-    cab("mustard", roof=False)
-    box((0, 0.98, 0.9), (1.7, 0.14, 2.9), "metal_dark")
-    cylinder((0, 1.08, 1.3), 0.62, 0.14, "black", sides=18)
-    for x in (-1.0, 1.0):
-        for z in (-0.42, 2.25):
-            box((x * 0.8, 0.86, z), (0.7, 0.14, 0.18), "mustard")
-            rod((x * 1.1, 0.86, z), (x * 1.1, 0.3, z), 0.05, "metal", 6)
-            cylinder((x * 1.1, 0.28, z), 0.15, 0.06, "metal_dark", sides=10)
-    export("crane_body")
-
-    # turns with the boom; origin on the ground under the boom pivot (y 1.9)
-    cylinder((0, 1.16, 0), 0.58, 0.14, "metal_dark", sides=18)
-    box((0, 1.42, 0.3), (1.2, 0.46, 1.2), "mustard")
-    box((0, 1.5, 0.98), (1.4, 0.7, 0.36), "concrete_dark")
-    for x in (-0.27, 0.27):
-        box((x, 1.82, 0), (0.12, 0.5, 0.5), "mustard")
-        cylinder((x, 1.9, 0), 0.13, 0.16, "metal_dark", (0, 0, math.pi / 2), sides=10)
-    cylinder((0, 1.7, 0.62), 0.16, 0.8, "black", (0, 0, math.pi / 2), sides=12)   # winch
-    onion((0.0, 1.55, 1.17), 0.3)
-    export("crane_house")
-
-    box((0, 0, -1.9), (0.38, 0.42, 4.7), "mustard")
-    for k in range(5):
-        box((0, 0, -0.6 - k * 0.8), (0.395, 0.3, 0.14), "black", bevel=False)
-    box((0, 0, -4.22), (0.42, 0.46, 0.12), "metal_dark")
-    export("boom_outer")
-    # origin at the tip, runs back along +Z
-    box((0, 0, 2.5), (0.26, 0.3, 5.0), "red")
-    box((0, -0.02, 0.02), (0.3, 0.3, 0.3), "metal_dark")
-    cylinder((0, -0.06, -0.08), 0.19, 0.16, "black", (0, 0, math.pi / 2), sides=12)
-    export("boom_inner")
-
-    # cargo truck: long bonnet, small cab, stake bed
-    chassis(front=-3.35, back=3.5, half=0.5, y=0.86, axles=(-2.7, 1.5, 2.65), r=0.5)
-    box((0, 1.2, -2.72), (1.24, 0.6, 1.3), "olive")                      # engine bay
-    box((0, 1.55, -2.7), (1.16, 0.2, 1.26), "olive", (-0.05, 0, 0))
-    box((0, 1.66, -2.62), (0.7, 0.1, 1.1), "olive", (-0.06, 0, 0))
-    for k in range(7):
-        box((-0.42 + k * 0.14, 1.28, -3.38), (0.06, 0.42, 0.04), "olive_dark", bevel=False)
-    for x in (-0.625, 0.625):
-        for k in range(3):
-            box((x, 1.32 + k * 0.06, -2.3), (0.02, 0.03, 0.3), "olive_dark", bevel=False)
-    onion((0, 1.6, -3.38), 0.2)
-    box((0, 0.9, -3.5), (2.3, 0.24, 0.16), "metal_dark")                 # bumper with a coil of rope
-    for x in (-0.5, 0.5):
-        box((x, 0.88, -3.38), (0.2, 0.2, 0.2), "metal_dark")
-    for k in range(3):
-        cylinder((0.0, 1.04 + k * 0.045, -3.5), 0.13 + 0.01 * k, 0.05, "paper", (0, k, 0), sides=10)
-    for x in (-1, 1):
-        # swept front fenders joined to the bonnet, carrying the lamps
-        box((x * 0.96, 1.2, -2.72), (0.78, 0.09, 0.86), "olive")
-        box((x * 0.96, 1.03, -3.22), (0.78, 0.09, 0.42), "olive", (0.95, 0, 0))
-        box((x * 0.96, 1.0, -2.2), (0.78, 0.09, 0.5), "olive", (-0.95, 0, 0))
-        cylinder((x * 0.88, 1.24, -3.14), 0.15, 0.22, "olive", (math.pi / 2, 0, 0), sides=12)
-        cylinder((x * 0.88, 1.24, -3.26), 0.12, 0.05, "lamp", (math.pi / 2, 0, 0), sides=12)
-        box((x * 1.18, 1.2, -3.0), (0.1, 0.1, 0.1), "orange")
-        box((x * 0.96, 0.68, -1.5), (0.4, 0.06, 1.0), "metal_dark")      # running board
-        rod((x * 0.96, 0.68, -1.2), (x * 0.5, 0.86, -1.2), 0.04, "metal_dark", 6)
-        rod((x * 0.96, 0.68, -1.8), (x * 0.5, 0.86, -1.8), 0.04, "metal_dark", 6)
-    # cab
-    box((0, 1.0, -1.5), (1.9, 0.14, 1.2), "olive_dark")
-    box((0, 1.34, -2.07), (1.9, 0.66, 0.1), "olive")
-    box((0, 1.72, -0.94), (1.9, 1.5, 0.1), "olive")
-    for x in (-0.92, 0.92):
-        box((x, 1.32, -1.5), (0.09, 0.62, 1.2), "olive")
-        box((x * 1.06, 1.45, -1.2), (0.03, 0.04, 0.16), "metal")
-        rod((x, 1.6, -2.07), (x, 2.44, -1.94), 0.045, "olive", 6)
-        rod((x, 1.6, -0.96), (x, 2.44, -0.96), 0.045, "olive", 6)
-        rod((x, 1.55, -2.0), (x * 1.3, 1.75, -2.1), 0.018, "metal_dark", 5)
-        box((x * 1.33, 1.88, -2.1), (0.16, 0.32, 0.05), "metal_dark")
-    rod((0, 1.6, -2.07), (0, 2.44, -1.94), 0.025, "olive", 6)
-    box((0, 2.46, -1.5), (1.98, 0.13, 1.24), "olive")
-    box((0, 2.42, -2.14), (1.9, 0.06, 0.22), "olive_dark", (0.25, 0, 0))
-    for x in (-0.6, 0.6):                                                # roof rack
-        for z in (-1.85, -1.15):
-            rod((x, 2.5, z), (x, 2.72, z), 0.025, "olive_dark", 5)
-        rod((x, 2.72, -1.9), (x, 2.72, -1.1), 0.028, "olive_dark", 5)
-    for k in range(5):
-        rod((-0.62, 2.72, -1.86 + k * 0.18), (0.62, 2.72, -1.86 + k * 0.18), 0.022, "olive_dark", 5)
-    for x in (-0.45, 0.45):
-        seat(x, 1.16, -1.25)
-    wheel_and_column(-0.45, 1.6, -1.78, 1.04)
-    # behind the cab: tank and cans
-    cylinder((-0.78, 0.82, -0.35), 0.2, 0.8, "black", (math.pi / 2, 0, 0), sides=12)
-    box((0.78, 0.84, -0.35), (0.36, 0.4, 0.7), "olive_dark")
-    # bed: floor top at 1.15, inside 3.04 wide
-    for z in (-0.3, 0.8, 1.95, 3.1):
-        box((0, 1.0, z), (2.9, 0.14, 0.16), "olive_dark")
-    box((0, 1.1, 1.45), (3.2, 0.1, 4.1), "wood")
-    for k in range(9):
-        box((-1.4 + k * 0.35, 1.152, 1.45), (0.015, 0.006, 4.0), "bark", bevel=False)
-    for x in (-1.56, 1.56):
-        box((x, 1.24, 1.45), (0.08, 0.2, 4.1), "olive")
-        for y in (1.45, 1.66):
-            box((x, y, 1.45), (0.06, 0.13, 4.1), "olive")
-        for k in range(5):
-            box((x * 1.02, 1.42, -0.5 + k * 0.97), (0.07, 0.62, 0.1), "olive_dark")
-    for y in (1.26, 1.5, 1.74, 1.94):
-        box((0, y, -0.56), (3.16, 0.15, 0.07), "olive")
-    for x in (-1.5, -0.5, 0.5, 1.5):
-        box((x, 1.55, -0.56), (0.1, 0.9, 0.1), "olive_dark")
-    box((0, 1.24, 3.46), (3.06, 0.22, 0.08), "olive")
-    box((0, 0.6, 3.62), (1.4, 0.09, 0.32), "metal_dark")
-    for x in (-0.5, 0.5):
-        rod((x, 0.6, 3.6), (x, 0.9, 3.44), 0.04, "metal_dark", 6)
-    for x in (-1.0, 1.0):
-        box((x, 1.02, 3.44), (0.26, 0.1, 0.06), "red")
-        for z in (1.5, 2.65):
-            box((x * 1.3, 0.78, z + 0.55), (0.3, 0.4, 0.03), "rubber")
-            rod((x * 1.3, 0.9, z + 0.55), (x * 1.3, 1.08, z + 0.5), 0.02, "metal_dark", 5)
-    export("cargo_body")
-
-    # excavator
-    for x in (-0.8, 0.8):
-        box((x, 0.36, 0), (0.36, 0.54, 2.2), "rubber")
-        for z in (-1.1, 1.1):
-            cylinder((x, 0.36, z), 0.27, 0.36, "rubber", (0, 0, math.pi / 2), sides=14)
-            cylinder((x, 0.36, z), 0.16, 0.42, "metal", (0, 0, math.pi / 2), sides=10)
-        for z in (-0.66, -0.22, 0.22, 0.66):
-            cylinder((x, 0.3, z), 0.16, 0.42, "metal", (0, 0, math.pi / 2), sides=10)
-        for k in range(9):
-            box((x, 0.64, -1.0 + k * 0.25), (0.38, 0.05, 0.1), "black", bevel=False)
-    box((0, 0.46, 0), (1.4, 0.32, 1.5), "metal_dark")
-    cylinder((0, 0.7, 0), 0.52, 0.2, "black", sides=16)
-    export("digger_tracks")
-
-    # turns with the arm
-    box((0, 0.87, 0.2), (1.5, 0.2, 1.7), "metal_dark")
-    box((0.3, 1.25, 0.68), (0.9, 0.64, 0.7), "red")
-    box((0, 1.2, 1.08), (1.5, 0.56, 0.24), "concrete_dark")
-    box((0, 1.05, -0.5), (0.34, 0.44, 0.36), "red")
-    cylinder((0.55, 1.6, 0.6), 0.05, 0.4, "metal", sides=8)
-    for k in range(4):
-        box((0.755, 1.12 + k * 0.09, 0.68), (0.02, 0.04, 0.4), "black", bevel=False)
-    for x in (-0.73, -0.19):
-        for z in (-0.6, 0.42):
-            rod((x, 0.9, z), (x, 2.34, z), 0.03, "red", 6)
-        rod((x, 1.3, -0.6), (x, 1.3, 0.42), 0.025, "red", 6)
-    box((-0.46, 2.36, -0.09), (0.7, 0.09, 1.16), "red")
-    box((-0.46, 1.08, -0.6), (0.6, 0.3, 0.06), "red")
-    box((-0.46, 1.03, 0.1), (0.3, 0.16, 0.3), "metal_dark")
-    seat(-0.46, 1.18, 0.1)
-    for x in (-0.6, -0.32):
-        rod((x, 0.92, -0.36), (x, 1.42, -0.4), 0.02, "metal_dark", 6)
-        ball((x, 1.43, -0.4), (0.08, 0.08, 0.08), "black", detail=1)
-    export("digger_house")
-
-    box((0, 0.17, -0.58), (0.24, 0.28, 1.3), "red", (0.287, 0, 0))
-    box((0, 0.17, -1.72), (0.22, 0.26, 1.3), "red", (-0.287, 0, 0))
-    for z in (0.0, -2.3):
-        cylinder((0, 0, z), 0.15, 0.32, "metal_dark", (0, 0, math.pi / 2), sides=12)
-    rod((0, -0.02, -0.12), (0, 0.16, -1.2), 0.06, "metal", 6)
-    export("digger_boom")
-    box((0, 0, -1.0), (0.18, 0.2, 2.0), "red")
-    rod((0, 0.13, -0.15), (0, 0.13, -1.3), 0.05, "metal", 6)
-    box((0, 0.1, -1.3), (0.12, 0.16, 0.12), "metal_dark")
-    box((0, 0.1, -0.15), (0.12, 0.16, 0.12), "metal_dark")
-    cylinder((0, 0, -2.0), 0.13, 0.26, "metal_dark", (0, 0, math.pi / 2), sides=12)
-    export("digger_stick")
-
-    # bucket: origin at the middle, hangs on the stick at (0, 0.3, 0.1), teeth at the front
-    box((0, -0.22, 0), (0.68, 0.06, 0.52), "metal_dark")
-    box((0, 0, 0.25), (0.68, 0.46, 0.06), "metal_dark", (0.12, 0, 0))
-    box((0, -0.06, -0.26), (0.68, 0.34, 0.06), "metal_dark", (-0.35, 0, 0))
-    for x in (-0.32, 0.32):
-        box((x, 0, 0), (0.05, 0.46, 0.54), "metal_dark")
-    box((0, 0.2, 0.2), (0.66, 0.08, 0.12), "metal_dark")
-    for x in (-0.17, 0.17):
-        box((x, 0.26, 0.14), (0.06, 0.24, 0.2), "metal_dark")
-    for x in (-0.24, -0.08, 0.08, 0.24):
-        box((x, 0.08, -0.33), (0.07, 0.18, 0.06), "metal", (-0.35, 0, 0))
-    export("digger_bucket")
-
-    # wheel of radius 1 (scaled), axle along X
-    cylinder((0, 0, 0), 1.0, 0.62, "rubber", (0, 0, math.pi / 2), sides=18)
-    for i in range(18):
-        a = i * math.tau / 18
-        box((0, math.cos(a) * 0.98, math.sin(a) * 0.98), (0.6, 0.1, 0.16), "black", (a, 0, 0), bevel=False)
-    cylinder((0, 0, 0), 0.58, 0.68, "metal_dark", (0, 0, math.pi / 2), sides=14)
-    cylinder((0, 0, 0), 0.24, 0.8, "metal", (0, 0, math.pi / 2), sides=8)
-    for i in range(6):
-        a = i * math.tau / 6
-        cylinder((0, math.cos(a) * 0.4, math.sin(a) * 0.4), 0.06, 0.73, "metal", (0, 0, math.pi / 2), sides=6)
-    export("wheel")
-
-    # axle between two wheels, one metre long, stretched and drawn at wheel height
-    rod((-0.5, 0, 0), (0.5, 0, 0), 0.07, "black", 8)
-    ball((0, 0, 0), (0.2, 0.3, 0.3), "black", detail=1)
-    export("axle")
-
-
 def beacon():
     # warning light, origin where it is bolted on; dome and beam are tinted by the game
     cylinder((0, 0.03, 0), 0.11, 0.08, "black", sides=12)
@@ -1445,10 +1146,19 @@ def far_lands():
     export("hay")
 
 
+def made_by_hand():
+    """Names of the models that come out of the .blend files in art/ (export_models.py)."""
+    names = set()
+    for path in glob.glob(os.path.join(ART, "**", "*.blend"), recursive=True):
+        with bpy.data.libraries.load(path) as (there, _):
+            names.update(there.objects)
+    return names
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    sections = [rat, items, panels, yard_sources, mold_and_crane, scenery, vehicles, nature, beacon, bureau, site_base, far_lands]
+    sections = [rat, items, panels, yard_sources, molds, scenery, nature, beacon, bureau, site_base, far_lands]
     chosen = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     for section in sections:
         if not chosen or section.__name__ in chosen:
@@ -1457,10 +1167,12 @@ def main():
         print("FLOATING", f)
     if floating:
         raise SystemExit(f"{len(floating)} parts do not touch the rest of their model")
+    keep = made_by_hand() | set(written)
     for f in os.listdir(OUT):
-        if not chosen and f.endswith(".glb") and f[:-4] not in written:
+        if not chosen and f.endswith(".glb") and f[:-4] not in keep:
             os.remove(os.path.join(OUT, f))
     print("models written:", len([f for f in os.listdir(OUT) if f.endswith(".glb")]))
 
 
-main()
+if __name__ == "__main__":
+    main()

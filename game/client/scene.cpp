@@ -16,7 +16,8 @@ namespace rats::client {
             "pile_cement", "pile_sand", "pile_gravel", "rebar_rack", "tap", "tool_rack",
             "mold", "mold2", "rebar_grid", "concrete_fill", "valve_wheel", "crane_cable", "crane_hook",
             "foundation", "fence", "scrap_bin", "banner", "block",
-            "truck_body", "truck_chute", "crane_body", "crane_house", "boom_outer", "boom_inner",
+            "truck_body", "truck_chute", "crane_body", "crane_house", "crane_leg", "crane_jack", "crane_barrel", "crane_piston",
+            "boom_outer", "boom_1", "boom_2", "boom_3", "boom_4", "boom_head",
             "digger_tracks", "digger_house", "digger_boom", "digger_stick", "digger_bucket", "wheel",
             "beacon_base", "beacon_dome", "beacon_beam",
             "bureau", "bureau_desk", "bureau_stool", "bureau_banners", "bureau_carpet", "bureau_map", "bureau_cabinet", "bureau_table",
@@ -249,13 +250,58 @@ namespace rats::client {
             tube->outline = false;
         }
 
-        void draw_cable(Painter& p, const Hoist& h) {
-            const glm::vec3 d = h.hook + glm::vec3(0, 0.15f, 0) - h.tip;
+        void draw_rope(Painter& p, glm::vec3 from, glm::vec3 to, float thickness = 1.0f) {
+            const glm::vec3 d = to - from;
             if (glm::length(d) < 0.05f) return;
-            renderer::Renderable* cable = p.draw("crane_cable", h.tip, aim(d) * about(X, glm::half_pi<float>()));
-            cable->stretch = {1.0f, glm::length(d), 1.0f};
-            cable->outline = false;
-            p.draw("crane_hook", h.hook);
+            renderer::Renderable* rope = p.draw("crane_cable", from, aim(d) * about(X, glm::half_pi<float>()));
+            rope->stretch = {thickness, glm::length(d), thickness};
+            rope->outline = false;
+        }
+
+        // VEH-02: everything of the mobile crane above and beside its carrier. The numbers are those of
+        // art/vehicles/mobile_crane.blend. `body` draws in the paint of the model.
+        template <class Body>
+        void draw_crane(Painter& p, const GameState& s, const Vehicle& v, float dt, const Body& body) {
+            const auto at = [&](glm::vec3 local) { return v.pos + v.rot * local; };
+            const glm::quat house = v.rot * yaw_quat(v.swing), boom = house * about(X, v.lift);
+            const glm::vec3 pivot = at(BOOM_PIVOT), foot = at({BOOM_PIVOT.x, 0, BOOM_PIVOT.z});
+            body("crane_body", v.pos, v.rot);
+            body("crane_house", foot, house);
+            body("boom_outer", pivot, boom);
+
+            // sections slide out of the outer one evenly, thinner and thinner
+            constexpr float MOUTH = 4.2f;
+            const int sections = v.model > 1 ? 4 : 3;
+            const char* const names[] = {"boom_1", "boom_2", "boom_3", "boom_4"};
+            for (int i = 0; i < sections; i++)
+                p.draw(names[i], pivot + boom * glm::vec3(0, 0, -(MOUTH + (v.reach - MOUTH) * float(i + 1) / float(sections))), boom);
+            const glm::vec3 tip = boom_tip(v);
+            body("boom_head", tip, boom);
+
+            // the cylinder that lifts the boom
+            const glm::vec3 low = foot + house * glm::vec3(0, 1.55f, -0.45f), high = pivot + boom * glm::vec3(0, -0.3f, -1.9f);
+            p.draw("crane_barrel", low, aim(high - low));
+            p.draw("crane_piston", high, aim(low - high));
+
+            // rope: off the winch, over the guide on the boom's mouth and the head, two falls down to the hook block
+            const glm::vec3 guide = pivot + boom * glm::vec3(0, 0.43f, -4.12f), side = house * glm::vec3(0.09f, 0, 0);
+            draw_rope(p, foot + house * glm::vec3(0, 2.79f, 0.86f), guide, 0.8f);
+            draw_rope(p, guide, tip + boom * glm::vec3(0, 0.18f, 0), 0.8f);
+            for (float k : {-1.0f, 1.0f}) draw_rope(p, tip + side * k, v.hoist.hook + glm::vec3(0, 0.42f, 0) + side * k, 0.8f);
+            p.draw("crane_hook", v.hoist.hook, yaw_quat(vehicle_yaw(s, int(VehicleKind::Crane))));
+
+            // outriggers come out and stand on the ground while the boom is in use
+            float& out = p.app->outriggers;
+            out = out < 0.0f ? float(v.working) : glm::clamp(out + (v.working ? dt : -dt) / 0.8f, 0.0f, 1.0f);
+            const float slide = std::min(1.0f, out * 2.0f), down = std::max(0.0f, out * 2.0f - 1.0f);
+            for (float z : {0.3f, 2.56f})
+                for (float k : {-1.0f, 1.0f}) {
+                    const float x = k * (1.06f + 0.5f * slide);
+                    body("crane_leg", at({x, 0.8f, z}), v.rot * about(Y, k > 0.0f ? 0.0f : glm::pi<float>()));
+                    const glm::vec3 under = at({x, 0, z});
+                    const float ground = glm::clamp(ground_height(land_of(s), under.x, under.z) - under.y, -0.2f, 0.4f);
+                    p.draw("crane_jack", at({x, glm::mix(0.45f, ground, down), z}), v.rot);
+                }
         }
 
         // Chains from the hook to a load that hangs level.
@@ -268,16 +314,14 @@ namespace rats::client {
                 for (float b : {-1.0f, 1.0f}) {
                     if (z == 0.0f && b > 0.0f) continue;
                     const glm::vec3 d = load->pos + load->rot * glm::vec3(a * half.x * 0.75f, half.y, b * z) - h.hook;
-                    renderer::Renderable* chain = p.draw("crane_cable", h.hook, aim(d) * about(X, glm::half_pi<float>()));
-                    chain->stretch = {0.8f, glm::length(d), 0.8f};
-                    chain->outline = false;
+                    draw_rope(p, h.hook, h.hook + d, 0.8f);
                 }
         }
 
         // VEH-09: where the beacons stand on the roof. The excavator's turns with its house.
         std::vector<glm::vec3> beacon_mounts(int vehicle) {
             switch (VehicleKind(vehicle)) {
-                case VehicleKind::Crane: return {{-0.83f, 2.43f, -1.32f}, {0.83f, 2.43f, -1.32f}};
+                case VehicleKind::Crane: return {{-0.72f, 2.48f, -2.35f}, {0.72f, 2.48f, -2.35f}};
                 case VehicleKind::Truck: return {{-0.65f, 2.48f, -1.9f}, {0.65f, 2.48f, -1.9f}};
                 case VehicleKind::Cargo: return {{-0.8f, 2.52f, -1.8f}, {0.8f, 2.52f, -1.8f}};
                 default: return {{-0.46f, 2.4f, 0.25f}};
@@ -339,17 +383,10 @@ namespace rats::client {
                     else p.draw(model, pos, rot);
                 };
                 switch (VehicleKind(i)) {
-                    case VehicleKind::Crane: {
-                        body("crane_body", v.pos, v.rot);
-                        body("crane_house", at({BOOM_PIVOT.x, 0, BOOM_PIVOT.z}), house);
-                        const glm::quat boom = house * about(X, v.lift);
-                        body("boom_outer", at(BOOM_PIVOT), boom);
-                        // sections slide out of each other until they reach the outer one
-                        for (float back = 0.0f; back == 0.0f || v.reach - back > 4.0f; back += 4.8f) p.draw("boom_inner", boom_tip(v) + boom * glm::vec3(0, 0, back), boom);
-                        draw_cable(p, v.hoist);
+                    case VehicleKind::Crane:
+                        draw_crane(p, s, v, dt, body);
                         draw_sling(p, s, v.hoist);
                         break;
-                    }
                     case VehicleKind::Truck: {
                         body("truck_body", v.pos, v.rot);
                         if (v.mixer.state == MixerState::Mixing) app.truck_drum += dt * 4.0f;

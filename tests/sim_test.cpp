@@ -1014,6 +1014,17 @@ namespace {
         CHECK(m.buckets_left == 6);
     }
 
+    void test_boom_clears_the_cab() {   // VEH-02: however low it swings
+        float roof = 0.0f, back = -10.0f;                               // top of what stands in front of the house, its rear edge
+        for (const physics::BoxPart& b : vehicle_shape(int(VehicleKind::Crane))) {
+            if (b.center.z > 0.0f) continue;
+            roof = std::max(roof, b.center.y + b.half.y);
+            if (b.center.y > 1.0f) back = std::max(back, b.center.z + b.half.z);
+        }
+        const float half = 0.25f / std::cos(tune::BOOM_LOW);            // of boom_outer's height (mobile_crane.blend)
+        CHECK(BOOM_PIVOT.y + std::tan(tune::BOOM_LOW) * (BOOM_PIVOT.z - back) - half > roof + 0.05f);
+    }
+
     void test_mobile_crane() {   // VEH-02
         Yard y;
         const int k = int(VehicleKind::Crane);
@@ -1383,6 +1394,8 @@ namespace {
         const uint16_t load = spawn_panel(y, kind, s.pos + glm::vec3(0, 0.3f, -0.75f), 0.0f);
         Vehicle& crane = mobile_crane(y.s());
         y.park(0, {s.pos.x, 0.1f, s.pos.z - 6.0f}, glm::pi<float>());
+        // the tip straight above the load: a slanting cable would pull it along and change its speed
+        y.park(0, crane.pos + glm::vec3(0, 0, s.pos.z - 0.75f - boom_tip(crane).z), glm::pi<float>());
         sim_move_prop(&y.sim, load, s.pos + glm::vec3(0, 0.3f, -0.75f));
         crane.hoist.attached = load;
         find_prop(y.s(), load)->flags |= PropOnCrane;
@@ -1864,7 +1877,7 @@ int main(int argc, char** argv) {
 #define T(t) {#t, t}
     const struct { const char* name; void (*run)(); } tests[] = {
         T(test_full_contract_with_the_crane), T(test_molding), T(test_deaths), T(test_driving), T(test_crane),
-        T(test_mixing), T(test_digger_and_truck), T(test_mobile_crane), T(test_contracts_and_scoring),
+        T(test_mixing), T(test_digger_and_truck), T(test_mobile_crane), T(test_boom_clears_the_cab), T(test_contracts_and_scoring),
         T(test_crane_drags_what_it_hooks_at_one_side), T(test_walk_and_jump), T(test_respawn), T(test_grab_carry_throw),
         T(test_things_hang_from_where_they_are_held), T(test_panel_needs_two), T(test_dispenser_and_scrap), T(test_debris_container), T(test_vehicles_wait_at_the_container), T(test_tool_rack), T(test_site_fence),
         T(test_snap_and_order), T(test_mortar_and_loose_panels), T(test_knockdown), T(test_players_come_and_go),

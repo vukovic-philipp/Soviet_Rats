@@ -140,7 +140,7 @@ namespace rats::detail {
             d.chassis.rot = v.rot;
             d.chassis.mass = VehicleKind(i) == VehicleKind::Crane ? 3200.0f : digger ? 1800.0f : VehicleKind(i) == VehicleKind::Cargo ? 3000.0f : 2400.0f;
             d.chassis.friction = 0.5f;
-            d.chassis.com_offset = {0.0f, -0.55f, 0.0f};
+            d.chassis.com_offset = {0.0f, VehicleKind(i) == VehicleKind::Crane ? -0.75f : -0.55f, 0.0f};   // the crane's house is tall but its weight is not
             d.wheels = wheels.data();
             d.wheel_count = uint32_t(wheels.size());
             d.torque = (digger ? 350.0f : 650.0f) * (top_speed(v, i) > (digger ? DIGGER_SPEED : DRIVE_SPEED) ? 1.15f : 1.0f);

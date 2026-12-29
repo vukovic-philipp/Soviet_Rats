@@ -49,25 +49,33 @@ Look at a screenshot after any change to rendering, HUD or assets.
 | `game/client/settings.cpp` | the settings, their file format, key bindings, keys in texts (`settings_test`) |
 | `game/client/userdata.cpp` | the `userData` folder: `settings.cfg` and `Playtroughs/*.sav` |
 | `engine/include/spaghetti/animation.hpp` | skeletons, clips, blending (no GPU; `animation_test`); the rat's rig and clips are made by `rat()` in `make_assets.py` |
-| `tools/make_assets.py`, `tools/make_sounds.py` | generate everything in `assets/` |
+| `art/vehicles/*.blend` | the source of all vehicle models, one file per vehicle; `wheel.blend` is shared |
+| `tools/export_models.py` | `art/**/*.blend` to `assets/models/*.glb` |
+| `tools/make_assets.py`, `tools/make_sounds.py` | generate the models without a `.blend`, and all sounds |
 
 ## Rules
 
 - A new field in `GameState` must also be added to `write_state` / `read_state` and bump `PROTOCOL_VERSION`.
 - A new field that must survive leaving the game also goes into `save.cpp` (write and parse, with limits) and `test_saves`.
 - Runs with `--seconds` or `--screenshot` do not touch the player's files; give them `--user-data <folder>` to test saving.
-- A new static thing needs: a model in `make_assets.py`, an entry in `level_things` (its hitbox is the model; it is drawn from the same list),
+- A new static thing needs: a model (a `.blend`, see below), an entry in `level_things` (its hitbox is the model; it is drawn from the same list),
   its name in `MODELS` (`client/scene.cpp`), and a test.
 - Static and kinematic bodies use the model's mesh; dynamic ones use boxes that must match the model
   (`prop_shape`, `vehicle_shape`). Call `set_assets` before building a world.
-- Model parts must touch each other: `make_assets.py` lists floating parts and fails.
+- Model parts must touch each other: `make_assets.py` and `export_models.py` list floating parts and fail.
 - Ground is not flat: use `ground_height(land, x, z)`, never y = 0, outside the levelled yard.
 - Places differ per land: use `base_of(state)`, not the `yard::` constants (those are the meadow's).
 - Contracts and machines are numbered by their index: append to `make_contracts` and `machines()`, never reorder.
 - A vehicle may be absent (`Vehicle::model == 0`): skip it. Its abilities come from `boom_max(v)`, `drum_capacity(v)`, ..., not from `tune::`.
 - Move held or hanging things only through `apply_pulls`; do not set their velocity (only `damage.cpp` does, for a load that broke through).
 - Panel openings are defined twice and must match: `prop_shape` (rules.cpp) and `panels()` (make_assets.py).
-- Regenerate models: `blender --background --factory-startup --python tools\make_assets.py` (append `-- rat items` to make only those sections of `main()`)
+- Blender is the main source of models (ART-05). If Blender is available, on the command line or through its MCP server, make new
+  and reworked models there and save them under `art/`; take a model's code out of `make_assets.py` when it moves. Never edit a `.glb`.
+- In a `.blend`, each empty without a parent is one model: its name is the `.glb`, its origin and axes are the model's (forward is Blender's +Y),
+  the meshes parented to it are the parts. Where the empty stands is free. The collection `preview` is not exported. Use the palette materials in the file.
+- Export: `blender --background --factory-startup --python tools\export_models.py` (append `-- mobile_crane wheel` for only those files).
+- Shapes and joints in code must match the `.blend`: `vehicle_shape`, `BOOM_PIVOT` and the like (rules), `draw_crane` and `draw_vehicles` (scene.cpp).
+- Regenerate the other models: `blender --background --factory-startup --python tools\make_assets.py` (append `-- rat items` to make only those sections of `main()`)
 - Play sounds only through `play` and `loop` in `client/app.cpp`, with the volume category they belong to.
 - Every text a player reads goes through `tr("...")`, or `trn(n, "%d wall", "%d walls")` if it counts something, and gets a line
   in `client/lang.cpp` for every language; `lang_test` finds the missing ones. The sim and the network only know English.

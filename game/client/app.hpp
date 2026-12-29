@@ -126,6 +126,7 @@ namespace rats::client {
         int sound_airbrake = -1;
         MotorSound motors[tune::VEHICLES];
         float wheel_spin[tune::VEHICLES] = {};
+        float outriggers = -1.0f;  // of the crane: 0 in, 1 out and down, below 0 not drawn yet
         uint32_t heard = 0;                // newest event already played
 
         // menu

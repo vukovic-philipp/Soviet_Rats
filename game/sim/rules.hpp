@@ -98,7 +98,7 @@ namespace rats {
     glm::vec3 chute_tip(const Vehicle& v);                       // cement truck
     glm::vec3 hopper(const Vehicle& v);
     glm::vec3 bucket_at(const Vehicle& v);                       // digger
-    inline const glm::vec3 BOOM_PIVOT{0.0f, 1.9f, 1.3f}, CHUTE_PIVOT{0.0f, 1.25f, 2.6f}, ARM_PIVOT{0.0f, 1.1f, -0.55f};
+    inline const glm::vec3 BOOM_PIVOT{0.0f, 2.55f, 1.3f}, CHUTE_PIVOT{0.0f, 1.25f, 2.6f}, ARM_PIVOT{0.0f, 1.1f, -0.55f};
     inline Vehicle& mobile_crane(GameState& s) { return s.vehicles[int(VehicleKind::Crane)]; }
     inline Vehicle& truck(GameState& s) { return s.vehicles[int(VehicleKind::Truck)]; }
     inline Vehicle& cargo(GameState& s) { return s.vehicles[int(VehicleKind::Cargo)]; }
