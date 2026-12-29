@@ -35,35 +35,35 @@ namespace rats {
         struct Theme { const char* name; const char* order; Style style; };
 
         const Theme THEMES[3][2 * OFFERS] = {
-            {{"Tram Shelter", "TRAM WAS CANCELLED STOP SHELTER WAS NOT STOP LEAVE THE FRONT OPEN STOP", Style::Open},
-             {"Onion Kiosk", "CITIZENS QUEUE WITHOUT KNOWING FOR WHAT STOP GIVE THEM A KIOSK STOP", Style::Rooms},
-             {"Watchman's Lodge", "WATCHMAN HAS NOTHING TO WATCH STOP BUILD LODGE THEN HE WATCHES LODGE STOP", Style::Rooms},
-             {"Tool Shed", "TOOLS MISSING SINCE SPRING STOP SHED WILL ATTRACT THEM STOP NO WINDOWS STOP", Style::Dark},
-             {"Village Post Office", "ALL LETTERS ARRIVE HERE STOP NONE LEAVE STOP BUILD ACCORDINGLY STOP", Style::Rooms},
-             {"Market Stall of Plenty", "PLENTY EXPECTED ANY DAY STOP STALL MUST BE READY STOP FRONT STAYS OPEN STOP", Style::Open},
-             {"First Aid Post", "RATS KEEP FALLING OFF THINGS STOP BUILD FIRST AID POST STOP DO NOT FALL OFF IT STOP", Style::Rooms},
-             {"Beekeeper's Cabin", "BEES HAVE HOUSING STOP BEEKEEPER DOES NOT STOP CORRECT THIS STOP", Style::Rooms}},
-            {{"Village School", "CHILDREN HAVE LEARNED EVERYTHING ABOUT MUD STOP BUILD CLASSROOMS STOP", Style::Rooms},
-             {"Public Bathhouse", "CITIZENS REPORT SMELL OF ONION STOP MINISTRY SEES NO PROBLEM STOP BUILD BATHHOUSE ANYWAY STOP", Style::Rooms},
-             {"Onion Warehouse", "HARVEST EXCEEDS PLAN STOP PLAN HAD NO ROOF STOP KEEP LIGHT OUT STOP", Style::Dark},
-             {"House of Culture", "CULTURE ARRIVES BY TRUCK STOP IT NEEDS A HOUSE STOP ACCORDION INCLUDED STOP", Style::Rooms},
-             {"Workers' Hostel", "WORKERS SLEEP IN SHIFTS IN ONE BED STOP BUILD MORE ROOMS STOP BED FOLLOWS STOP", Style::Rooms},
-             {"Pickling Works", "ONIONS WISH TO BE PICKLED STOP NEIGHBOURS WISH FOR WALLS STOP", Style::Rooms},
-             {"Repair Workshop", "TRACTOR HAS WAITED SINCE LAST PLAN STOP BUILD WORKSHOP AROUND IT STOP", Style::Dark},
-             {"District Polyclinic", "DOCTOR PRESCRIBES FRESH AIR AND CONCRETE STOP SUPPLY THE CONCRETE STOP", Style::Rooms}},
-            {{"Residential Block", "NINETY FAMILIES SHARE ONE KITCHEN STOP THEY NO LONGER SPEAK STOP BUILD MORE KITCHENS STOP", Style::Rooms},
-             {"Terraced House of Tomorrow", "ARCHITECT DROPPED THE MODEL STOP MINISTER LIKED IT STOP BUILD AS DROPPED STOP", Style::Rooms},
-             {"Grand Onion Hotel", "FOREIGN GUEST EXPECTED STOP ONE STOP HE MUST SEE MANY WINDOWS STOP", Style::Rooms},
-             {"Institute of Applied Onions", "SCIENTISTS CRY AT WORK STOP CAUSE UNDER INVESTIGATION STOP BUILD THEM AN INSTITUTE STOP", Style::Rooms},
-             {"Ministry Annex", "MINISTRY OF FORMS HAS RUN OUT OF ROOM FOR FORMS STOP FORM FOR THIS REQUEST FOLLOWS STOP", Style::Rooms},
-             {"Central Onion Silo", "STRATEGIC RESERVE LIES IN THE OPEN STOP SPIES HAVE ALREADY WEPT STOP NO WINDOWS STOP", Style::Dark},
-             {"Sanatorium Healthy Bulb", "HEROES OF LABOUR NEED REST STOP NOISE OF CONSTRUCTION WILL SOOTHE THEM STOP", Style::Rooms},
-             {"Monument to the Unknown Rat", "MONUMENT MUST BE HABITABLE STOP HOUSING PLAN IS BEHIND STOP COMBINE BOTH STOP", Style::Rooms}}};
+            {{"Tram Shelter", "TRAM WAS CANCELLED. SHELTER WAS NOT. LEAVE THE FRONT OPEN.", Style::Open},
+             {"Onion Kiosk", "CITIZENS QUEUE WITHOUT KNOWING FOR WHAT. GIVE THEM A KIOSK.", Style::Rooms},
+             {"Watchman's Lodge", "WATCHMAN HAS NOTHING TO WATCH. BUILD LODGE, THEN HE WATCHES LODGE.", Style::Rooms},
+             {"Tool Shed", "TOOLS MISSING SINCE SPRING. SHED WILL ATTRACT THEM. NO WINDOWS.", Style::Dark},
+             {"Village Post Office", "ALL LETTERS ARRIVE HERE. NONE LEAVE. BUILD ACCORDINGLY.", Style::Rooms},
+             {"Market Stall of Plenty", "PLENTY EXPECTED ANY DAY. STALL MUST BE READY. FRONT STAYS OPEN.", Style::Open},
+             {"First Aid Post", "RATS KEEP FALLING OFF THINGS. BUILD FIRST AID POST. DO NOT FALL OFF IT.", Style::Rooms},
+             {"Beekeeper's Cabin", "BEES HAVE HOUSING. BEEKEEPER DOES NOT. CORRECT THIS.", Style::Rooms}},
+            {{"Village School", "CHILDREN HAVE LEARNED EVERYTHING ABOUT MUD. BUILD CLASSROOMS.", Style::Rooms},
+             {"Public Bathhouse", "CITIZENS REPORT SMELL OF ONION. MINISTRY SEES NO PROBLEM. BUILD BATHHOUSE ANYWAY.", Style::Rooms},
+             {"Onion Warehouse", "HARVEST EXCEEDS PLAN. PLAN HAD NO ROOF. KEEP LIGHT OUT.", Style::Dark},
+             {"House of Culture", "CULTURE ARRIVES BY TRUCK. IT NEEDS A HOUSE. ACCORDION INCLUDED.", Style::Rooms},
+             {"Workers' Hostel", "WORKERS SLEEP IN SHIFTS IN ONE BED. BUILD MORE ROOMS. BED FOLLOWS.", Style::Rooms},
+             {"Pickling Works", "ONIONS WISH TO BE PICKLED. NEIGHBOURS WISH FOR WALLS.", Style::Rooms},
+             {"Repair Workshop", "TRACTOR HAS WAITED SINCE LAST PLAN. BUILD WORKSHOP AROUND IT.", Style::Dark},
+             {"District Polyclinic", "DOCTOR PRESCRIBES FRESH AIR AND CONCRETE. SUPPLY THE CONCRETE.", Style::Rooms}},
+            {{"Residential Block", "NINETY FAMILIES SHARE ONE KITCHEN. THEY NO LONGER SPEAK. BUILD MORE KITCHENS.", Style::Rooms},
+             {"Terraced House of Tomorrow", "ARCHITECT DROPPED THE MODEL. MINISTER LIKED IT. BUILD AS DROPPED.", Style::Rooms},
+             {"Grand Onion Hotel", "FOREIGN GUEST EXPECTED. ONE. HE MUST SEE MANY WINDOWS.", Style::Rooms},
+             {"Institute of Applied Onions", "SCIENTISTS CRY AT WORK. CAUSE UNDER INVESTIGATION. BUILD THEM AN INSTITUTE.", Style::Rooms},
+             {"Ministry Annex", "MINISTRY OF FORMS HAS RUN OUT OF ROOM FOR FORMS. FORM FOR THIS REQUEST FOLLOWS.", Style::Rooms},
+             {"Central Onion Silo", "STRATEGIC RESERVE LIES IN THE OPEN. SPIES HAVE ALREADY WEPT. NO WINDOWS.", Style::Dark},
+             {"Sanatorium Healthy Bulb", "HEROES OF LABOUR NEED REST. NOISE OF CONSTRUCTION WILL SOOTHE THEM.", Style::Rooms},
+             {"Monument to the Unknown Rat", "MONUMENT MUST BE HABITABLE. HOUSING PLAN IS BEHIND. COMBINE BOTH.", Style::Rooms}}};
 
         const char* const CLOSINGS[] = {
-            "PLOT IS ACROSS THE RIVER STOP",                  // the first one is only used where it is true
-            "HURRY STOP", "NO EXCUSES STOP", "DO NOT REPLY STOP", "PHOTOGRAPHER ARRIVES FRIDAY STOP",
-            "LAST BRIGADE SENDS REGARDS FROM HOSPITAL STOP", "ONIONS ARE COUNTING ON YOU STOP", "PREVIOUS TELEGRAM WAS A MISTAKE STOP"};
+            "PLOT IS ACROSS THE RIVER.",                  // the first one is only used where it is true
+            "HURRY.", "NO EXCUSES.", "DO NOT REPLY.", "PHOTOGRAPHER ARRIVES FRIDAY.",
+            "LAST BRIGADE SENDS REGARDS FROM HOSPITAL.", "ONIONS ARE COUNTING ON YOU.", "PREVIOUS TELEGRAM WAS A MISTAKE."};
 
         // From little to much work; the place on the board picks the quarter.
         struct Size { int cols, rows, storeys; };

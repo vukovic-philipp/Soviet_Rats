@@ -65,7 +65,7 @@ namespace rats {
             std::vector<Contract> list;
 
             Contract shelter = order("Norm No. 1: The Bus Shelter of the People",
-                "COMRADES WAIT IN RAIN STOP BUILD SHELTER STOP THREE WALLS ONE ROOF STOP",
+                "COMRADES WAIT IN RAIN. BUILD SHELTER. THREE WALLS, ONE ROOF.",
                 Category::Small, Land::Meadow, 10, 0.30f, 800, meadow);
             {
                 const int back = add_slot(shelter, Kind::PanelWall, 0, -h, 0, 0);
@@ -76,42 +76,42 @@ namespace rats {
             list.push_back(shelter);
 
             Contract bulb = order("Housing Unit \"Little Bulb\"",
-                "FAMILY OF SIX DELIGHTED TO RECEIVE ONE ROOM STOP INCLUDE DOOR STOP WINDOW ALSO STOP",
+                "FAMILY OF SIX DELIGHTED TO RECEIVE ONE ROOM. INCLUDE DOOR. WINDOW ALSO.",
                 Category::Small, Land::Meadow, 14, 0.40f, 1500, meadow);
             add_room(bulb, Kind::PanelWindow, Kind::PanelWall, Kind::PanelDoor, Kind::PanelWall);
             list.push_back(bulb);
 
             Contract stair = order("Communal Stairwell Block A",
-                "STAIRS NOT YET APPROVED STOP BUILD TWO ROOMS ANYWAY STOP ONIONS MUST STAY DRY STOP",
+                "STAIRS NOT YET APPROVED. BUILD TWO ROOMS ANYWAY. ONIONS MUST STAY DRY.",
                 Category::Medium, Land::Meadow, 20, 0.50f, 2800, meadow);
             add_block(stair, 1, 2);
             list.push_back(stair);
 
             Contract plan = order("Five-Year Plan in One Afternoon",
-                "TWO FLOORS STOP FOUR ROOMS STOP MINISTER VISITS AT SUPPER STOP NO EXCUSES STOP",
+                "TWO FLOORS. FOUR ROOMS. MINISTER VISITS AT SUPPER. NO EXCUSES.",
                 Category::Medium, Land::Meadow, 30, 0.55f, 6000, meadow);
             add_block(plan, 2, 2);
             list.push_back(plan);
 
             Contract dacha = order("Dacha for the Deputy Onion",
-                "DEPUTY REQUIRES PEACE AND QUIET STOP PLOT IS ACROSS THE RIVER STOP ROOF BY SUNSET STOP BRING THE CRANE STOP",
+                "DEPUTY REQUIRES PEACE AND QUIET. PLOT IS ACROSS THE RIVER. ROOF BY SUNSET. BRING THE CRANE.",
                 Category::Small, Land::Meadow, 30, 0.45f, 5000, yard::DACHA);
             add_room(dacha, Kind::PanelWindow, Kind::PanelWall, Kind::PanelDoor, Kind::PanelWindow);
             list.push_back(dacha);
 
-            Contract freeplay = order("Free Yard", "NO ORDERS TODAY STOP THE MINISTRY IS ON HOLIDAY STOP BUILD WHAT YOU LIKE STOP",
+            Contract freeplay = order("Free Yard", "NO ORDERS TODAY. THE MINISTRY IS ON HOLIDAY. BUILD WHAT YOU LIKE.",
                 Category::Holiday, Land::Meadow, 0, 0.0f, 0, meadow);
             add_block(freeplay, 2, 2);
             list.push_back(freeplay);
 
             Contract warming = order("Warming Hut No. 7",
-                "METEOROLOGIST REPORTS IT IS COLD STOP MINISTRY CONFIRMS STOP BUILD HIM A ROOM STOP",
+                "METEOROLOGIST REPORTS IT IS COLD. MINISTRY CONFIRMS. BUILD HIM A ROOM.",
                 Category::Small, Land::Tundra, 14, 0.40f, 1800, tundra);
             add_room(warming, Kind::PanelWall, Kind::PanelWindow, Kind::PanelDoor, Kind::PanelWall);
             list.push_back(warming);
 
             Contract nowhere = order("Bus Stop Where No Bus Goes",
-                "ROAD ARRIVES NEXT DECADE STOP PASSENGERS ALREADY QUEUEING STOP BUILD WIDE SHELTER STOP",
+                "ROAD ARRIVES NEXT DECADE. PASSENGERS ALREADY QUEUEING. BUILD WIDE SHELTER.",
                 Category::Small, Land::Steppe, 16, 0.40f, 2000, steppe);
             {
                 const int b0 = add_slot(nowhere, Kind::PanelWall, -h, -h, 0, 0), b1 = add_slot(nowhere, Kind::PanelWindow, h, -h, 0, 0);
@@ -124,7 +124,7 @@ namespace rats {
             list.push_back(nowhere);
 
             Contract polar = order("Polar Station Onion-4",
-                "THREE ROOMS BELOW STOP ONE ROOM ABOVE FOR LOOKING AT SNOW STOP SNOW WILL BE PROVIDED STOP",
+                "THREE ROOMS BELOW. ONE ROOM ABOVE FOR LOOKING AT SNOW. SNOW WILL BE PROVIDED.",
                 Category::Medium, Land::Tundra, 32, 0.50f, 6500, tundra);
             {
                 const std::vector<int> roofs = add_floor(polar, 0, 3, 0, 2, true, {});
@@ -134,31 +134,31 @@ namespace rats {
             list.push_back(polar);
 
             Contract canteen = order("Canteen of the Cosmonaut Onions",
-                "COSMONAUTS LAND HUNGRY STOP THREE ROOMS ONE KITCHEN STOP SOUP IS ONION STOP",
+                "COSMONAUTS LAND HUNGRY. THREE ROOMS, ONE KITCHEN. SOUP IS ONION.",
                 Category::Medium, Land::Steppe, 26, 0.50f, 4200, steppe);
             add_block(canteen, 1, 3);
             list.push_back(canteen);
 
             Contract block = order("Microdistrict Block K-4",
-                "FOUR FLOORS STOP EIGHT FLATS STOP EIGHTY FAMILIES ALREADY HAVE THE KEYS STOP HURRY STOP",
+                "FOUR FLOORS. EIGHT FLATS. EIGHTY FAMILIES ALREADY HAVE THE KEYS. HURRY.",
                 Category::Giant, Land::Meadow, 60, 0.50f, 16000, meadow);
             add_block(block, 4, 2);
             list.push_back(block);
 
             Contract thousand = order("House of a Thousand Onions",
-                "FIVE FLOORS IN THE STEPPE STOP VISIBLE FROM SPACE IF SPACE LOOKS CLOSELY STOP",
+                "FIVE FLOORS IN THE STEPPE. VISIBLE FROM SPACE IF SPACE LOOKS CLOSELY.",
                 Category::Giant, Land::Steppe, 75, 0.55f, 22000, steppe);
             add_block(thousand, 5, 2);
             list.push_back(thousand);
 
             Contract colossus = order("The Northern Colossus",
-                "FIVE FLOORS FIFTEEN ROOMS STOP BEARS HAVE BEEN INFORMED STOP HISTORY IS WATCHING STOP BRING GLOVES STOP",
+                "FIVE FLOORS, FIFTEEN ROOMS. BEARS HAVE BEEN INFORMED. HISTORY IS WATCHING. BRING GLOVES.",
                 Category::Giant, Land::Tundra, 100, 0.55f, 34000, tundra);
             add_block(colossus, 5, 3);
             list.push_back(colossus);
 
             Contract depot = order("Onion Depot No. 3",
-                "ONIONS PREFER THE DARK STOP NO WINDOWS STOP WALLS MAY BE CAST IN ONE PIECE STOP BRING THE WIDE MOLD STOP",
+                "ONIONS PREFER THE DARK. NO WINDOWS. WALLS MAY BE CAST IN ONE PIECE. BRING THE WIDE MOLD.",
                 Category::Medium, Land::Meadow, 18, 0.45f, 3400, meadow);
             {
                 const int n0 = add_slot(depot, Kind::PanelWall, -h, -h, 0, 0), n1 = add_slot(depot, Kind::PanelWall, h, -h, 0, 0);
