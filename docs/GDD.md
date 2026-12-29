@@ -251,10 +251,13 @@ Catalogue (`machines()` in `game/sim/rules.cpp`; append only, it is on the wire 
 
 | Machine | Price | |
 |---|---|---|
-| mobile crane / long-boom crane | owned / 15000 | boom 16 / 21 m, faster hook |
-| cement truck / jumbo cement truck | owned / 9000 | 24 / 36 ingredients, mixes faster |
-| excavator / deep-scoop excavator | 2200 / 7000 | 4 / 8 scoops, faster |
-| cargo truck / express cargo truck | 1600 / 5500 | faster |
+| mobile crane / long-boom crane | owned / 65000 | boom 16 / 21 m, faster hook |
+| cement truck / jumbo cement truck | owned / 40000 | 24 / 36 ingredients, mixes faster |
+| excavator / deep-scoop excavator | 12000 / 30000 | 4 / 8 scoops, faster |
+| cargo truck / express cargo truck | 8000 / 24000 | faster |
+
+Prices are measured in work: no small contract pays for a machine by itself, the cargo truck is about two medium contracts away,
+the excavator three, a heavy machine takes at least one giant or a row of medium ones, and the whole catalogue several giants.
 
 ## 7b. Death
 

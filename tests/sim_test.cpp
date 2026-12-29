@@ -1674,6 +1674,12 @@ namespace {
         y.press(PressThrow);
         CHECK(y.s().desk.page == DeskPage::Home && y.s().desk.row == HomeShop);
 
+        // machines have to be worked for: no small contract buys one, however well it is done
+        int cheapest = machines()[size_t(shop_of(Ledger{})[0])].price;
+        for (const int m : shop_of(Ledger{})) cheapest = std::min(cheapest, machines()[size_t(m)].price);
+        for (const int id : contracts_in(Category::Small)) CHECK(contracts()[size_t(id)].base_pay * 3 / 2 < cheapest);
+        for (int k = 0; k < tune::VEHICLES; k++) CHECK(machines()[size_t(machine_of(k, 2))].price >= 2 * machines()[size_t(machine_of(k, 1))].price);
+
         // the heavy ones are better at what they do
         Vehicle a, b;
         b.model = 2;

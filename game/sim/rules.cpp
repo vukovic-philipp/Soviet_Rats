@@ -267,14 +267,14 @@ namespace rats {
 
     const std::vector<Machine>& machines() {
         static const std::vector<Machine> list = {
-            {"mobile crane", VehicleKind::Crane, 1, 6000, "Lifts anything the bureau has ever cast."},
-            {"cement truck", VehicleKind::Truck, 1, 4000, "Mixes on the way. Do not fall in."},
-            {"excavator", VehicleKind::Digger, 1, 2200, "Four sacks of sand in one scoop."},
-            {"cargo truck", VehicleKind::Cargo, 1, 1600, "Carries panels and molds to the building."},
-            {"long-boom crane", VehicleKind::Crane, 2, 15000, "Reaches 21 metres and winds its rope faster."},
-            {"jumbo cement truck", VehicleKind::Truck, 2, 9000, "Half as much again in the drum, and it turns faster."},
-            {"deep-scoop excavator", VehicleKind::Digger, 2, 7000, "Eight sacks in one scoop, and quicker on its tracks."},
-            {"express cargo truck", VehicleKind::Cargo, 2, 5500, "The same bed with a much larger engine."},
+            {"mobile crane", VehicleKind::Crane, 1, 30000, "Lifts anything the bureau has ever cast."},
+            {"cement truck", VehicleKind::Truck, 1, 20000, "Mixes on the way. Do not fall in."},
+            {"excavator", VehicleKind::Digger, 1, 12000, "Four sacks of sand in one scoop."},
+            {"cargo truck", VehicleKind::Cargo, 1, 8000, "Carries panels and molds to the building."},
+            {"long-boom crane", VehicleKind::Crane, 2, 65000, "Reaches 21 metres and winds its rope faster."},
+            {"jumbo cement truck", VehicleKind::Truck, 2, 40000, "Half as much again in the drum, and it turns faster."},
+            {"deep-scoop excavator", VehicleKind::Digger, 2, 30000, "Eight sacks in one scoop, and quicker on its tracks."},
+            {"express cargo truck", VehicleKind::Cargo, 2, 24000, "The same bed with a much larger engine."},
         };
         return list;
     }
