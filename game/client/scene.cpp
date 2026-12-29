@@ -12,6 +12,7 @@ namespace rats::client {
             "rat", "rat_hat", "rat_arm",
             "sack", "sand", "gravel", "bucket", "bucket_water", "bucket_concrete", "rebar", "trowel",
             "panel_wall", "panel_door", "panel_window", "panel_slab", "panel_wall2", "panel_door2", "panel_window2", "panel_slab2", "mortar_post",
+            "mortar_tub", "mortar_dollop", "mortar_splat", "mortar_mark",
             "lever", "truck_drum", "cargo_body", "axle",
             "pile_cement", "pile_sand", "pile_gravel", "rebar_rack", "tap", "tool_rack",
             "mold", "mold2", "rebar_grid", "concrete_fill", "valve_wheel", "steam_puff", "steam_pipes", "steam_pipes2", "steam_gauge", "steam_needle",
@@ -29,7 +30,7 @@ namespace rats::client {
         };
         const char* const SOUNDS[] = {   // same order as rats::Sound
             "grab", "throw", "thud", "splash", "pour", "ding", "clunk", "squeak", "click", "jump", "tamp", "buzzer", "fanfare",
-            "splat", "dig", "engine", "horn", "cough",
+            "splat", "dig", "engine", "horn", "cough", "slap",
         };
 
         glm::quat about(glm::vec3 axis, float angle) { return glm::angleAxis(angle, axis); }
@@ -203,6 +204,10 @@ namespace rats::client {
 
             const glm::mat4& neck = joints[size_t(head)];
             p.draw("rat_hat", root + facing * (stretch * glm::vec3(neck[3])), facing * glm::quat_cast(glm::mat3(neck)))->tint = HAT_COLOURS[index];
+            if (player.muddy > 0.0f && !down) {               // ASM-13
+                const glm::quat face = facing * glm::quat_cast(glm::mat3(neck));
+                p.draw("mortar_dollop", root + facing * glm::vec3(neck[3]) + face * glm::vec3(0, 0.12f, -0.2f), face * about(X, -1.2f))->scale = 0.9f + 0.6f * player.muddy / tune::MUD_SECONDS;
+            }
             if (player.smokes != Brand::None && !down) {
                 const glm::quat face = facing * glm::quat_cast(glm::mat3(neck));
                 draw_cigarette(p, index, player, root + facing * glm::vec3(neck[3]) + face * glm::vec3(0.045f, 0.045f, -0.27f), face * about(Y, -0.35f) * about(X, -0.12f));
@@ -743,6 +748,60 @@ namespace rats::client {
             }
         }
 
+        // ASM-11 to ASM-13: the tub, mortar in the air and on the walls, and where it is still missing.
+        void draw_mortar(Painter& p, const GameState& s, int local) {
+            const auto surface = [&](const Prop& tub, float height, glm::vec4 tint) {
+                renderer::Renderable* r = p.draw("concrete_fill", tub.pos + tub.rot * glm::vec3(0, height, 0), tub.rot);
+                r->stretch = {0.72f, 0.03f, 0.72f};
+                r->tint = tint;
+                r->outline = false;
+            };
+            if (const Prop* tub = find_prop(s, s.tub.prop)) {
+                const Tub& t = s.tub;
+                const float full = std::min(1.0f, float(t.dollops) / float(tune::TUB_DOLLOPS));
+                const int parts = t.cement + t.sand + t.water;
+                if (t.dollops) surface(*tub, -0.09f + 0.19f * full, {1.65f, 1.62f, 1.5f, 1.0f});
+                if (parts) {                                       // dry stuff turns grey while it is stirred
+                    const float level = -0.05f + 0.16f * float(parts) / float(tune::TUB_CEMENT + tune::TUB_SAND + tune::TUB_WATER);
+                    const glm::vec4 raw = t.water ? glm::vec4(1.35f, 1.15f, 0.8f, 1.0f) : glm::vec4(1.9f, 1.6f, 0.95f, 1.0f);
+                    surface(*tub, level, glm::mix(raw, glm::vec4(1.65f, 1.62f, 1.5f, 1.0f), t.stirred));
+                    if (t.stirred > 0.0f)
+                        for (int i = 0; i < 6; i++) {              // the swirl left behind
+                            const float a = t.stirred * 44.0f - float(i) * 0.5f;
+                            renderer::Renderable* r = p.draw("mortar_dollop", tub->pos + tub->rot * glm::vec3(std::cos(a) * 0.22f, level + 0.015f, std::sin(a) * 0.22f), tub->rot);
+                            r->stretch = glm::vec3(0.9f, 0.35f, 0.9f) * (1.0f - 0.12f * float(i));
+                            r->outline = false;
+                        }
+                }
+            }
+            for (const Prop& prop : s.props)
+                if (const int load = trowel_load(prop))
+                    p.draw("mortar_dollop", prop.pos + prop.rot * glm::vec3(0, 0.005f + 0.012f * float(load), -0.1f), prop.rot)->scale = 0.4f + 0.12f * float(load);
+            for (const Blob& b : s.blobs) p.draw("mortar_dollop", b.pos, about(X, float(p.app->clock) * 11.0f));
+            for (const Splat& m : s.splats) {
+                const float c = glm::clamp(m.normal.y, -1.0f, 1.0f);
+                const glm::vec3 axis = c < -0.999f ? X : glm::cross(Y, m.normal);
+                const glm::quat lie = glm::length(axis) < 1e-3f ? glm::quat(1, 0, 0, 0) : about(glm::normalize(axis), std::acos(c));
+                p.draw("mortar_splat", m.pos, lie * about(Y, m.pos.x * 7.0f + m.pos.z * 5.0f))->outline = false;
+            }
+
+            const Prop* held = find_prop(s, s.players[local].held);
+            if (!held || held->kind != Kind::Trowel) return;
+            const float beat = 1.0f + 0.12f * std::sin(float(std::fmod(p.app->clock, 1000.0)) * 5.0f);
+            for (int i = 0; i < int(s.slots.size()); i++) {
+                const SlotState& slot = s.slots[size_t(i)];
+                if (!slot.prop || slot.mortared || glm::distance(contract_of(s).slots[size_t(i)].pos, p.app->camera) > 14.0f) continue;
+                const std::vector<glm::vec3> joints = joint_points(s, i);
+                for (size_t k = 0; k < joints.size(); k++) {
+                    if (slot.joints >> k & 1) continue;
+                    const glm::vec3 d = glm::normalize(p.app->camera - joints[k]);
+                    renderer::Renderable* mark = p.draw("mortar_mark", joints[k] + d * 0.34f, aim(d));      // in front of the wall, facing us
+                    mark->scale = 0.65f * beat;
+                    mark->tint = {2.6f, 2.4f, 1.8f, 1.0f};
+                }
+            }
+        }
+
         void draw_props(Painter& p, const GameState& s, int local) {
             const Player& me = s.players[local];
             const uint16_t target = me.held || me.dead > 0.0f || me.vehicle != NOBODY ? 0 : find_grab_target(s, local);
@@ -969,6 +1028,7 @@ namespace rats::client {
             draw_vehicles(p, s, dt);
             draw_slots(p, s, app->local);
             draw_props(p, s, app->local);
+            draw_mortar(p, s, app->local);
             draw_tap_water(p, s);
         }
         for (int i = 0; i < tune::MAX_PLAYERS; i++) {

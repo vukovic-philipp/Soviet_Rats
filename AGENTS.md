@@ -18,7 +18,7 @@ Read `docs/GDD.md` first: requirement IDs, constants and invariants live there.
 
 Automated checks without a visible window:
 
-    build\bin\SovietRats.exe --screenshot shot.bmp --view site         # menu | yard | site | crane | eyes | cab | seat | haul | truck | cargo | digger | mold | steam | tap | river | hill | dacha | grave | invite | beacon | road | rats | bureau | computer | contracts | paper | packing | machines | pool | shop | wide | tundra | steppe | giant | order | order2 | climb | crash | container | sound | rack | driver | exhaust | smoke | cigarettes | sick | settings | game | picture | keys | language | controls | signed | inspection | obituary | play | new | load | slot | join
+    build\bin\SovietRats.exe --screenshot shot.bmp --view site         # menu | yard | site | crane | eyes | cab | seat | haul | truck | cargo | digger | mold | steam | tap | river | hill | dacha | grave | invite | beacon | road | rats | bureau | computer | contracts | paper | packing | machines | pool | shop | wide | tundra | steppe | giant | order | order2 | climb | crash | container | sound | rack | driver | exhaust | smoke | cigarettes | sick | mortar | mud | settings | game | picture | keys | language | controls | signed | inspection | obituary | play | new | load | slot | join
                                                                        # --lang en|de|fr|ru|ro
     build\bin\SovietRats.exe --host 2 --seconds 10                      # on the site of contract 2; --host alone goes on with the newest playthrough
     build\bin\SovietRats.exe --join 127.0.0.1 --seconds 5 --screenshot join.bmp
@@ -40,6 +40,7 @@ Look at a screenshot after any change to rendering, HUD or assets.
 | `game/sim/bureau.cpp` | the computer: its pages, buying, packing and signing |
 | `game/sim/save.cpp` | a playthrough as text and back |
 | `game/sim/damage.cpp` | crash damage and collapse |
+| `game/sim/mortar.cpp` | the mortar tub, flinging mortar, the joints of panels |
 | `game/sim/vehicles.cpp` | cable, mobile crane, cement truck, excavator, cargo truck |
 | `game/sim/tuning.hpp` | every tunable number |
 | `game/net/` | wire format, host, client, finding yards, prediction |

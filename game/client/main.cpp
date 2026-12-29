@@ -19,7 +19,7 @@ namespace {
         "  --lang en|de|fr|ru|ro   language of the interface\n"
         "  --assets <folder>\n"
         "  --screenshot <file.bmp> [--view menu|yard|site|crane|eyes|cab|seat|haul|truck|cargo|mold|steam|tap|river|hill|dacha|grave|invite|beacon|road|\n"
-        "                          bureau|computer|contracts|paper|packing|machines|pool|shop|wide|rats|tundra|steppe|giant|order|order2|climb|crash|container|sound|rack|driver|exhaust|smoke|cigarettes|sick|settings|game|picture|language|controls|keys|\n"
+        "                          bureau|computer|contracts|paper|packing|machines|pool|shop|wide|rats|tundra|steppe|giant|order|order2|climb|crash|container|sound|rack|driver|exhaust|smoke|cigarettes|sick|mortar|mud|settings|game|picture|language|controls|keys|\n"
         "                          signed|inspection|obituary|play|new|load|slot|join]   render a staged scene and quit\n"
         "  --seconds <n>           hidden window, quit after n seconds (automated checks)\n";
 

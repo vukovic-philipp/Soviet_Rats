@@ -221,6 +221,29 @@ namespace rats::client {
                 app->yaw = view != "cigarettes" ? 0.3f : glm::pi<float>();
                 app->pitch = -0.1f;
             }
+            if (view == "mortar" || view == "mud") {              // ASM-12
+                const std::vector<Slot>& slots = c.slots;
+                sim_teleport_player(&sim, 0, {slots[0].pos.x - 1.9f, 0.45f, slots[0].pos.z - 2.3f}, 2.8f);
+                for (int i = 0; i < 4; i++) sim.state.slots[size_t(i)].mortared = false;
+                PlayerInput in;
+                in.yaw = 2.8f;
+                in.pitch = 0.05f;
+                const auto step = [&](int n) { for (int i = 0; i < n; i++) { sim_set_input(&sim, 0, in); sim_step(&sim); } };
+                uint16_t trowel = 0;
+                for (const Prop& p : sim.state.props) if (p.kind == Kind::Trowel) trowel = p.id;
+                sim_move_prop(&sim, trowel, eye_of(sim.state.players[0]) + look_dir(2.8f, 0.05f));
+                step(1);
+                in.presses[PressGrab]++;
+                step(20);
+                Prop* tool = find_prop(sim.state, trowel);
+                tool->content = Content::Mortar;
+                tool->quality = 1.0f;
+                sim_move_prop(&sim, sim.state.tub.prop, {slots[0].pos.x - 0.6f, 0.4f, slots[0].pos.z - 1.0f});
+                for (int i = 0; i < 2; i++) { in.presses[PressThrow]++; step(i ? 7 : 40); }
+                app->yaw = in.yaw;
+                app->pitch = in.pitch;
+                if (view == "mud") sim.state.players[0].muddy = tune::MUD_SECONDS - 0.5f;
+            }
             if (view == "steam") sim.state.steam[0] = true;
             if (app->options.view == "grave") {
                 sim_teleport_player(&sim, 0, {14, 0.45f, 8}, 0.0f);
@@ -405,6 +428,7 @@ namespace rats::client {
                 p.pos = glm::mix(old->pos, p.pos, t);
                 p.rot = glm::slerp(old->rot, p.rot, t);
             }
+            for (Blob& flying : out.blobs) flying.pos -= flying.vel * (1.0f - t) / 60.0f;
             const auto hoist = [t](Hoist* h, const Hoist& from) {
                 if (glm::distance(from.hook, h->hook) > 3.0f) return;
                 h->hook = glm::mix(from.hook, h->hook, t);

@@ -157,6 +157,15 @@ namespace rats::client {
                 ui.world_label(body->pos + glm::vec3(0, 1.4f, 0), 0.45f, m.cure >= 1.0f ? LIME : WHITE, sign,
                                m.buckets >= buckets_for(m) ? m.cure : -1.0f);
             }
+            if (const Prop* tub = find_prop(s, s.tub.prop); tub && near(tub->pos)) {      // ASM-11
+                const Tub& t = s.tub;
+                std::string sign = std::string(tr("mortar tub")) + "\n" + trn(t.dollops, "%d dollop", "%d dollops");
+                const bool ready = t.cement == tune::TUB_CEMENT && t.sand == tune::TUB_SAND && t.water == tune::TUB_WATER;
+                if (ready) sign += "\n" + format(tr("swirl a trowel in it: %d%%"), int(t.stirred * 100));
+                else if (t.dollops <= tune::TUB_LOW)
+                    sign += "\n" + format(tr("new batch: cement %d/%d  sand %d/%d  water %d/%d"), t.cement, tune::TUB_CEMENT, t.sand, tune::TUB_SAND, t.water, tune::TUB_WATER);
+                ui.world_label(tub->pos + glm::vec3(0, 0.75f, 0), 0.42f, t.dollops ? WHITE : MUSTARD, sign, ready ? t.stirred : -1.0f);
+            }
             for (int i = 0; i < tune::VEHICLES; i++) {
                 const Vehicle& v = s.vehicles[i];
                 if (!v.model || v.driver != NOBODY || !near(v.pos) || s.players[app.local].vehicle == i) continue;
@@ -216,7 +225,7 @@ namespace rats::client {
                 case Act::MoldType: return format(tr("change mold (now: %s)"), mold());
                 case Act::Demold: return format(tr("demold the %s"), mold());
                 case Act::Steam: return tr("hold to open the steam valve");
-                case Act::Mortar: return tr("mortar the panel");
+                case Act::Scoop: return tr("scoop up mortar");
                 case Act::Cigarette: return format(tr("smoke a %s"), brand_name(Brand(i.index)));
                 case Act::Computer: return tr("sit down at the computer");
                 case Act::LockedDoor: return tr("try the door");
@@ -760,9 +769,25 @@ namespace rats::client {
         }
     }
 
+    namespace {
+        // ASM-13: mortar in the eyes. It covers most of the view, slides down and thins out.
+        void mud(Ui& ui, float left) {
+            const float gone = 1.0f - left / tune::MUD_SECONDS, alpha = 0.97f * (1.0f - glm::smoothstep(0.55f, 1.0f, gone));
+            for (int i = 0; i < 26; i++) {
+                const float a = float(i) * 2.4f, out = std::sqrt((float(i) + 0.4f) / 26.0f);      // a sunflower: even, not regular
+                const float r = ui.h * (0.13f + 0.05f * std::sin(float(i) * 1.7f)) * (1.0f - 0.35f * gone);
+                const float x = ui.w / 2 + std::cos(a) * out * ui.w * 0.36f, y = ui.h * 0.47f + std::sin(a) * out * ui.h * 0.4f + gone * gone * ui.h * (0.12f + 0.05f * float(i % 4));
+                const float grey = 0.62f + 0.04f * float(i % 3);
+                ui.circle(x, y, r, {grey, grey * 0.98f, grey * 0.91f, alpha});
+                ui.circle(x - r * 0.25f, y - r * 0.3f, r * 0.45f, {grey + 0.1f, grey + 0.09f, grey + 0.03f, alpha * 0.7f});
+            }
+        }
+    }
+
     void draw_hud(App* app, engine::Engine* e, const GameState& s) {
         Ui ui(e);
         const Player& me = s.players[app->local];
+        if (me.muddy > 0.0f && me.dead <= 0.0f) mud(ui, me.muddy);
 
         if (s.bureau) {
             if (s.desk.user == app->local) {
@@ -798,7 +823,9 @@ namespace rats::client {
             if (it.act != Act::None) prompt = "[E] " + interaction_text(s, it);
             const Prop* held = find_prop(s, me.held);
             const Prop* near = held ? nullptr : find_prop(s, find_grab_target(s, app->local));
-            if (held) {
+            if (held && trowel_load(*held)) {
+                prompt += (prompt.empty() ? "" : "\n") + format(tr("[RMB] fling mortar at a joint (%d left)   [LMB] put down"), trowel_load(*held));
+            } else if (held) {
                 prompt += (prompt.empty() ? "" : "\n") + format(is_mold(held->kind) ? tr("[LMB] let go: the casters brake   [R] turn: %s") : tr("[LMB] put down   [RMB] throw   [R] turn: %s"), tr(kind_name(held->kind)));
                 if (is_panel(held->kind)) prompt += std::string("\n") + tr("heavy: alone you can only drag it by one side");
             } else if (near) {
@@ -841,7 +868,7 @@ namespace rats::client {
                                "3. Mold: drop in rebar, then 2 buckets of concrete\n"
                                "4. Jump on it, open the steam, demold\n"
                                "5. Haul or crane it into a blue ghost. Molds roll, hang and ride along\n"
-                               "6. Mortar it with a trowel\n"
+                               "6. Scoop mortar with a trowel and fling it at the yellow marks\n"
                                "Loads that crash into the building knock parts out, mortar or not.\n"
                                "Heavy things kill. F1 hides this   F5 respawn   Esc menu");
             help_card(ui, with_keys(help));

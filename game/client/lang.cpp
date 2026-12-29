@@ -23,6 +23,7 @@ namespace rats::client {
             {{"window panel", "Fensterplatte", "panneau à fenêtre", "панель с окном", "panou cu fereastră"}},
             {{"door panel", "Türplatte", "panneau à porte", "панель с дверью", "panou cu ușă"}},
             {{"floor slab", "Deckenplatte", "dalle", "плита перекрытия", "placă de planșeu"}},
+            {{"mortar tub", "Mörtelwanne", "bac à mortier", "корыто с раствором", "cuvă cu mortar"}},
             {{"mold", "Schalung", "moule", "форма", "cofraj"}},
             {{"mobile crane", "Autokran", "grue mobile", "автокран", "automacara"}},
             {{"cement truck", "Betonmischer", "camion toupie", "бетономешалка", "autobetonieră"}},
@@ -47,6 +48,10 @@ namespace rats::client {
             {{"rebar yes   concrete %d/%d", "Bewehrung ja   Beton %d/%d", "ferraillage oui   béton %d/%d", "арматура есть   бетон %d/%d", "armătură da   beton %d/%d"}},
             {{"rebar NO   concrete %d/%d", "Bewehrung NEIN   Beton %d/%d", "ferraillage NON   béton %d/%d", "арматуры НЕТ   бетон %d/%d", "armătură NU   beton %d/%d"}},
 
+            {{"swirl a trowel in it: %d%%", "mit der Kelle umrühren: %d%%", "remuez avec une truelle : %d%%", "размешай кельмой: %d%%", "amestecă cu mistria: %d%%"}},
+            {{"new batch: cement %d/%d  sand %d/%d  water %d/%d", "neue Mischung: Zement %d/%d  Sand %d/%d  Wasser %d/%d", "nouvelle gâchée : ciment %d/%d  sable %d/%d  eau %d/%d",
+              "новый замес: цемент %d/%d  песок %d/%d  вода %d/%d", "șarjă nouă: ciment %d/%d  nisip %d/%d  apă %d/%d"}},
+
             // --- order slip ---
             {{"nothing", "nichts", "rien", "ничего", "nimic"}},
             {{"Still needed: %s", "Es fehlen: %s", "Il manque : %s", "Ещё нужно: %s", "Mai trebuie: %s"}},
@@ -69,7 +74,9 @@ namespace rats::client {
             {{"change mold (now: %s)", "Schalung wechseln (jetzt: %s)", "changer de moule (actuel : %s)", "сменить форму (сейчас: %s)", "schimbă cofrajul (acum: %s)"}},
             {{"demold the %s", "%s ausschalen", "démouler : %s", "снять с формы: %s", "decofrează: %s"}},
             {{"hold to open the steam valve", "halten: Dampfventil öffnen", "maintenir : ouvrir la vanne de vapeur", "удерживай: открыть паровой вентиль", "ține apăsat: deschide robinetul de abur"}},
-            {{"mortar the panel", "Platte vermörteln", "fixer le panneau au mortier", "закрепить панель раствором", "fixează panoul cu mortar"}},
+            {{"scoop up mortar", "Mörtel aufnehmen", "prendre du mortier", "зачерпнуть раствора", "ia mortar"}},
+            {{"[RMB] fling mortar at a joint (%d left)   [LMB] put down", "[RMT] Mörtel auf eine Fuge schleudern (noch %d)   [LMT] ablegen", "[clic d.] lancer du mortier sur un joint (reste %d)   [clic g.] poser",
+              "[ПКМ] метнуть раствор в стык (осталось %d)   [ЛКМ] положить", "[clic dr.] aruncă mortar într-un rost (au rămas %d)   [clic st.] pune jos"}},
             {{"sit down at the computer", "an den Computer setzen", "s'asseoir à l'ordinateur", "сесть за компьютер", "așază-te la calculator"}},
             {{"try the door", "an der Tür rütteln", "essayer la porte", "подёргать дверь", "încearcă ușa"}},
             {{"drive the %s", "%s fahren", "conduire : %s", "за руль: %s", "condu: %s"}},
@@ -413,7 +420,7 @@ namespace rats::client {
               "3. Mold: drop in rebar, then 2 buckets of concrete\n"
               "4. Jump on it, open the steam, demold\n"
               "5. Haul or crane it into a blue ghost. Molds roll, hang and ride along\n"
-              "6. Mortar it with a trowel\n"
+              "6. Scoop mortar with a trowel and fling it at the yellow marks\n"
               "Loads that crash into the building knock parts out, mortar or not.\n"
               "Heavy things kill. F1 hides this   F5 respawn   Esc menu",
               "1. Betonmischer, Trichter hinten: 1 Zement, 2 Sand, 2 Kies, 1 Wasser\n"
@@ -421,7 +428,7 @@ namespace rats::client {
               "3. Schalung: Bewehrung hinein, dann 2 Eimer Beton\n"
               "4. Draufspringen, Dampf aufdrehen, ausschalen\n"
               "5. Mit Muskeln oder Kran in den blauen Umriss setzen. Schalungen rollen und fahren mit\n"
-              "6. Mit der Kelle vermörteln\n"
+              "6. Mörtel mit der Kelle aufnehmen und auf die gelben Zeichen schleudern\n"
               "Lasten, die ins Gebäude krachen, schlagen Teile heraus, Mörtel hin oder her.\n"
               "Schweres tötet. F1 blendet dies aus   F5 neu starten   Esc Menü",
               "1. Camion toupie, trémie à l'arrière : 1 ciment, 2 sable, 2 gravier, 1 eau\n"
@@ -429,7 +436,7 @@ namespace rats::client {
               "3. Moule : ferraillage d'abord, puis 2 seaux de béton\n"
               "4. Sauter dessus, ouvrir la vapeur, démouler\n"
               "5. Porter ou gruter dans un fantôme bleu. Les moules roulent et voyagent aussi\n"
-              "6. Fixer au mortier avec une truelle\n"
+              "6. Prendre du mortier avec une truelle et le lancer sur les marques jaunes\n"
               "Une charge qui percute le bâtiment en arrache des morceaux, mortier ou pas.\n"
               "Le lourd tue. F1 masque ceci   F5 réapparaître   Échap menu",
               "1. Бетономешалка, воронка сзади: 1 цемент, 2 песка, 2 щебня, 1 вода\n"
@@ -437,7 +444,7 @@ namespace rats::client {
               "3. Форма: сначала арматура, потом 2 ведра бетона\n"
               "4. Попрыгай сверху, открой пар, сними с формы\n"
               "5. Дотащи или подними краном в синий контур. Формы катаются и ездят на грузовике\n"
-              "6. Закрепи раствором с помощью кельмы\n"
+              "6. Зачерпни раствор кельмой и метни в жёлтые метки\n"
               "Груз, врезавшийся в здание, выбивает детали, с раствором или без.\n"
               "Тяжёлое убивает. F1 скрыть   F5 возродиться   Esc меню",
               "1. Autobetonieră, pâlnia din spate: 1 ciment, 2 nisip, 2 pietriș, 1 apă\n"
@@ -445,7 +452,7 @@ namespace rats::client {
               "3. Cofraj: întâi armătura, apoi 2 găleți de beton\n"
               "4. Sari pe el, deschide aburul, decofrează\n"
               "5. Cară-l sau ridică-l cu macaraua în conturul albastru. Cofrajele se rostogolesc\n"
-              "6. Fixează-l cu mortar, folosind mistria\n"
+              "6. Ia mortar cu mistria și aruncă-l spre semnele galbene\n"
               "Sarcinile care lovesc clădirea smulg bucăți din ea, cu sau fără mortar.\n"
               "Lucrurile grele ucid. F1 ascunde   F5 reapari   Esc meniu"}},
 
@@ -534,6 +541,7 @@ namespace rats::client {
             {"%d slab", "%d slabs", {{"%d slab", "%d slabs", "%d slabs"}, {"%d Decke", "%d Decken", "%d Decken"}, {"%d dalle", "%d dalles", "%d dalles"}, {"%d плита", "%d плиты", "%d плит"}, {"%d placă", "%d plăci", "%d de plăci"}}},
             {"%d floor", "%d floors", {{"%d floor", "%d floors", "%d floors"}, {"%d Stockwerk", "%d Stockwerke", "%d Stockwerke"}, {"%d étage", "%d étages", "%d étages"}, {"%d этаж", "%d этажа", "%d этажей"}, {"%d etaj", "%d etaje", "%d de etaje"}}},
             {"%d panel", "%d panels", {{"%d panel", "%d panels", "%d panels"}, {"%d Platte", "%d Platten", "%d Platten"}, {"%d panneau", "%d panneaux", "%d panneaux"}, {"%d панель", "%d панели", "%d панелей"}, {"%d panou", "%d panouri", "%d de panouri"}}},
+            {"%d dollop", "%d dollops", {{"%d dollop", "%d dollops", "%d dollops"}, {"%d Batzen", "%d Batzen", "%d Batzen"}, {"%d dose", "%d doses", "%d doses"}, {"%d порция", "%d порции", "%d порций"}, {"%d porție", "%d porții", "%d de porții"}}},
             {"%d bucket", "%d buckets", {{"%d bucket", "%d buckets", "%d buckets"}, {"%d Eimer", "%d Eimer", "%d Eimer"}, {"%d seau", "%d seaux", "%d seaux"}, {"%d ведро", "%d ведра", "%d вёдер"}, {"%d găleată", "%d găleți", "%d de găleți"}}},
             {"%d mold", "%d molds", {{"%d mold", "%d molds", "%d molds"}, {"%d Schalung", "%d Schalungen", "%d Schalungen"}, {"%d moule", "%d moules", "%d moules"}, {"%d форма", "%d формы", "%d форм"}, {"%d cofraj", "%d cofraje", "%d de cofraje"}}},
             {"%d minute", "%d minutes", {{"%d minute", "%d minutes", "%d minutes"}, {"%d Minute", "%d Minuten", "%d Minuten"}, {"%d minute", "%d minutes", "%d minutes"}, {"%d минуту", "%d минуты", "%d минут"}, {"%d minut", "%d minute", "%d de minute"}}},

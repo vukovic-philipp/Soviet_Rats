@@ -48,7 +48,7 @@ The only borrowed idea is the architecture: mass-produced five-storey panel hous
 
 ```
 bureau: choose and sign a contract (BUR) -> site is loaded -> read order -> [ load mold with rebar -> mix concrete -> pour -> tamp -> cure -> demold ]
-                              -> haul panel -> place in slot -> mortar joints -> state inspection -> pay + stars
+                              -> haul panel -> place in slot -> fling mortar into the joints -> state inspection -> pay + stars
                               -> back to the bureau
 ```
 
@@ -138,12 +138,22 @@ Module size: width `PANEL_W`, height `PANEL_H`, thickness `PANEL_T`.
 | ASM-02 | A panel of the right type, released within `SNAP_DIST` and `SNAP_ANGLE_DEG` of its slot, snaps in and becomes static. | MUST | H |
 | ASM-03 | A slot is only open when the slots supporting it are filled (slab needs the walls below; upper walls need the slab: in generated buildings the slabs they stand on, in the others the whole floor). | MUST | H |
 | ASM-04 | **Cable and hook** of the mobile crane (VEH-02), the only crane. Grab hooks or releases, Rotate steers the load by quarter turns. Loads swing. Everything but hand tools has lifting points: the middle one carries it level, the ones at the edges lift only that side. Rats can guide a hanging load by paw. | MUST | H |
-| ASM-05 | A placed panel is **loose** until mortared: use a trowel on it. | SHOULD | H |
+| ASM-05 | A placed panel is **loose** until mortared: every joint of it needs mortar (ASM-12). | SHOULD | H |
 | ASM-06 | Mortared panels hold unless ASM-07 breaks them. The contract completes when every slot is filled and mortared (the free yard never does). | MUST | H |
 | ASM-07 | **Crash damage.** Anything not held by paws, above all a load on the crane, that runs into a placed part knocks it out if the energy of the blow, 1/2 m v2 of the speed towards the part, reaches its strength: `BREAK_LOOSE`, `BREAK_LOADED` (loose, but another part rests on it) or `BREAK_MORTARED`. Speed from above counts only `BREAK_FROM_ABOVE`, so that setting a load down is safe. The part becomes an ordinary physical thing again, is pushed over in the direction of the blow, and its mortar is gone. | MUST | H |
 | ASM-08 | **Collapse.** Parts that lose their footing come down too, mortared or not, storey by storey: a slab needs more than half of the walls it lies on, an upper wall needs a slab under it. A fallen part fits into a slot again once somebody has held or hoisted it. | MUST | H |
-| ASM-10 | **Wide parts** replace two separate parts of the same type that stand or lie next to each other in a row. Both slots must be open and empty. The part fills both, one pass of the trowel mortars both, and knocked out it leaves both. | MUST | H |
+| ASM-10 | **Wide parts** replace two separate parts of the same type that stand or lie next to each other in a row. Both slots must be open and empty. The part fills both, holds once the joints of both have mortar (there is none where it goes on in the middle), and knocked out it leaves both. | MUST | H |
 | ASM-09 | Buildings of more than one storey have a scaffold with stairs at the east end, one landing per upper floor, so that rats reach every joint with a trowel. The walls in line with it have doors. In buildings several rooms deep it stands at one of the rows, and doors lead from there into every room. | MUST | H |
+
+### 5.5 Mortar
+
+By paw and trowel only, no vehicle is needed.
+
+| ID | Requirement | Pri | Check |
+|---|---|---|---|
+| ASM-11 | **Mortar tub.** A thing to carry around, waiting beside the tool rack, one per site; scrapped or lost it returns. It arrives full. Once it holds `TUB_LOW` dollops or fewer, a new batch can go in: `TUB_CEMENT` cement, `TUB_SAND` sand and `TUB_WATER` water, dropped or poured in, no more than that. It is mixed by holding a trowel into it and going round and round: `STIR_METRES` of way through the tub give `TUB_DOLLOPS` dollops. | MUST | H |
+| ASM-12 | **Flinging.** Use at the tub loads the trowel in the paws with up to `TROWEL_DOLLOPS`. Throw flings one of them; it flies in an arc, sticks where it lands and fills every joint within `MORTAR_SPLASH`, also those of the neighbours. Walls have joints at both ends and the foot (doors: no foot), slabs on every wall they lie on. Yellow marks show the open ones to whoever holds a trowel. An empty trowel is thrown as before. | MUST | H (rules), P (fun) |
+| ASM-13 | Mortar in the face covers the eyes for `MUD_SECONDS`. It hurts nobody. | SHOULD | H (hit), P (looks) |
 
 ## 6. Contract mode
 
@@ -310,7 +320,7 @@ contract pays for a machine by itself, the cargo truck takes one or two medium o
 ## 9. Audio
 
 Synthesised by `tools/make_sounds.py`, original only: grab, throw, drop/thud, splash, pour, ding (cured, mixed),
-clunk (snap), squeak, click, jump, tamp, buzzer, fanfare, splat, dig, engine start, air horn, air brake, cough.
+clunk (snap), squeak, click, jump, tamp, buzzer, fanfare, splat, dig, engine start, air horn, air brake, cough, slap (mortar).
 Loops: drum, steam, hydraulics, tyres, tracks, reversing alarm, and one engine per vehicle, played faster for higher revs; wind with birds.
 
 | ID | Requirement | Pri | Check |
@@ -334,7 +344,7 @@ The usual keys; UI-05 lets players choose others.
 | Jump; brake or hook / bucket up in a vehicle; pour from the chute | Space | A |
 | Sprint | Shift | left stick press |
 | Grab / release; hook, dig in a vehicle | left mouse | right trigger |
-| Throw | right mouse | left trigger |
+| Throw; fling mortar off a loaded trowel | right mouse | left trigger |
 | Use | E | X |
 | Rotate held or hanging load; start the drum in the cement truck | R | right shoulder |
 | Hook / bucket down | Ctrl or C | B |
@@ -414,7 +424,6 @@ Invariants (do not break):
 | GRAB_REACH / GRIP_BREAK | 1.9 / 1.8 | m |
 | HOLD_NEAR / HOLD_FAR / HOLD_LIGHT | 0.7 / 1.4 / 1.15 | m |
 | HOOK_REACH | 0.6 | m |
-| MORTAR_REACH | 2.8 | m |
 | REACH | 2.2 | m |
 | THROW_SPEED | 8 | m/s |
 | KNOCK_SPEED / KNOCK_TIME | 5.5 / 1.5 | m/s / s |
@@ -437,6 +446,12 @@ Invariants (do not break):
 | SMOKE_LIMIT / SMOKE_FADE | 2.5 / 240 | cigarettes / s for one |
 | SICK_SECONDS / COUGH_EVERY | 8 / 1.9 | s |
 | CURE_SECONDS / STEAM_MULTIPLIER | 25 / 2.5 | s / x |
+| TUB_CEMENT / TUB_SAND / TUB_WATER | 1 / 2 / 1 | for one tub |
+| TUB_DOLLOPS / TUB_LOW / TROWEL_DOLLOPS | 32 / 8 / 4 | dollops |
+| STIR_METRES | 7 | m |
+| FLING_SPEED / FLING_LIFT / FLING_SECONDS | 10 / 1 / 0.2 | m/s / m/s upwards / s |
+| MORTAR_SPLASH / MUD_SECONDS | 0.6 / 5 | m / s |
+| SPLATS / BLOBS | 24 / 16 | at most |
 | SNAP_DIST / SNAP_ANGLE_DEG | 0.6 / 20 | m / deg |
 | BREAK_LOOSE / BREAK_LOADED / BREAK_MORTARED | 110 / 350 / 600 | J |
 | BREAK_FROM_ABOVE | 0.35 | of the speed |
@@ -508,4 +523,5 @@ Implemented: every MUST and SHOULD requirement above. NET-07 and VEH-07 (LATER) 
 - Do loads stay on the cargo truck without straps, or should there be some?
 - Is the excavator worth driving compared to carrying sand by paw?
 - Is the crane fun for the operator, or should it move faster?
+- Is flinging mortar easy enough to aim, and does stirring the tub stay funny the third time?
 - Is tamping by jumping readable without a tutorial?
