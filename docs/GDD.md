@@ -242,7 +242,7 @@ hilly landscape of `WORLD_HALF` metres each way.
 | VEH-02 | **Mobile crane.** Boom swings, luffs and extends; same cable and hooking as ASM-04; the chassis feels the load. It reaches over a fifth storey; a long boom swings slower (`BOOM_TIP_SPEED`), and the camera rises with the hook. The boom passes over the cab at its lowest. It is drawn as a working machine: sections that slide out of each other evenly (3, the long boom 4), a lift cylinder, rope from the winch over the head to the hook block, and outriggers that stand on the ground while the boom is in use (looks only: they carry nothing). | MUST | H (function), P (looks) |
 | VEH-03 | **Cement truck.** The only mixer, `TRUCK_CAPACITY` ingredients; loaded through the hopper at the back by paw or excavator. | MUST | H |
 | VEH-04 | Its chute swings and pours straight into a mold or bucket below. | MUST | H |
-| VEH-05 | **Excavator.** Digs `DIG_SCOOPS` scoops from a sand or gravel heap and dumps them into a drum or on the ground. Its bucket shoves things. | MUST | H |
+| VEH-05 | **Excavator.** Digs `DIG_SCOOPS` scoops from a sand or gravel heap and dumps them into a drum or on the ground. Its bucket shoves things. Hydraulic cylinders at boom, stick and bucket extend with the arm (looks only). | MUST | H |
 | VEH-06 | A sunk or overturned vehicle returns to its parking spot; the driver can have it towed any time (Respawn). | MUST | H |
 | VEH-07 | Digging into the terrain itself, felling trees. | LATER | - |
 | VEH-08 | **Cargo truck.** Six wheels, long bonnet, stake bed wide enough for a mold or a slab. Whatever lies on the bed rides along by friction alone. Grab sounds the horn. | MUST | H |
