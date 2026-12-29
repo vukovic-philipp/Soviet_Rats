@@ -262,6 +262,9 @@ def main():
     # a rat's cough: two short barks, a rush of air with a bit of voice in it
     bark = [mix(noise(d, v, 4.5, 0.55), tone(d, f, 0.3 * v, 5, "square", f * 0.6)) for d, v, f in ((0.17, 1.0, 520), (0.24, 0.8, 430))]
     write("cough", level(bark[0] + silence(0.07) + bark[1], 0.16))
+    # new ones go to the end: all of them share one random generator
+    write("slap", mix(noise(0.16, 0.9, 6, 0.75), tone(0.12, 210, 0.6, 5, end_freq=70)))
+    write("zap", [a * (0.35 + 0.65 * (int(i / 260) % 2)) for i, a in enumerate(mix(noise(0.5, 0.6, 2, 0.2), tone(0.5, 118, 0.6, 2, "square", 96)))])
     print("sounds written:", len(os.listdir(OUT)))
 
 
