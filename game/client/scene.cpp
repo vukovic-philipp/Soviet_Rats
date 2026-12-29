@@ -18,7 +18,7 @@ namespace rats::client {
             "foundation", "fence", "scrap_bin", "banner", "block",
             "truck_body", "truck_chute", "crane_body", "crane_house", "crane_leg", "crane_jack", "crane_barrel", "crane_piston",
             "boom_outer", "boom_1", "boom_2", "boom_3", "boom_4", "boom_head",
-            "digger_tracks", "digger_house", "digger_boom", "digger_stick", "digger_bucket", "wheel",
+            "digger_tracks", "digger_house", "digger_boom", "digger_stick", "digger_bucket", "digger_barrel", "digger_piston", "wheel",
             "beacon_base", "beacon_dome", "beacon_beam",
             "bureau", "bureau_desk", "bureau_stool", "bureau_banners", "bureau_carpet", "bureau_map", "bureau_cabinet", "bureau_table",
             "bureau_window", "bureau_door", "bureau_lamp", "bureau_screen",
@@ -304,6 +304,34 @@ namespace rats::client {
                 }
         }
 
+        // VEH-05: boom, stick and the hydraulic cylinders that move them. The numbers are those of
+        // art/vehicles/excavator.blend. `body` draws in the paint of the model.
+        template <class Body>
+        void draw_arm(Painter& p, const Vehicle& v, const Body& body) {
+            // two bones in the plane of the house; the elbow is always the upper one of the two that fit
+            constexpr float L1 = 2.3f, L2 = 2.0f;
+            const glm::quat house = v.rot * yaw_quat(v.swing);
+            const glm::vec3 root = ARM_PIVOT, wrist(0.0f, v.lift + 0.3f, -v.reach + 0.1f), to = wrist - root;
+            const float d = glm::clamp(glm::length(to), 0.4f, L1 + L2 - 0.02f);
+            const float bend = std::acos(glm::clamp((L1 * L1 + d * d - L2 * L2) / (2.0f * L1 * d), -1.0f, 1.0f));
+            const glm::quat boom = about(X, std::atan2(to.y, -to.z) + bend);
+            const glm::vec3 elbow = root + boom * glm::vec3(0, 0, -L1), fore = wrist - elbow;
+            const glm::quat stick = about(X, std::atan2(fore.y, -fore.z));      // not aim(): it turns over when the arm curls in
+            body("digger_boom", v.pos + house * root, house * boom);
+            body("digger_stick", v.pos + house * elbow, house * stick);
+
+            // a cylinder between two pins of the house; barrel and piston are 1 m long and overlap in every pose of the arm
+            const auto ram = [&](glm::vec3 low, glm::vec3 high, float barrel, float piston, float thick) {
+                const glm::quat along = house * aim(high - low), back = house * aim(low - high);
+                p.draw("digger_barrel", v.pos + house * low, along)->stretch = {thick, thick, barrel};
+                p.draw("digger_piston", v.pos + house * high, back)->stretch = {thick, thick, piston};
+            };
+            for (float x : {-0.2f, 0.2f}) ram({x, 0.82f, -0.98f}, root + boom * glm::vec3(x, 0.16f, -0.95f), 0.72f, 0.76f, 0.95f);
+            ram(root + boom * glm::vec3(0, 0.6f, -0.8f), elbow + stick * glm::vec3(0, 0.12f, 0.35f), 1.1f, 1.15f, 1.05f);
+            const glm::vec3 scoop(0.0f, v.lift, -v.reach);
+            ram(elbow + stick * glm::vec3(0, 0.24f, -0.35f), scoop + glm::vec3(0, 0.42f, -0.12f), 1.05f, 1.0f, 0.85f);
+        }
+
         // Chains from the hook to a load that hangs level.
         void draw_sling(Painter& p, const GameState& s, const Hoist& h) {
             const Prop* load = find_prop(s, h.attached);
@@ -407,16 +435,7 @@ namespace rats::client {
                     case VehicleKind::Digger: {
                         p.draw("digger_tracks", v.pos, v.rot);
                         body("digger_house", v.pos, house);
-                        // two-bone arm in the plane of the house
-                        constexpr float L1 = 2.3f, L2 = 2.0f;
-                        const glm::vec3 root = ARM_PIVOT, wrist(0.0f, v.lift + 0.3f, -v.reach + 0.1f);
-                        const glm::vec3 to = wrist - root;
-                        const float d = glm::clamp(glm::length(to), 0.4f, L1 + L2 - 0.02f);
-                        const float up = std::atan2(to.y, -to.z);
-                        const float bend = std::acos(glm::clamp((L1 * L1 + d * d - L2 * L2) / (2.0f * L1 * d), -1.0f, 1.0f));
-                        const glm::vec3 elbow = root + glm::vec3(0, std::sin(up + bend) * L1, -std::cos(up + bend) * L1);
-                        body("digger_boom", v.pos + house * root, house * about(X, up + bend));
-                        p.draw("digger_stick", v.pos + house * elbow, house * aim(wrist - elbow));
+                        draw_arm(p, v, body);
                         const glm::vec3 scoop = bucket_at(v);
                         p.draw("digger_bucket", scoop, house);
                         if (v.loads) p.draw(v.load == Kind::Sand ? "sand" : "gravel", scoop + glm::vec3(0, 0.05f, 0), house)->stretch = {1.5f, 1.1f, 1.2f};
