@@ -162,8 +162,16 @@ namespace rats {
             w.u8(uint8_t(c.to));
             w.u16(c.plug);
             w.u8(uint8_t(c.bends.size()));
-            for (const glm::vec3& b : c.bends) w.qvec(b);
+            for (const Bend& b : c.bends) {
+                w.qvec(b.pos);
+                w.u8(uint8_t(b.kind));
+                if (b.kind == BendKind::Auto) continue;
+                w.u16(b.on);
+                w.qvec(b.normal);
+            }
         }
+        w.u8(uint8_t(s.power.canals.size()));
+        for (const Canal& c : s.power.canals) { w.u16(c.panel); w.qvec(c.at); }
         w.i32(s.contract.id);
         w.f32(s.contract.time);
         w.u8(s.contract.done);
@@ -319,8 +327,22 @@ namespace rats {
             c.plug = r.u16();
             const int bends = r.u8();
             if (c.from < MAINS || c.from >= tune::MAX_LAMPS || c.to < LOOSE || c.to >= tune::MAX_LAMPS || bends > tune::CABLE_BENDS) return false;
-            for (int k = 0; k < bends && r.ok(); k++) c.bends.push_back(r.qvec());
+            for (int k = 0; k < bends && r.ok(); k++) {
+                Bend b;
+                b.pos = r.qvec();
+                b.kind = BendKind(std::min<uint8_t>(r.u8(), uint8_t(BendKind::Count) - 1));
+                if (b.kind != BendKind::Auto) { b.on = r.u16(); b.normal = r.qvec(); }
+                c.bends.push_back(b);
+            }
             s.power.cables.push_back(std::move(c));
+        }
+        const int canals = r.u8();
+        if (canals > tune::MAX_CANALS) return false;
+        for (int i = 0; i < canals && r.ok(); i++) {
+            Canal c;
+            c.panel = r.u16();
+            c.at = r.qvec();
+            s.power.canals.push_back(c);
         }
         s.contract.id = r.i32();
         s.contract.time = r.f32();

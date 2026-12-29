@@ -161,7 +161,7 @@ namespace rats {
                     p.fallen = l.number(0, 1);
                     p.home = l.point();
                     if ((p.prop.kind != Kind::Bucket || p.prop.content == Content::Mortar) && (p.prop.kind != Kind::Trowel || p.prop.content != Content::Mortar)) p.prop.content = Content::Empty;
-                    if (p.prop.kind != Kind::Trowel) p.prop.flags = 0;
+                    if (p.prop.kind != Kind::Trowel && p.prop.kind != Kind::Plug) p.prop.flags = 0;
                     if (out->props.size() >= MAX_SAVED_PROPS) return false;
                     for (const SavedProp& other : out->props) if (other.prop.id == p.prop.id) return false;
                     out->props.push_back(p);
@@ -188,9 +188,24 @@ namespace rats {
                     c.to = int8_t(l.number(LOOSE, MAX_LAMPS - 1));
                     c.plug = uint16_t(l.number(0, 65535));
                     c.bends.resize(size_t(l.number(0, CABLE_BENDS)));
-                    for (glm::vec3& b : c.bends) b = l.point();
+                    for (Bend& b : c.bends) b.pos = l.point();
                     if (out->power.cables.size() >= size_t(MAX_CABLES)) return false;
                     out->power.cables.push_back(c);
+                } else if (word == "fixed") {                 // which bends of the cable above are pins and canals
+                    if (out->power.cables.empty()) return false;
+                    std::vector<Bend>& bends = out->power.cables.back().bends;
+                    const int which = l.number(0, CABLE_BENDS - 1);
+                    if (which >= int(bends.size())) return false;
+                    Bend& b = bends[size_t(which)];
+                    b.kind = BendKind(l.number(1, int(BendKind::Count) - 1));
+                    b.on = uint16_t(l.number(0, 65535));
+                    b.normal = l.point();
+                } else if (word == "canal") {
+                    Canal c;
+                    c.panel = uint16_t(l.number(1, 65535));
+                    c.at = l.point();
+                    if (out->power.canals.size() >= size_t(MAX_CANALS)) return false;
+                    out->power.canals.push_back(c);
                 } else if (word == "mold") {
                     SavedMold& m = out->molds[l.number(0, MOLDS - 1)];
                     m.prop = l.number(1, 65535);
@@ -276,7 +291,19 @@ namespace rats {
         if (!contract_of(s).lamps.empty()) out << "power " << s.power.on << ' ' << s.power.hung << '\n';
         for (const Cable& cable : s.power.cables) {
             out << "cable " << int(cable.from) << ' ' << int(cable.to) << ' ' << cable.plug << ' ' << cable.bends.size();
-            for (const glm::vec3& b : cable.bends) point(b);
+            for (const Bend& b : cable.bends) point(b.pos);
+            out << '\n';
+            for (size_t i = 0; i < cable.bends.size(); i++) {
+                const Bend& b = cable.bends[i];
+                if (b.kind == BendKind::Auto) continue;
+                out << "fixed " << i << ' ' << int(b.kind) << ' ' << b.on;
+                point(b.normal);
+                out << '\n';
+            }
+        }
+        for (const Canal& canal : s.power.canals) {
+            out << "canal " << canal.panel;
+            point(canal.at);
             out << '\n';
         }
         for (int i = 0; i < load.molds + load.wide; i++) {
@@ -355,7 +382,7 @@ namespace rats {
             sim->bodies[prop.id].fallen = p.fallen;
         }
         for (const SavedProp& p : in.props)
-            if (p.prop.flags & PropHung) hang(sim, *find_prop(s, p.prop.id), HOOK_REACH);
+            if ((p.prop.flags & PropHung) && p.prop.kind == Kind::Trowel) hang(sim, *find_prop(s, p.prop.id), HOOK_REACH);
         // the building; a wide part is named by both of its slots
         for (const auto& [slot, what] : in.slots) {
             if (slot >= int(s.slots.size()) || s.slots[size_t(slot)].prop) continue;
@@ -389,8 +416,32 @@ namespace rats {
             if (!lamps || !there(cable.from) || (loose ? !plug || plug->kind != Kind::Plug || cable_of(s, plug->id) : !there(cable.to) || cable.to == cable.from)) continue;
             if (!loose) cable.plug = 0;
             else cable.seen = plug->pos + plug->rot * PLUG_TAIL;
+            // canals come in pairs and only in panels that are built in
+            for (size_t i = 0; i < cable.bends.size(); i++) {
+                Bend& b = cable.bends[i];
+                const Prop* panel = find_prop(s, b.on);
+                const bool stands = panel && (panel->flags & PropSlotted);
+                if (b.kind == BendKind::Pinned && b.on && !stands) b = {b.pos};
+                if (b.kind != BendKind::Canal) continue;
+                if (stands && i + 1 < cable.bends.size() && cable.bends[i + 1].kind == BendKind::Canal && cable.bends[i + 1].on == b.on) i++;
+                else b = {b.pos};
+            }
             s.power.cables.push_back(cable);
+            for (const SavedProp& p : in.props) {              // still sticks out of a canal
+                if (!loose || p.prop.id != cable.plug || !(p.prop.flags & PropHung) || cable.bends.empty() || cable.bends.back().kind != BendKind::Canal) continue;
+                Prop* end = find_prop(s, cable.plug);
+                end->flags |= PropHung;
+                rebuild_body(sim, *end);
+            }
         }
+        for (const Canal& canal : in.power.canals) {
+            const Prop* panel = find_prop(s, canal.panel);
+            const glm::vec3 half = panel ? prop_half_extents(panel->kind) : glm::vec3(0.0f);
+            if (lamps && panel && is_panel(panel->kind) && glm::all(glm::lessThan(glm::abs(canal.at), half + 0.01f))) s.power.canals.push_back(canal);
+        }
+        bool drill = false;
+        for (const Prop& p : s.props) drill = drill || p.kind == Kind::Drill;
+        if (lamps && !drill) sim_spawn_prop(sim, Kind::Drill, drill_spot(contract_of(s)), yaw_quat(power_place(contract_of(s)).yaw));     // saved before there was one
         std::vector<uint16_t> ends;
         for (const Prop& p : s.props) if (p.kind == Kind::Plug && !cable_of(s, p.id)) ends.push_back(p.id);
         for (uint16_t id : ends) sim_remove_prop(sim, id);

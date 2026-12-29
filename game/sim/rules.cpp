@@ -142,6 +142,7 @@ namespace rats {
             case Kind::Tub: return {{{0, 0, 0}, TUB_HALF}};
             case Kind::Lamp: return {{{0, 0, 0}, {0.16f, 0.17f, 0.16f}}};
             case Kind::Plug: return {{{0, 0, 0}, {0.05f, 0.05f, 0.1f}}};
+            case Kind::Drill: return {{{0, 0, -0.02f}, {0.06f, 0.14f, 0.22f}}};
             case Kind::PanelWall: return {{{0, 0, 0}, {hw, hh, ht}}};
             case Kind::PanelDoor:                              // opening 1.0 x 1.55
                 return {{{-0.85f, 0, 0}, {0.35f, hh, ht}}, {{0.85f, 0, 0}, {0.35f, hh, ht}},
@@ -184,6 +185,7 @@ namespace rats {
             case Kind::Tub: return 18.0f;
             case Kind::Lamp: return 2.0f;
             case Kind::Plug: return 0.8f;
+            case Kind::Drill: return 2.5f;
             case Kind::Mold: return MOLD_MASS;
             case Kind::MoldWide: return MOLD_MASS * 2.0f;
             default: return is_wide(k) ? PANEL_MASS * 2.0f : PANEL_MASS;
@@ -199,7 +201,7 @@ namespace rats {
     const char* prop_model(Kind k) {
         static const char* names[] = {"sack", "sand", "gravel", "rebar", "bucket", "trowel",
                                       "panel_wall", "panel_window", "panel_door", "panel_slab",
-                                      "panel_wall2", "panel_window2", "panel_door2", "panel_slab2", "mold", "mold2", "mortar_tub", "site_lamp", "cable_plug"};
+                                      "panel_wall2", "panel_window2", "panel_door2", "panel_slab2", "mold", "mold2", "mortar_tub", "site_lamp", "cable_plug", "drill"};
         return k < Kind::Count ? names[int(k)] : "sack";
     }
 
@@ -230,7 +232,7 @@ namespace rats {
     const char* kind_name(Kind k) {
         static const char* names[] = {"cement sack", "sand", "gravel", "rebar", "bucket", "trowel",
                                       "wall panel", "window panel", "door panel", "floor slab",
-                                      "wide wall", "double window", "double door", "wide slab", "mold", "wide mold", "mortar tub", "lamp", "cable plug"};
+                                      "wide wall", "double window", "double door", "wide slab", "mold", "wide mold", "mortar tub", "lamp", "cable plug", "drill"};
         return k < Kind::Count ? names[int(k)] : "thing";
     }
 
@@ -246,24 +248,25 @@ namespace rats {
             return best;
         }
 
-        // Distance along the ray to the first of the boxes, or -1.
-        float ray_boxes(const std::vector<BoxPart>& parts, glm::vec3 o, glm::vec3 d, float limit) {
-            float best = -1.0f;
-            for (const BoxPart& b : parts) {
-                float lo = 0.0f, hi = limit;
-                bool hit = true;
-                for (int k = 0; k < 3 && hit; k++) {
-                    const float from = o[k] - b.center[k];
-                    if (std::fabs(d[k]) < 1e-6f) { hit = std::fabs(from) <= b.half[k]; continue; }
-                    const float a = (-b.half[k] - from) / d[k], c = (b.half[k] - from) / d[k];
-                    lo = std::max(lo, std::min(a, c));
-                    hi = std::min(hi, std::max(a, c));
-                    hit = lo <= hi;
-                }
-                if (hit && (best < 0.0f || lo < best)) best = lo;
+    }
+
+    // Distance along the ray to the first of the boxes, or -1.
+    float ray_boxes(const std::vector<BoxPart>& parts, glm::vec3 o, glm::vec3 d, float limit) {
+        float best = -1.0f;
+        for (const BoxPart& b : parts) {
+            float lo = 0.0f, hi = limit;
+            bool hit = true;
+            for (int k = 0; k < 3 && hit; k++) {
+                const float from = o[k] - b.center[k];
+                if (std::fabs(d[k]) < 1e-6f) { hit = std::fabs(from) <= b.half[k]; continue; }
+                const float a = (-b.half[k] - from) / d[k], c = (b.half[k] - from) / d[k];
+                lo = std::max(lo, std::min(a, c));
+                hi = std::min(hi, std::max(a, c));
+                hit = lo <= hi;
             }
-            return best;
+            if (hit && (best < 0.0f || lo < best)) best = lo;
         }
+        return best;
     }
 
     glm::vec3 closest_point(const Prop& prop, glm::vec3 p) {
@@ -605,13 +608,28 @@ namespace rats {
                 else if (cable && (end == MAINS || end == cable->from)) consider(Act::WindUp, end, at, REACH * 0.7f);
             };
             if (std::fabs(place.post.y - p.pos.y) < 2.0f) {
-                consider(Act::MainSwitch, 0, place.post, REACH);
+                if (!cable) consider(Act::MainSwitch, 0, place.post, REACH);
                 if (!held) consider(Act::TakeLamp, 0, place.crate, REACH);
                 socket(MAINS, place.drum);
             }
             for (int i = 0; i < int(c.lamps.size()); i++) {
                 const float above = lamp_spot(c, i).y - p.pos.y;       // on this floor, not under the paws
                 if (lamp_hung(s, i) && above > -0.2f && above < 2.2f) socket(i, lamp_spot(c, i));
+            }
+            // what is right under the crosshair comes first
+            if (Canal unused; held && held->kind == Kind::Drill && aimed_canal(s, player, &unused)) return {Act::Drill, 0};
+            if (cable && best.act != Act::PlugIn) {
+                const glm::vec3 eye = eye_of(p), dir = look_dir(p.yaw, p.pitch);
+                float nearest = 0.25f;
+                for (int i = 0; i < int(s.power.canals.size()); i++) {
+                    const Prop* panel = find_prop(s, s.power.canals[size_t(i)].panel);
+                    if (!panel || !(panel->flags & PropSlotted)) continue;
+                    const glm::vec3 d = canal_end(*panel, s.power.canals[size_t(i)], canal_side(*panel, eye)) - eye;
+                    const float along = glm::dot(d, dir), off = glm::length(d - dir * along);
+                    if (along < 0.0f || glm::length(d) > PIN_REACH || off > nearest) continue;
+                    nearest = off;
+                    best = {Act::Feed, i};
+                }
             }
         }
         return best;

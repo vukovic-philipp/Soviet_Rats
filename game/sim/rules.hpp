@@ -70,6 +70,7 @@ namespace rats {
     uint32_t make_prop_body(physics::World* w, const Prop& prop, physics::BodyType type);
     glm::vec3 prop_half_extents(Kind k);
     const char* kind_name(Kind k);
+    float ray_boxes(const std::vector<physics::BoxPart>& parts, glm::vec3 o, glm::vec3 d, float limit);   // distance, or -1
     // Point of the thing closest to p (world space). Openings in panels are open.
     glm::vec3 closest_point(const Prop& prop, glm::vec3 p);
 
@@ -114,6 +115,15 @@ namespace rats {
     bool can_plug(const GameState& s, const Cable& c, int end);
     std::vector<glm::vec3> cable_path(const GameState& s, const Cable& c);
     float cable_left(const GameState& s, const Cable& c);
+    glm::vec3 drill_spot(const Contract& c);
+    // Where a rat's look meets something that never moves, and which way that faces. Things, rats and vehicles are looked past.
+    bool aimed_surface(physics::World* w, const Player& p, float reach, glm::vec3* pos, glm::vec3* normal);
+    // ELE-10: the canal the drill in a rat's paws would make; false if there is no panel, no room, or already one.
+    bool aimed_canal(const GameState& s, int player, Canal* out);
+    glm::vec3 canal_axis(const Prop& panel);                                 // world space, from side 0 to side 1
+    glm::vec3 canal_end(const Prop& panel, const Canal& canal, int side);
+    int canal_side(const Prop& panel, glm::vec3 eye);
+    int cable_at(const GameState& s, int lamp);       // the one that can be pulled out there, or -1
 
     // --- vehicles ---------------------------------------------------------------------------------
     // Body origin: on the ground between the wheels. Forward is local -Z.
@@ -242,12 +252,12 @@ namespace rats {
     enum class Act : uint8_t {
         None, TakeCement, TakeSand, TakeGravel, TakeRebar, FillWater, StartMixer, FillConcrete,
         MoldType, Demold, Steam, Scoop, Drive, Computer, LockedDoor, Cigarette,
-        TakeLamp, TakeCable, PlugIn, WindUp, MainSwitch
+        TakeLamp, TakeCable, PlugIn, WindUp, MainSwitch, Drill, Feed
     };
 
     struct Interaction {
         Act act = Act::None;
-        int index = 0;              // mold, slot, vehicle or brand; cables: MAINS or the lamp
+        int index = 0;              // mold, slot, vehicle or brand; cables: MAINS or the lamp; Feed: canal
     };
 
     Interaction find_interaction(const GameState& s, int player);

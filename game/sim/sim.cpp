@@ -204,7 +204,7 @@ namespace rats {
                     const float gain = 14.0f / (1.0f + share / 25.0f);
                     pull.target = clamp_length(d * gain, 5.0f) + p.vel * (share < 40.0f ? 0.9f : 0.5f);
                     pull.limit = RAT_CARRY_FORCE * DT;
-                    if (wrist == 0.0f) pose = yaw_quat(p.yaw) * rt.pose;
+                    if (wrist == 0.0f) pose = yaw_quat(p.yaw) * (prop.kind == Kind::Drill ? glm::angleAxis(p.pitch, glm::vec3(1, 0, 0)) : glm::quat(1, 0, 0, 0)) * rt.pose;
                     wrist += is_heavy(prop.kind) ? RAT_WRIST_PANEL : RAT_WRIST;
                     count++;
                 }
@@ -468,6 +468,8 @@ namespace rats {
                 case Act::PlugIn:
                 case Act::WindUp: cable_use(sim, player, it.index); break;
                 case Act::MainSwitch: power_switch(sim); break;
+                case Act::Feed: cable_feed(sim, player, it.index); break;
+                case Act::Drill:                     // held, see stations()
                 case Act::Cigarette:
                     p.smokes = Brand(it.index);
                     p.burns = CIGARETTE_SECONDS;
@@ -614,9 +616,13 @@ namespace rats {
             for (int i = 0; i < MAX_PLAYERS; i++) {
                 Player& p = s.players[i];
                 p.flags &= uint8_t(~PlayerUsing);
+                Prop* drill = p.active ? find_prop(s, p.held) : nullptr;
+                if (drill && drill->kind != Kind::Drill) drill = nullptr;
+                if (drill && !(sim->players[i].input.buttons & BtnUse)) drill->quality = 0.0f;
                 if (!p.active || !(sim->players[i].input.buttons & BtnUse)) continue;
                 const Interaction it = find_interaction(s, i);
                 if (it.act == Act::Steam) { s.steam[it.index] = true; p.flags |= PlayerUsing; }
+                if (it.act == Act::Drill && drill_run(sim, i)) p.flags |= PlayerUsing;
             }
 
             for (int m = 0; m < MOLDS; m++) {
@@ -751,6 +757,7 @@ namespace rats {
             for (int i = 0; i < s.loadout.trowels; i++)
                 hang(sim, *find_prop(sim->state, sim_spawn_prop(sim, Kind::Trowel, hook_at(base, i))), 0.1f);
             tub_fill(sim);
+            if (!c.lamps.empty()) sim_spawn_prop(sim, Kind::Drill, drill_spot(c), yaw_quat(power_place(c).yaw));
             return true;
         }
 
@@ -888,8 +895,13 @@ namespace rats {
                             if (const uint16_t id = find_grab_target(s, i, &grip)) grab(sim, i, id, grip);
                         }
                     }
-                    if (pressed[PressThrow] && p.held && !fling(sim, i)) release(sim, i, true);
-                    if (pressed[PressRotate] && p.held) rt.pose = glm::angleAxis(glm::half_pi<float>(), Y_AXIS) * rt.pose;
+                    const bool plug = p.held && cable_of(s, p.held);               // ELE-09
+                    if (pressed[PressThrow] && plug) cable_pin(sim, i);
+                    else if (pressed[PressThrow] && p.held && !fling(sim, i)) release(sim, i, true);
+                    if (pressed[PressRotate] && plug) cable_unpin(sim, i);
+                    else if (pressed[PressRotate] && !p.held) {
+                        if (const Interaction at = find_interaction(s, i); at.act == Act::TakeCable && at.index >= 0) cable_unplug(sim, i, at.index);
+                    } else if (pressed[PressRotate] && p.held) rt.pose = glm::angleAxis(glm::half_pi<float>(), Y_AXIS) * rt.pose;
                     if (pressed[PressUse]) use(sim, i);
                 }
             }

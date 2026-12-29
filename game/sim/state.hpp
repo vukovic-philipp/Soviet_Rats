@@ -18,6 +18,7 @@ namespace rats {
         Mold, MoldWide,
         Tub,                                                  // ASM-11: mortar
         Lamp, Plug,                                           // ELE: Plug is the loose end of a cable
+        Drill,
         Count
     };
     inline bool is_panel(Kind k) { return k >= Kind::PanelWall && k <= Kind::PanelSlab2; }
@@ -29,7 +30,7 @@ namespace rats {
     inline Kind narrow(Kind k) { return is_panel(k) && is_wide(k) ? Kind(int(k) - PANEL_KINDS) : k; }
     inline Kind widened(Kind k) { return is_panel(k) && !is_wide(k) ? Kind(int(k) + PANEL_KINDS) : k; }
     inline bool is_heavy(Kind k) { return is_panel(k) || is_mold(k); }
-    inline bool is_tool(Kind k) { return k == Kind::Bucket || k == Kind::Trowel || k == Kind::Tub; }
+    inline bool is_tool(Kind k) { return k == Kind::Bucket || k == Kind::Trowel || k == Kind::Tub || k == Kind::Drill; }
 
     enum class Content : uint8_t { Empty, Water, Concrete, Mortar };   // bucket; Mortar: trowel
 
@@ -41,7 +42,7 @@ namespace rats {
         glm::vec3 pos{0.0f};
         glm::quat rot{1.0f, 0.0f, 0.0f, 0.0f};
         Content content = Content::Empty;
-        float quality = 0.0f;      // concrete bucket: mix quality; panel: panel quality; trowel: how full
+        float quality = 0.0f;      // concrete bucket: mix quality; panel: panel quality; trowel: how full; drill: how deep
         uint8_t flags = 0;
     };
 
@@ -143,16 +144,26 @@ namespace rats {
 
     // ELE: the ends of a cable are the mains, a lamp (its number) or, for `to`, a plug lying or carried around.
     constexpr int8_t MAINS = -1, LOOSE = -2;
+    // Auto: laid by itself round a corner. Pinned: by a rat. Canal: one end of a drilled canal, they come in pairs.
+    enum class BendKind : uint8_t { Auto, Pinned, Canal, Count };
+    struct Bend {
+        glm::vec3 pos{0.0f};
+        BendKind kind = BendKind::Auto;
+        uint16_t on = 0;           // the panel it is fixed to, 0 = something that never falls
+        glm::vec3 normal{0.0f, 1.0f, 0.0f};      // of the wall under a pin
+    };
+    struct Canal { uint16_t panel = 0; glm::vec3 at{0.0f}; };      // ELE-10: in the middle of the panel, in its local space
     struct Cable {
         int8_t from = MAINS, to = LOOSE;
         uint16_t plug = 0;         // the thing at the loose end
-        std::vector<glm::vec3> bends;
+        std::vector<Bend> bends;
         glm::vec3 seen{0.0f};      // host only: where the loose end last was in sight of the last bend
     };
     struct Power {
         bool on = false;           // the main switch
         uint16_t hung = 0;         // a bit per lamp of the contract that is under its ceiling
         std::vector<Cable> cables;
+        std::vector<Canal> canals;
     };
 
     struct ContractState {

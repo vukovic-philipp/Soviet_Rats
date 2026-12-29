@@ -83,7 +83,7 @@ int main(int argc, char** argv) {
         const struct { const char* view; int level; } levels[] = {
             {"dacha", 4}, {"bureau", rats::BUREAU}, {"computer", rats::BUREAU}, {"contracts", rats::BUREAU}, {"paper", rats::BUREAU}, {"packing", rats::BUREAU}, {"machines", rats::BUREAU},
             {"pool", rats::BUREAU}, {"shop", rats::BUREAU}, {"signed", rats::BUREAU}, {"wide", 13},
-            {"tundra", 8}, {"steppe", 11}, {"giant", 10}, {"climb", 10}, {"crash", 10}, {"lamps", 15}, {"cables", 15}, {"plug", 15},
+            {"tundra", 8}, {"steppe", 11}, {"giant", 10}, {"climb", 10}, {"crash", 10}, {"lamps", 15}, {"cables", 15}, {"plug", 15}, {"canal", 15}, {"drill", 15},
             {"order", rats::offer(5, rats::Category::Giant, 2)}, {"order2", rats::offer(5, rats::Category::Medium, 3)}};
         o.level = 2;
         for (const auto& l : levels) if (o.view == l.view) o.level = l.level;

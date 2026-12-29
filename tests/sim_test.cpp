@@ -1911,6 +1911,162 @@ namespace {
         CHECK(take() && power.cables.size() == size_t(tune::LOOSE_CABLES) + 1 && !find_prop(y.s(), oldest));       // never stuck without one
     }
 
+    void test_pins_and_canals() {   // ELE-09, ELE-10
+        Yard y(14);
+        const Contract& c = contract_of(y.s());
+        build(y, 0, int(c.slots.size()), true);
+        hang_lamps(y);
+        y.s().ledger.board = 3;
+        Power& power = y.s().power;
+        const Player& me = y.s().players[0];
+        uint16_t wall = 0;
+        for (size_t i = 0; i < c.slots.size(); i++) if (c.slots[i].kind == Kind::PanelWall) wall = y.s().slots[i].prop;
+        CHECK(wall != 0);
+        if (!wall) return;
+        const glm::vec3 mid = find_prop(y.s(), wall)->pos, axis = canal_axis(*find_prop(y.s(), wall));
+        const glm::vec3 out = glm::dot(mid - c.site, axis) > 0.0f ? axis : -axis, along = glm::cross(out, glm::vec3(0, 1, 0));
+        const glm::vec3 front = mid * glm::vec3(1, 0, 1) + glm::vec3(0, c.site.y, 0) + out * 1.4f, inside = front - out * 2.6f;
+        const auto at = [&](glm::vec3 feet, glm::vec3 target) { y.stand(feet, 0.0f); y.look_at(target); y.run(0.3f); y.look_at(target); };
+
+        // the drill waits by the crate
+        const uint16_t drill = y.first(Kind::Drill);
+        CHECK(drill && glm::distance(find_prop(y.s(), drill)->pos, drill_spot(c)) < 0.6f);
+        sim_move_prop(&y.sim, drill, front + along * 0.8f + glm::vec3(0, 0.4f, 0));
+        y.run(0.5f);
+        y.stand(front, 0.0f);
+        y.grab(drill);
+        const glm::vec3 hole = mid + along * 0.4f + glm::vec3(0, 0.1f, 0);
+        at(front, hole);
+        CHECK(find_interaction(y.s(), 0).act == Act::Drill);
+        y.in[0].buttons = BtnUse;
+        y.run(tune::DRILL_SECONDS * 0.5f);
+        CHECK(power.canals.empty() && (me.flags & PlayerUsing) && find_prop(y.s(), drill)->quality > 0.3f);
+        y.in[0].buttons = 0;
+        y.run(0.1f);
+        CHECK(find_prop(y.s(), drill)->quality == 0.0f);      // let go: from the start
+        y.in[0].buttons = BtnUse;
+        y.run(tune::DRILL_SECONDS + 0.2f);
+        y.in[0].buttons = 0;
+        CHECK(power.canals.size() == 1 && power.canals[0].panel == wall);
+        CHECK(find_interaction(y.s(), 0).act != Act::Drill);  // there is one already
+        y.look_at(front + glm::vec3(0, -1, 0));
+        CHECK(find_interaction(y.s(), 0).act != Act::Drill);  // not the ground
+        y.press(PressGrab);
+        sim_move_prop(&y.sim, drill, {-14, 1, 14});
+
+        face(y, power_place(c).drum);
+        y.press(PressUse);
+        const uint16_t plug = me.held;
+        CHECK(plug != 0);
+        face(y, power_place(c).post);
+        CHECK(find_interaction(y.s(), 0).act != Act::MainSwitch);     // would only hurt itself
+        const Cable& cable = power.cables[0];
+        // pinned where the rat looks, and it stays there wherever the rat goes
+        const auto pins = [&] { return std::count_if(cable.bends.begin(), cable.bends.end(), [](const Bend& b) { return b.kind == BendKind::Pinned; }); };
+        const glm::vec3 pin = mid - along * 0.5f + glm::vec3(0, 0.3f, 0);
+        at(front, pin);
+        y.press(PressThrow);
+        CHECK(me.held == plug && pins() == 1 && cable.bends.back().kind == BendKind::Pinned && cable.bends.back().on == wall);
+        const glm::vec3 pinned = cable.bends.back().pos;
+        CHECK(glm::distance(pinned, pin) < 0.25f && glm::dot(cable.bends.back().normal, out) > 0.98f);
+        walk(y, front + out * 1.5f + along * 1.5f);
+        walk(y, front);
+        CHECK(pins() == 1 && glm::distance(cable.bends.back().pos, pinned) < 1e-4f);
+        // not into the air
+        y.look_at(front + out * 5.0f + glm::vec3(0, 6, 0));
+        y.press(PressThrow);
+        CHECK(pins() == 1 && me.held == plug);
+        // off again, and on again
+        y.press(PressRotate);
+        y.run(0.3f);
+        CHECK(pins() == 0 && cable.bends.empty());            // nothing in the way: straight to the paw
+        at(front, pin);
+        y.press(PressThrow);
+        CHECK(pins() == 1);
+
+        // through the wall
+        at(front, hole);
+        CHECK(find_interaction(y.s(), 0).act == Act::Feed);
+        y.press(PressUse);
+        CHECK(me.held == 0 && cable.bends.size() == 3 && cable.bends[2].kind == BendKind::Canal && (find_prop(y.s(), plug)->flags & PropHung));
+        CHECK(glm::dot(find_prop(y.s(), plug)->pos - mid, out) < 0.0f);
+        y.run(1.0f);
+        {
+            const std::string text = save_write(y.sim, {"x", 1, 0.0});
+            Sim again;
+            Playthrough info;
+            CHECK(save_read(&again, text, &info));
+            const Power& p = again.state.power;
+            CHECK(p.canals.size() == 1 && p.cables.size() == 1 && p.cables[0].bends.size() == 3 && p.cables[0].bends[0].kind == BendKind::Pinned && p.cables[0].bends[0].on == wall);
+            CHECK(find_prop(again.state, plug) && (find_prop(again.state, plug)->flags & PropHung));
+            CHECK(save_write(again, {"x", 1, 0.0}) == text);
+            sim_destroy(&again);
+            const auto with = [&](const std::string& line) { return std::string(text).insert(text.find("cable "), line); };
+            for (const char* bad : {"canal 0 0 0 0\n", "canal 1 nan 0 0\n", "cable 0 1 0 0\nfixed 0 1 0 0 1 0\n"}) CHECK(!save_read(&again, with(bad), &info));
+            CHECK(save_read(&again, with("canal 4242 0 0 0\n"), &info) && again.state.power.canals.size() == 1);
+            sim_destroy(&again);
+        }
+        // taken on the other side and brought to the lamp
+        y.stand(inside, 0.0f);
+        y.grab(plug);
+        CHECK(!(find_prop(y.s(), plug)->flags & PropHung) && cable.bends.size() == 3);
+        at(c.site + glm::vec3(0, 0, 0.5f), lamp_spot(c, 0));
+        CHECK(find_interaction(y.s(), 0).act == Act::PlugIn);
+        y.press(PressUse);
+        CHECK(cable.to == 0 && joined(y.s(), MAINS, 0));
+
+        // pulled out again, and back through the wall
+        CHECK(cable_at(y.s(), 0) == 0);
+        y.press(PressRotate);
+        const uint16_t end = me.held;
+        CHECK(end && cable.to == LOOSE && cable.plug == end && power.cables.size() == 1);
+        at(inside, hole);
+        y.press(PressRotate);
+        CHECK(me.held == 0 && cable.bends.size() == 1 && glm::dot(find_prop(y.s(), end)->pos - mid, out) > 0.0f);
+
+        // the wall falls: canal and pin go with it, the plug drops
+        for (SlotState& slot : y.s().slots) if (slot.prop == wall) slot = SlotState{};
+        find_prop(y.s(), wall)->flags = 0;
+        rats::detail::rebuild_body(&y.sim, *find_prop(y.s(), wall));
+        sim_move_prop(&y.sim, wall, {-12, 1, 12});
+        y.run(1.0f);
+        CHECK(power.canals.size() == 1 && pins() == 0 && find_prop(y.s(), end) && !(find_prop(y.s(), end)->flags & PropHung));
+    }
+
+    // ELE-10: walls, ceilings; not through windows or the foundation. Every canal ends in the open on both sides.
+    void test_where_canals_go() {
+        Yard y(15);
+        const Contract& c = contract_of(y.s());
+        build(y, 0, int(c.slots.size()), true);
+        const uint16_t drill = y.first(Kind::Drill);
+        y.stand(find_prop(y.s(), drill)->pos * glm::vec3(1, 0, 1) - glm::vec3(1.0f, 0, 0), EAST);
+        y.grab(drill);
+        int solid = 0, open = 0, up = 0;
+        Player& me = y.s().players[0];
+        for (const Slot& slot : c.slots) {
+            if (is_slab(slot.kind) && slot.storey == 0) {
+                me.pos = slot.pos + glm::vec3(0.5f, -1.8f, 0.4f);
+                me.pitch = 1.5f;
+                Canal canal;
+                up += aimed_canal(y.s(), 0, &canal);
+            }
+            if (is_slab(slot.kind)) continue;
+            const glm::vec3 axis = yaw_quat(slot.yaw) * glm::vec3(0, 0, 1), side = yaw_quat(slot.yaw) * glm::vec3(1, 0, 0);
+            for (int i = -9; i <= 9; i++) {
+                me.pos = slot.pos + axis * 1.0f + side * (float(i) * 0.1f);
+                me.pos.y += slot.pos.y - eye_of(me).y;
+                me.yaw = slot.yaw;
+                me.pitch = 0.0f;
+                Canal canal;
+                if (!aimed_canal(y.s(), 0, &canal)) { open++; continue; }
+                solid++;
+                const Prop& panel = *find_prop(y.s(), canal.panel);
+                CHECK(glm::distance(canal_end(panel, canal, 0), canal_end(panel, canal, 1)) > tune::PANEL_T);
+            }
+        }
+        CHECK(up > 0 && solid > 20 && open > 20);
+    }
+
     void test_cable_has_an_end() {   // ELE-04
         Yard y(15);
         const PowerPlace place = power_place(contract_of(y.s()));
@@ -2447,7 +2603,7 @@ namespace {
         hang_lamps(y);
         const glm::vec3 lies = power_place(c).drum + glm::vec3(-3, 0.1f, 2);
         const uint16_t plug = sim_spawn_prop(&y.sim, Kind::Plug, lies);
-        y.s().power.cables = {{MAINS, 0, 0, {{1, 1, 1}, {2, 1, 3}}, {}}, {0, 2, 0, {}, {}}, {MAINS, LOOSE, plug, {}, lies}};
+        y.s().power.cables = {{MAINS, 0, 0, {{{1, 1, 1}}, {{2, 1, 3}}}, {}}, {0, 2, 0, {}, {}}, {MAINS, LOOSE, plug, {}, lies}};
         y.s().power.on = true;
         y.run(0.5f);
         CHECK(lamps_lit(y.s()) == 2);
@@ -2457,7 +2613,7 @@ namespace {
         CHECK(save_read(&again, text, &info));
         const Power& p = again.state.power;
         CHECK(p.on && p.hung == 15 && p.cables.size() == 3 && lamps_lit(again.state) == 2);
-        CHECK(p.cables[0].bends.size() == 2 && glm::distance(p.cables[0].bends[1], {2, 1, 3}) < 1e-4f && p.cables[2].plug == plug);
+        CHECK(p.cables[0].bends.size() == 2 && glm::distance(p.cables[0].bends[1].pos, {2, 1, 3}) < 1e-4f && p.cables[2].plug == plug);
         CHECK(save_write(again, {"x", 1, 0.0}) == text);
         sim_destroy(&again);
         // nonsense is left out or refused, never loaded
@@ -2625,7 +2781,7 @@ int main(int argc, char** argv) {
         T(test_mixing), T(test_digger_and_truck), T(test_mobile_crane), T(test_boom_clears_the_cab), T(test_contracts_and_scoring),
         T(test_crane_drags_what_it_hooks_at_one_side), T(test_walk_and_jump), T(test_respawn), T(test_grab_carry_throw),
         T(test_things_hang_from_where_they_are_held), T(test_panel_needs_two), T(test_dispenser_and_scrap), T(test_debris_container), T(test_vehicles_wait_at_the_container), T(test_tool_rack), T(test_cigarettes), T(test_smoking_too_much), T(test_site_fence),
-        T(test_snap_and_order), T(test_mortar_and_loose_panels), T(test_mortar_tub), T(test_mortar_in_the_face), T(test_joints), T(test_a_lamp_from_crate_to_light), T(test_shocks_and_cables), T(test_cable_has_an_end), T(test_power_places), T(test_cables_reach), T(test_saved_cables), T(test_knockdown), T(test_players_come_and_go),
+        T(test_snap_and_order), T(test_mortar_and_loose_panels), T(test_mortar_tub), T(test_mortar_in_the_face), T(test_joints), T(test_a_lamp_from_crate_to_light), T(test_shocks_and_cables), T(test_pins_and_canals), T(test_where_canals_go), T(test_cable_has_an_end), T(test_power_places), T(test_cables_reach), T(test_saved_cables), T(test_knockdown), T(test_players_come_and_go),
         T(test_wide_parts), T(test_loadout), T(test_motor_shop), T(test_saves), T(test_damaged_saves),
         T(test_terrain), T(test_run_over), T(test_seats), T(test_bridge), T(test_site_road), T(test_beacons), T(test_horns), T(test_mold_on_the_truck), T(test_mobile_molds),
         T(test_loading_the_truck_by_paw), T(test_hitboxes_match_the_models),

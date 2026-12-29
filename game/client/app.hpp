@@ -134,7 +134,7 @@ namespace rats::client {
         double tap_opened = -100.0;        // on our clock: when somebody last filled a bucket
         audio::Audio audio;
         std::vector<int> sounds;
-        int loop_mixer = -1, loop_steam = -1, loop_crane = -1, loop_roll = -1, loop_tracks = -1, loop_reverse = -1, loop_ambient = -1;
+        int loop_mixer = -1, loop_steam = -1, loop_crane = -1, loop_drill = -1, loop_roll = -1, loop_tracks = -1, loop_reverse = -1, loop_ambient = -1;
         int loop_motor[tune::VEHICLES] = {-1, -1, -1, -1};
         int sound_airbrake = -1;
         MotorSound motors[tune::VEHICLES];

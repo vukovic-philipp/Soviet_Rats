@@ -84,8 +84,10 @@ continues, starts, loads or deletes playthroughs. They lie in the folder `userDa
 7. Take a trowel from the rack on the blue container (the buckets are there too), press **E** at the mortar tub beside it and fling
    the mortar at the yellow marks with the **right mouse button**: a panel holds once all its joints are full. When the tub runs low, throw in
    1 cement, 2 sand and a bucket of water and swirl the trowel around in it. Mortar also sticks to faces.
-8. Some buildings want light. Take a lamp from the crate and let go of it under the ceiling, press **E** at the drum for a cable, drag it in
-   and press **E** at the lamp; cables also run from lamp to lamp. Then throw the main switch. Never hold a plug while the power is on.
+8. Some buildings want light. Take a lamp from the crate and let go of it under the ceiling. Press **E** at the drum for a cable and
+   **right click** to pin it to the wall you look at (**R** takes the last pin back). For a short cut take the drill by the crate,
+   hold **E** at a wall or ceiling, and lead the cable through the hole with **E**. Press **E** at the lamp to plug it in; cables also
+   run from lamp to lamp. Then throw the main switch. Never hold a plug while the power is on.
 
 ## Weight
 

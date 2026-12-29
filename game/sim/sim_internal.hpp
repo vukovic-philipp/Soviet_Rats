@@ -41,6 +41,11 @@ namespace rats::detail {
     // --- power.cpp --------------------------------------------------------------------------------
     void cable_take(Sim* sim, int player, int from);     // a new cable from the drum or from a lamp, its plug in the paws
     void cable_use(Sim* sim, int player, int end);       // plugs the held one in, or winds it up if that makes no sense
+    void cable_pin(Sim* sim, int player);                // the held one to the wall under the crosshair
+    void cable_unpin(Sim* sim, int player);
+    void cable_unplug(Sim* sim, int player, int lamp);
+    void cable_feed(Sim* sim, int player, int canal);    // through it, or back out of it
+    bool drill_run(Sim* sim, int player);                // false: not into anything
     void power_switch(Sim* sim);
     bool cable_pull(const Sim* sim, const Prop& plug, glm::vec3* anchor, float* length);     // false: slack
     void power_tick(Sim* sim);

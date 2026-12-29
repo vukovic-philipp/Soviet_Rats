@@ -98,7 +98,7 @@ namespace rats::client {
                 app->previous = app->current = sim.state;
                 return;
             }
-            if (shot == "lamps" || shot == "cables" || shot == "plug") {      // ELE
+            if (shot == "lamps" || shot == "cables" || shot == "plug" || shot == "canal" || shot == "drill") {      // ELE
                 const Contract& plan = contract_of(sim.state);
                 sim_add_player(&sim, "Boris");
                 sim_add_player(&sim, "Olga");
@@ -132,6 +132,49 @@ namespace rats::client {
                     go(door);
                     go(last);
                 };
+                if (shot == "canal" || shot == "drill") {                             // ELE-09, ELE-10: pinned along the west wall and through it
+                    const auto run = [&](int ticks) { for (int i = 0; i < ticks; i++) { sim_set_input(&sim, 0, in); sim_step(&sim); } };
+                    const auto face = [&](glm::vec3 from, glm::vec3 to) {
+                        sim_teleport_player(&sim, 0, from, 0.0f);
+                        in.move_y = 0.0f;
+                        run(20);
+                        const glm::vec3 d = glm::normalize(to - eye_of(sim.state.players[0]));
+                        in.yaw = std::atan2(d.x, -d.z);
+                        in.pitch = std::asin(d.y);
+                        run(20);
+                    };
+                    const Prop* wall = nullptr;                    // the one furthest west
+                    for (const Prop& p : sim.state.props) if ((p.flags & PropSlotted) && p.kind == Kind::PanelWall && (!wall || p.pos.x < wall->pos.x - 0.1f)) wall = &p;
+                    if (!wall) return;
+                    const glm::vec3 mid = wall->pos, out = canal_axis(*wall) * (canal_axis(*wall).x > 0.0f ? -1.0f : 1.0f), along = glm::normalize(glm::cross(out, glm::vec3(0, 1, 0)));
+                    const glm::vec3 before = glm::vec3(mid.x, plan.site.y + 0.3f, mid.z) + out * 1.5f;
+                    sim.state.power.canals.push_back({wall->id, glm::inverse(wall->rot) * (along * 0.3f)});
+                    if (shot == "drill") {
+                        for (const Prop& p : sim.state.props) if (p.kind == Kind::Drill) { sim_move_prop(&sim, p.id, before + glm::vec3(0, 0.4f, 0) - out * 0.7f); break; }
+                        run(30);
+                        for (const Prop& p : sim.state.props) if (p.kind == Kind::Drill) { face(before, p.pos); break; }
+                        in.presses[PressGrab]++;
+                        run(20);
+                        face(before, mid - along * 0.3f + glm::vec3(0, 0.2f, 0));
+                        in.buttons = BtnUse;
+                        run(40);
+                        app->yaw = in.yaw;
+                        app->pitch = in.pitch;
+                        app->previous = app->current = sim.state;
+                        return;
+                    }
+                    fetch(before);
+                    for (const float step : {-0.9f, -0.4f}) {
+                        face(before, mid + along * step + glm::vec3(0, 0.45f, 0));
+                        in.presses[PressThrow]++;
+                        run(10);
+                    }
+                    face(before, mid + along * 0.05f + glm::vec3(0, 0.25f, 0));
+                    app->yaw = in.yaw;
+                    app->pitch = in.pitch;
+                    app->previous = app->current = sim.state;
+                    return;
+                }
                 fetch(west + glm::vec3(0.3f, 0, 0.7f));
                 if (shot != "plug") {
                     in.presses[PressUse]++;
@@ -716,11 +759,17 @@ namespace rats::client {
                 if (loud > hiss) { hiss = loud; pressure = app->steam_open[i]; }
             }
             loop(app, app->loop_steam, VolMachines, hiss > 0.02f, 0.6f * hiss, 0.8f + 0.2f * pressure);
+            float drilling = 0.0f;
+            for (const Player& p : s.players) {
+                const Prop* held = p.active && (p.flags & PlayerUsing) ? find_prop(s, p.held) : nullptr;
+                if (held && held->kind == Kind::Drill) drilling = std::max(drilling, near(held->pos));
+            }
+            loop(app, app->loop_drill, VolMachines, drilling > 0.02f, 0.6f * drilling, 1.0f);
             vehicle_sounds(app, s, dt);
         }
 
         void stop_loops(App* app) {
-            for (int id : {app->loop_mixer, app->loop_steam, app->loop_crane, app->loop_roll, app->loop_tracks, app->loop_reverse})
+            for (int id : {app->loop_mixer, app->loop_steam, app->loop_crane, app->loop_drill, app->loop_roll, app->loop_tracks, app->loop_reverse})
                 audio::audio_set_loop(&app->audio, id, false);
             for (int id : app->loop_motor) audio::audio_set_loop(&app->audio, id, false);
             for (MotorSound& m : app->motors) m = MotorSound{};

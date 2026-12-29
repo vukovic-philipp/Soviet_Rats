@@ -1,6 +1,6 @@
 # Soviet Rats - Game Design Document
 
-Version 0.14 · 2026-12-29
+Version 0.15 · 2026-12-29
 
 This document is the single source of truth for what the game is. It is written to be worked from by AI agents
 as well as people. `AGENTS.md` says how to build and test. This file says what to build.
@@ -164,12 +164,14 @@ drum and a crate of lamps stand west of the building.
 |---|---|---|---|
 | ELE-01 | **Lamp places.** A contract can ask for lamps under some of its slabs, at least one on every storey, at most `MAX_LAMPS`. The switch post, drum and crate are only there if it does, on level ground and clear of everything else. | MUST | H |
 | ELE-02 | **Hanging.** Use at the crate takes a lamp. Let go of, or thrown, within `LAMP_SNAP` of a free place under a placed slab, it clicks in. Whoever carries one sees the free places. | MUST | H (rules), P (looks) |
-| ELE-03 | **Cables.** Use with empty paws at the drum or at a hanging lamp takes the end of a new cable; Use at another lamp plugs it in. A plug that comes to a lamp by itself (thrown, dropped) within `PLUG_SNAP` plugs in too. Lamps can be joined one after the other; everything joined to the mains in any way has power. Use at the drum winds a cable up again. At most `LOOSE_CABLES` loose ends at a time: taking one more winds up the oldest that nobody holds. | MUST | H |
-| ELE-04 | **Laying.** A cable goes round corners: it bends where the plug was last in sight and straightens on the way back. It is `CABLE_LENGTH` long along its bends; at its end it holds the plug back and tears it from the paws of whoever goes on. A plug or lamp caught behind something is drawn in to the rat instead of slipping away. | MUST | H |
-| ELE-05 | **Shocks.** Whoever holds the plug of a cable with power on it, also when a friend throws the switch meanwhile, is knocked down and drops it. Nobody dies of it. So switch off first, or throw the plug. A live plug sparks and has a sign. | MUST | H (rules), P (looks) |
+| ELE-03 | **Cables.** Use with empty paws at the drum or at a hanging lamp takes the end of a new cable; Use at another lamp plugs it in. A plug that comes to a lamp by itself (dropped) within `PLUG_SNAP` plugs in too. Lamps can be joined one after the other; everything joined to the mains in any way has power. Use at the drum winds a cable up again. At most `LOOSE_CABLES` loose ends at a time: taking one more winds up the oldest that nobody holds. | MUST | H |
+| ELE-04 | **Laying.** A cable goes round corners: it bends where the plug was last in sight and straightens on the way back; behind the last pin (ELE-09) it pulls itself tight. It is `CABLE_LENGTH` long along its bends; at its end it holds the plug back and tears it from the paws of whoever goes on. A plug or lamp caught behind something is drawn in to the rat instead of slipping away. | MUST | H |
+| ELE-05 | **Shocks.** Whoever holds the plug of a cable with power on it, also when a friend throws the switch meanwhile, is knocked down and drops it. Nobody dies of it. So switch off first: the switch does not answer to whoever holds a plug, but a friend may throw it. A live plug sparks and has a sign. | MUST | H (rules), P (looks) |
 | ELE-06 | **Main switch.** Use toggles it. The contract completes only while every lamp burns. If a ceiling comes down its lamp falls too, the cables that ended there have loose ends again, and what hung on it goes dark. | MUST | H |
 | ELE-07 | About half of the generated contracts want lamps, never those across the river: one per storey and up to 1 / 2 / 3 more (small / medium / giant). Each adds `PAY_LAMP` and `LAMP_SECONDS`, rounded up to minutes. Numbers from before there were lamps mean what they always did. | MUST | H |
 | ELE-08 | Burning lamps light up the rooms around them (the three nearest to the camera). | SHOULD | P |
+| ELE-09 | **Pins.** Throw with a plug in the paws fixes the cable to the wall, ceiling or ground under the crosshair, within `PIN_REACH`; a ghost shows where. A pin stays until Rotate takes the last one back, or its panel falls. Plugs are not thrown. Rotate with empty paws at a lamp pulls its cable out again. | MUST | H (rules), P (feel) |
+| ELE-10 | **Canals.** A drill lies by the lamp crate wherever lamps are wanted. Holding Use with it at a built-in wall, ceiling or floor for `DRILL_SECONDS` drills a canal: not into the edge of an opening, nor where another part is behind it. Use at a canal with a plug in the paws leads the cable through; the plug sticks out on the other side until somebody takes it. Rotate, or Use at the canal it just came through, draws it back. | MUST | H (rules), P (feel) |
 
 ## 6. Contract mode
 
@@ -362,9 +364,9 @@ The usual keys; UI-05 lets players choose others.
 | Jump; brake or hook / bucket up in a vehicle; pour from the chute | Space | A |
 | Sprint | Shift | left stick press |
 | Grab / release; hook, dig in a vehicle | left mouse | right trigger |
-| Throw; fling mortar off a loaded trowel | right mouse | left trigger |
+| Throw; fling mortar off a loaded trowel; pin a held cable | right mouse | left trigger |
 | Use | E | X |
-| Rotate held or hanging load; start the drum in the cement truck | R | right shoulder |
+| Rotate held or hanging load; start the drum in the cement truck; take a cable pin back, pull a cable out of a lamp | R | right shoulder |
 | Hook / bucket down | Ctrl or C | B |
 | Vehicle beacons on/off | L | Y |
 | Vehicle horn | H | left shoulder |
@@ -473,7 +475,9 @@ Invariants (do not break):
 | MAX_LAMPS / LAMP_DROP | 10 / 0.2 | per contract / m below the ceiling |
 | LAMP_SNAP / PLUG_SNAP | 0.6 / 0.5 | m |
 | CABLE_LENGTH / CABLE_PULL | 36 / 1200 | m / N |
-| CABLE_BENDS / LOOSE_CABLES / MAX_CABLES | 16 / 4 / 16 | at most |
+| CABLE_BENDS / LOOSE_CABLES / MAX_CABLES / MAX_CANALS | 32 / 4 / 16 / 32 | at most |
+| PIN_REACH / PIN_LIFT / DRILL_REACH | 2.6 / 0.04 / 2.2 | m |
+| DRILL_SECONDS | 1.5 | s |
 | PAY_LAMP / LAMP_SECONDS | 200 / 75 | bulbles / s, per lamp |
 | SNAP_DIST / SNAP_ANGLE_DEG | 0.6 / 20 | m / deg |
 | BREAK_LOOSE / BREAK_LOADED / BREAK_MORTARED | 110 / 350 / 600 | J |

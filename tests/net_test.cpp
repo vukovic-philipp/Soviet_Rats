@@ -186,7 +186,8 @@ namespace {
         sim.state.splats.push_back({{3, 2, 1}, {0, 0, 1}});
         sim.state.power.on = true;
         sim.state.power.hung = 5;
-        sim.state.power.cables = {{MAINS, 2, 0, {{1, 2, 3}, {4, 5, 6}}, {}}, {2, LOOSE, 77, {}, {}}};
+        sim.state.power.cables = {{MAINS, 2, 0, {{{1, 2, 3}}, {{4, 5, 6}, BendKind::Pinned, 9, {0, 0, 1}}}, {}}, {2, LOOSE, 77, {}, {}}};
+        sim.state.power.canals = {{9, {0.5f, 0.25f, 0}}};
         std::vector<uint8_t> packet;
         write_state(&packet, sim.state, 7, 3);
         GameState back;
@@ -201,7 +202,9 @@ namespace {
         CHECK(back.contract.deaths == sim.state.contract.deaths);
         CHECK(back.tub.prop == sim.state.tub.prop && back.tub.dollops == tune::TUB_DOLLOPS && back.slots[2].joints == 5 && back.players[0].muddy > 1.5f);
         CHECK(back.blobs.size() == 1 && glm::distance(back.blobs[0].vel, {4, 5, 6}) < 0.01f && back.power.on && back.power.hung == 5 && back.power.cables.size() == 2 && back.power.cables[0].from == MAINS && back.power.cables[0].to == 2
-              && back.power.cables[0].bends.size() == 2 && glm::distance(back.power.cables[0].bends[1], {4, 5, 6}) < 0.01f && back.power.cables[1].to == LOOSE && back.power.cables[1].plug == 77);
+              && back.power.cables[0].bends.size() == 2 && glm::distance(back.power.cables[0].bends[1].pos, {4, 5, 6}) < 0.01f && back.power.cables[0].bends[0].kind == BendKind::Auto
+              && back.power.cables[0].bends[1].kind == BendKind::Pinned && back.power.cables[0].bends[1].on == 9 && back.power.cables[0].bends[1].normal.z > 0.99f
+              && back.power.canals.size() == 1 && back.power.canals[0].panel == 9 && glm::distance(back.power.canals[0].at, {0.5f, 0.25f, 0}) < 0.01f && back.power.cables[1].to == LOOSE && back.power.cables[1].plug == 77);
         CHECK(back.splats.size() == 1 && back.splats[0].normal.z > 0.99f);
         for (size_t cut = 0; cut < packet.size(); cut += 7)
             CHECK(!read_state(packet.data(), cut, &back, &tick, &ack));

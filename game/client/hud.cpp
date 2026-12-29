@@ -242,6 +242,8 @@ namespace rats::client {
                 case Act::TakeLamp: return tr("take a lamp");
                 case Act::TakeCable: return i.index == MAINS ? tr("take a cable end from the drum") : tr("run a cable from this lamp");
                 case Act::PlugIn: return i.index == MAINS ? tr("connect the cable to the mains") : tr("plug the cable in");
+                case Act::Drill: return tr("hold to drill a cable canal");
+                case Act::Feed: return tr("lead the cable through the canal");
                 case Act::WindUp: return tr("wind the cable up again");
                 case Act::MainSwitch: return s.power.on ? tr("switch the power OFF") : tr("switch the power ON");
                 case Act::Cigarette: return format(tr("smoke a %s"), brand_name(Brand(i.index)));
@@ -841,12 +843,15 @@ namespace rats::client {
         } else {
             const Interaction it = find_interaction(s, app->local);
             if (it.act != Act::None) prompt = "[E] " + interaction_text(s, it);
+            if (it.act == Act::TakeCable && it.index >= 0 && cable_at(s, it.index) >= 0) prompt += std::string("   ") + tr("[R] pull the cable out");
             const Prop* held = find_prop(s, me.held);
             const Prop* near = held ? nullptr : find_prop(s, find_grab_target(s, app->local));
             if (held && trowel_load(*held)) {
                 prompt += (prompt.empty() ? "" : "\n") + format(tr("[RMB] fling mortar at a joint (%d left)   [LMB] put down"), trowel_load(*held));
             } else if (held && cable_of(s, held->id)) {
-                prompt += (prompt.empty() ? "" : "\n") + format(tr("[LMB] put down   [RMB] throw   %d m of cable left"), int(cable_left(s, *cable_of(s, held->id))));
+                prompt += (prompt.empty() ? "" : "\n") + format(tr("[RMB] pin it here   [R] take the last pin back   [LMB] put down   %d m left"), int(cable_left(s, *cable_of(s, held->id))));
+            } else if (held && held->kind == Kind::Drill) {
+                prompt += (prompt.empty() ? "" : "\n") + std::string(tr("Drill through walls and ceilings   [LMB] put down   [RMB] throw"));
             } else if (held && held->kind == Kind::Lamp) {
                 prompt += (prompt.empty() ? "" : "\n") + std::string(tr("[LMB] let go under a ceiling, at the blue ghost   [RMB] throw"));
             } else if (held) {
@@ -898,7 +903,7 @@ namespace rats::client {
             if (!contract_of(s).lamps.empty()) {               // after the six steps
                 size_t at = 0;
                 for (int i = 0; i < 6 && at != std::string::npos; i++) at = help.find('\n', at + 1);
-                if (at != std::string::npos) help.insert(at, std::string("\n") + tr("7. Hang lamps, run cables to them from the drum, then the main switch. Power bites!"));
+                if (at != std::string::npos) help.insert(at, std::string("\n") + tr("7. Hang lamps, pin cables along the walls or drill through, then the main switch. Power bites!"));
             }
             help_card(ui, with_keys(help));
         }

@@ -63,7 +63,12 @@ namespace rats::tune {
     constexpr float LAMP_SNAP = 0.6f, PLUG_SNAP = 0.5f;
     constexpr float CABLE_LENGTH = 36.0f;             // m, along all its bends
     constexpr float CABLE_PULL = 1200.0f;             // N: more than a rat
-    constexpr int   CABLE_BENDS = 16, LOOSE_CABLES = 4, MAX_CABLES = 16;
+    constexpr int   CABLE_BENDS = 32, LOOSE_CABLES = 4, MAX_CABLES = 16;
+
+    constexpr float PIN_LIFT = 0.04f;                 // the cable runs this far off the wall
+    constexpr float PIN_REACH = 2.6f;                 // from the eyes to the wall
+    constexpr float DRILL_REACH = 2.2f, DRILL_SECONDS = 1.5f;
+    constexpr int   MAX_CANALS = 32;
 
     constexpr float SNAP_DIST = 0.6f, SNAP_ANGLE_DEG = 20.0f;
     constexpr float LATE_PENALTY_PER_MIN = 0.1f;

@@ -12,7 +12,7 @@ namespace rats::client {
             "rat", "rat_hat", "rat_arm",
             "sack", "sand", "gravel", "bucket", "bucket_water", "bucket_concrete", "rebar", "trowel",
             "panel_wall", "panel_door", "panel_window", "panel_slab", "panel_wall2", "panel_door2", "panel_window2", "panel_slab2", "mortar_post",
-            "power_post", "power_lever", "cable_drum", "lamp_crate", "site_lamp", "lamp_bulb", "cable_plug", "cable_clip", "spark",
+            "power_post", "power_lever", "cable_drum", "lamp_crate", "site_lamp", "lamp_bulb", "cable_plug", "cable_clip", "spark", "drill", "canal_ring", "cable_anchor",
             "mortar_tub", "mortar_dollop", "mortar_splat", "mortar_mark",
             "lever", "truck_drum", "cargo_body", "axle",
             "pile_cement", "pile_sand", "pile_gravel", "rebar_rack", "tap", "tool_rack",
@@ -828,7 +828,44 @@ namespace rats::client {
             p.draw("power_lever", place.post + facing * glm::vec3(0, 1.18f, -0.2f), facing * about(X, s.power.on ? 0.0f : -2.5f));
             rope(place.post + glm::vec3(0, 0.95f, 0.3f), place.drum + glm::vec3(0, 0.6f, -0.3f));
 
+            const auto on_wall = [](glm::vec3 up, glm::vec3 along) {       // +Y off the wall, Z along the cable
+                along -= up * glm::dot(along, up);
+                if (glm::length(along) < 0.05f) along = glm::cross(up, std::fabs(up.x) < 0.9f ? glm::vec3(1, 0, 0) : glm::vec3(0, 0, 1));
+                const glm::vec3 z = glm::normalize(along);
+                return glm::quat_cast(glm::mat3(glm::cross(up, z), up, z));
+            };
+            const auto ghostly = [](renderer::Renderable* r, glm::vec4 tint) { r->tint = tint; r->outline = false; };
+            const Interaction aim_at = find_interaction(s, local);
+            const auto ring = [&](const Prop& panel, const Canal& canal, int side) {
+                const glm::vec3 out = canal_axis(panel) * (side ? 1.0f : -1.0f);
+                return p.draw("canal_ring", canal_end(panel, canal, side) - out * tune::PIN_LIFT, on_wall(out, glm::vec3(0, 1, 0)));
+            };
+            for (int i = 0; i < int(s.power.canals.size()); i++) {
+                const Canal& canal = s.power.canals[size_t(i)];
+                const Prop* panel = find_prop(s, canal.panel);
+                if (!panel) continue;
+                for (int side = 0; side < 2; side++) {
+                    renderer::Renderable* r = ring(*panel, canal, side);
+                    if (aim_at.act == Act::Feed && aim_at.index == i) r->tint = {0.6f, 1.8f, 0.6f, 1.0f};
+                }
+            }
+
             const Prop* held = find_prop(s, s.players[local].held);
+            if (Canal next; held && held->kind == Kind::Drill && aimed_canal(s, local, &next)) {
+                const Prop& panel = *find_prop(s, next.panel);
+                renderer::Renderable* r = ring(panel, next, canal_side(panel, eye_of(s.players[local])));
+                ghostly(r, {0.4f, 0.8f, 1.9f, 0.7f});
+                r->scale = 1.0f - 0.6f * held->quality;                    // closes in while it drills
+            }
+            // ELE-09: where a right click would pin it
+            if (glm::vec3 at, up; held && cable_of(s, held->id) && aim_at.act != Act::Feed) {
+                physics::World* world = p.app->mode == Mode::Hosting ? &p.app->sim->world : &p.app->predictor.world;
+                if (aimed_surface(world, s.players[local], tune::PIN_REACH, &at, &up)) {
+                    const Cable& c = *cable_of(s, held->id);
+                    const glm::vec3 last = c.bends.empty() ? socket_at(s, c.from) : c.bends.back().pos;
+                    ghostly(p.draw("cable_anchor", at - up * tune::PIN_LIFT, on_wall(up, at - last)), {0.4f, 0.8f, 1.9f, 0.75f});
+                }
+            }
             const Cable* pulled = held ? cable_of(s, held->id) : nullptr;
             std::vector<std::pair<float, glm::vec3>> lit;
             for (int i = 0; i < int(c.lamps.size()); i++) {
@@ -862,7 +899,11 @@ namespace rats::client {
             for (const Cable& cable : s.power.cables) {
                 const std::vector<glm::vec3> path = cable_path(s, cable);
                 for (size_t i = 1; i < path.size(); i++) rope(path[i - 1], path[i]);
-                for (const glm::vec3& bend : cable.bends) p.draw("cable_clip", bend);
+                for (size_t i = 0; i < cable.bends.size(); i++) {
+                    const Bend& b = cable.bends[i];
+                    if (b.kind == BendKind::Auto) p.draw("cable_clip", b.pos);
+                    if (b.kind == BendKind::Pinned) p.draw("cable_anchor", b.pos - b.normal * tune::PIN_LIFT, on_wall(b.normal, path[std::min(i + 2, path.size() - 1)] - path[i]));
+                }
                 const Prop* plug = cable.to == LOOSE ? find_prop(s, cable.plug) : nullptr;
                 if (plug && live(s, cable) && std::sin(time * 31.0f) + std::sin(time * 47.0f + 1.0f) > 0.4f) {
                     renderer::Renderable* spark = p.draw("spark", plug->pos + plug->rot * glm::vec3(0, 0, -0.18f), about(Y, time * 40.0f) * about(X, time * 23.0f));
@@ -1071,6 +1112,7 @@ namespace rats::client {
             app->loop_mixer = load("mixer_loop");
             app->loop_steam = load("steam_loop");
             app->loop_crane = load("crane_loop");
+            app->loop_drill = load("drill_loop");
             app->loop_roll = load("roll_loop");
             app->loop_tracks = load("tracks_loop");
             app->loop_reverse = load("reverse_loop");
