@@ -204,6 +204,23 @@ namespace rats::client {
                     sim_step(&sim);
                 }
             }
+            if (view == "smoke" || view == "cigarettes" || view == "sick") {      // SIT-02
+                const glm::vec3 machine = machine_at(base_of(sim.state));
+                for (int i = 0; i < 4; i++) {
+                    sim_teleport_player(&sim, i, machine + glm::vec3(1.1f - 0.75f * float(i), 0.46f, i % 2 ? -1.5f : -1.9f), i % 2 ? 0.5f : -0.3f);
+                    sim.state.players[i].smokes = i % 2 ? Brand::RoteFackel : Brand::DerStahlmann;
+                    sim.state.players[i].burns = tune::CIGARETTE_SECONDS * (1.0f - 0.2f * float(i));
+                    sim.state.players[i].flags = PlayerGrounded;
+                }
+                if (view == "sick") {
+                    sim.state.players[0].sick = tune::SICK_SECONDS - 2.0f;
+                    sim_teleport_player(&sim, 0, {-3.5f, 0.46f, 9.5f}, 0.3f);
+                }
+                if (view == "cigarettes") for (int i = 1; i < 4; i++) sim_teleport_player(&sim, i, machine + glm::vec3(4.0f + float(i), 0.46f, -6.0f), 0.0f);
+                if (view == "cigarettes") sim_teleport_player(&sim, 0, machine + glm::vec3(0.1f, 0.46f, -1.15f), glm::pi<float>());
+                app->yaw = view != "cigarettes" ? 0.3f : glm::pi<float>();
+                app->pitch = -0.1f;
+            }
             if (view == "steam") sim.state.steam[0] = true;
             if (app->options.view == "grave") {
                 sim_teleport_player(&sim, 0, {14, 0.45f, 8}, 0.0f);
@@ -408,6 +425,12 @@ namespace rats::client {
             return out;
         }
 
+        // SIT-03: how bad we feel, 0..1. Comes quickly, goes slowly.
+        float unwell(const Player& p) {
+            if (p.sick <= 0.0f) return 0.0f;
+            return glm::smoothstep(0.0f, 0.9f, tune::SICK_SECONDS - p.sick) * glm::smoothstep(0.0f, 2.8f, p.sick);
+        }
+
         // MOV-01: on foot the camera sits in the rat's eyes. VEH-01: at the wheel it circles the vehicle.
         // The dead look at themselves.
         void update_camera(App* app, engine::Engine* e, const GameState& view, float dt) {
@@ -450,7 +473,9 @@ namespace rats::client {
             }
             app->camera = eye_of(me);
             if (me.knocked > 0.0f) app->camera.y -= 0.45f;
-            renderer::renderer_set_camera(&e->renderer, app->camera, app->yaw, app->pitch);
+            // SIT-03: the head swims
+            const float ill = unwell(me), t = float(std::fmod(app->clock, 1000.0));
+            renderer::renderer_set_camera(&e->renderer, app->camera, app->yaw + 0.045f * ill * std::sin(t * 1.7f), app->pitch + 0.03f * ill * std::sin(t * 2.3f));
         }
 
         // The driver's view turns with the vehicle (and with its boom or arm); the mouse turns it further.
@@ -485,7 +510,7 @@ namespace rats::client {
                 {"giant", {17, 10, 27}, {-3, 5.5f, 0}}, {"order", {21, 13, 25}, {4, 3, 0}}, {"order2", {21, 13, 25}, {4, 3, 0}}, {"climb", {17.5f, 7.5f, 8.5f}, {10, 4.5f, 1}}, {"crash", {17, 9, 19}, {5, 5, 0}},
                 {"container", {-1.5f, 2.3f, 7.0f}, {4.0f, 0.4f, 13.5f}},
                 {"wide", {-1.0f, 5.2f, 13.5f}, {2.6f, 0.9f, 2.0f}}, {"rats", {5.0f, 1.25f, 11.0f}, {5.5f, 0.45f, 8.0f}}, {"rack", {-4.3f, 1.5f, 11.6f}, {-5.6f, 0.95f, 14.4f}},
-                {"exhaust", {-20.0f, 3.6f, 10.0f}, {-11.5f, 2.2f, 14.2f}}, {"driver", {-12.1f, 2.4f, 8.6f}, {-12.1f, 1.7f, 12.4f}}};
+                {"smoke", {-7.0f, 1.25f, 10.4f}, {-7.0f, 0.7f, 13.0f}}, {"exhaust", {-20.0f, 3.6f, 10.0f}, {-11.5f, 2.2f, 14.2f}}, {"driver", {-12.1f, 2.4f, 8.6f}, {-12.1f, 1.7f, 12.4f}}};
             for (const auto& shot : shots) {
                 if (app->options.view != shot.name) continue;
                 const glm::vec3 d = glm::normalize(shot.at - shot.eye);
@@ -630,6 +655,7 @@ namespace rats::client {
             app->frames++;
             app->frame_dt = dt;
             app->scene.used = 0;
+            e->renderer.settings.blur = 0.0f;
 
             const bool in_settings = app->screen != Screen::None;    // what is opened below starts with the next frame
             if (app->mode == Mode::Menu) {
@@ -694,6 +720,10 @@ namespace rats::client {
                     follow_seat(app, view);
                     update_camera(app, e, view, dt);
                     if (app->options.staged()) stage_camera(app, e);
+                    // SIT-03: too many cigarettes: everything blurs and doubles, in waves
+                    const float ill = unwell(view.players[app->local]), wave = float(std::fmod(app->clock, 1000.0));
+                    e->renderer.settings.blur = ill * (0.8f + 0.2f * std::sin(wave * 2.6f));
+                    e->renderer.settings.double_vision = {0.03f + 0.012f * std::sin(wave * 1.3f), 0.008f * std::sin(wave * 1.9f)};
                     draw_world(app, e, view, dt);
                     if (!app->paused) draw_hud(app, e, view);
                     play_events(app, app->current);

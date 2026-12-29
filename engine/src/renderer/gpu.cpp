@@ -71,14 +71,14 @@ namespace spaghetti::gpu {
     *d = {};
   }
 
-  bool color_ensure(ColorTarget* c, GPU* g, uint32_t w, uint32_t h, SDL_GPUSampleCount samples) {
+  bool color_ensure(ColorTarget* c, GPU* g, uint32_t w, uint32_t h, SDL_GPUSampleCount samples, bool sampled) {
     if (c->tex && c->w == w && c->h == h && c->samples == samples) return true;
     color_destroy(c, g);
 
     SDL_GPUTextureCreateInfo ti{};
     ti.type                 = SDL_GPU_TEXTURETYPE_2D;
     ti.format               = SDL_GetGPUSwapchainTextureFormat(g->device, g->window);
-    ti.usage                = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
+    ti.usage                = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | (sampled ? SDL_GPU_TEXTUREUSAGE_SAMPLER : 0);
     ti.width                = w;
     ti.height               = h;
     ti.layer_count_or_depth = 1;
@@ -88,7 +88,7 @@ namespace spaghetti::gpu {
     c->w = w;
     c->h = h;
     c->samples = samples;
-    if (!c->tex) SDL_Log("Multisampled target failed: %s", SDL_GetError());
+    if (!c->tex) SDL_Log("Colour target failed: %s", SDL_GetError());
     return c->tex != nullptr;
   }
 

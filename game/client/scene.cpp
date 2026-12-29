@@ -15,6 +15,7 @@ namespace rats::client {
             "lever", "truck_drum", "cargo_body", "axle",
             "pile_cement", "pile_sand", "pile_gravel", "rebar_rack", "tap", "tool_rack",
             "mold", "mold2", "rebar_grid", "concrete_fill", "valve_wheel", "steam_puff", "steam_pipes", "steam_pipes2", "steam_gauge", "steam_needle",
+            "cigarette_machine", "cigarette_fackel", "cigarette_stahl", "cigarette_paper", "cigarette_ember",
             "water_stream", "water_drop", "water_ring", "crane_cable", "crane_hook",
             "foundation", "fence", "scrap_bin", "banner", "block",
             "truck_body", "truck_chute", "crane_body", "crane_house", "crane_leg", "crane_jack", "crane_barrel", "crane_piston",
@@ -28,7 +29,7 @@ namespace rats::client {
         };
         const char* const SOUNDS[] = {   // same order as rats::Sound
             "grab", "throw", "thud", "splash", "pour", "ding", "clunk", "squeak", "click", "jump", "tamp", "buzzer", "fanfare",
-            "splat", "dig", "engine", "horn",
+            "splat", "dig", "engine", "horn", "cough",
         };
 
         glm::quat about(glm::vec3 axis, float angle) { return glm::angleAxis(angle, axis); }
@@ -62,6 +63,32 @@ namespace rats::client {
         glm::quat aim(glm::vec3 d) {      // turns -Z to d
             d = glm::normalize(d);
             return yaw_quat(std::atan2(d.x, -d.z)) * about(X, std::asin(glm::clamp(d.y, -1.0f, 1.0f)));
+        }
+
+        // SIT-02: a cigarette with its filter at `mouth`, pointing along -Z of `rot`. The paper burns
+        // down to the filter, then the stub goes, too. The tip glows.
+        void draw_cigarette(Painter& p, int index, const Player& player, glm::vec3 mouth, glm::quat rot) {
+            constexpr float STUB = 3.0f, FILTER = 0.055f, PAPER = 0.135f;       // seconds; the lengths of the models
+            const float paper = PAPER * glm::clamp((player.burns - STUB) / (tune::CIGARETTE_SECONDS - STUB), 0.0f, 1.0f);
+            const float stub = glm::clamp(player.burns / STUB, 0.02f, 1.0f);
+            renderer::Renderable* r = p.draw(player.smokes == Brand::RoteFackel ? "cigarette_fackel" : "cigarette_stahl", mouth, rot);
+            r->stretch = {0.6f + 0.4f * stub, 0.6f + 0.4f * stub, stub};
+            r->outline = false;
+            if (paper > 0.001f) {
+                renderer::Renderable* rolled = p.draw("cigarette_paper", mouth + rot * glm::vec3(0, 0, -FILTER), rot);
+                rolled->stretch = {1.0f, 1.0f, paper / PAPER};
+                rolled->outline = false;
+            }
+            auto& c = p.app->cigarettes[index];
+            c.lit = true;
+            c.mouth = mouth;
+            c.ahead = rot * glm::vec3(0, 0, -1);
+            c.tip = mouth + c.ahead * (FILTER * stub + paper);
+            const float glow = 1.7f + 0.7f * std::sin(float(p.app->clock) * 2.1f + float(index)) * std::sin(float(p.app->clock) * 0.9f);
+            renderer::Renderable* ember = p.draw("cigarette_ember", c.tip, rot);
+            ember->tint = {glow, glow * 0.8f, glow * 0.6f, 1.0f};
+            ember->scale = 0.5f + 0.5f * stub;
+            ember->outline = false;
         }
 
         // First person: only our own arms, stretched to whatever we hold.
@@ -140,8 +167,11 @@ namespace rats::client {
                 look = glm::clamp(std::remainder(player.yaw - std::atan2(ahead.x, -ahead.z), glm::two_pi<float>()), -1.25f, 1.25f);
             }
             a.look = seated && !p.app->options.staged() ? a.look + (look - a.look) * (1.0f - std::exp(-10.0f * dt)) : look;
+            // SIT-03: nods with every cough
+            const float since = std::fmod(tune::SICK_SECONDS - player.sick, tune::COUGH_EVERY);
+            const float cough = player.sick > 0.0f && since < 0.55f ? 0.55f * std::fabs(std::sin(since / 0.55f * glm::two_pi<float>())) : 0.0f;
             if (!down) {
-                pose[size_t(head)].rot = pose[size_t(head)].rot * yaw_quat(a.look) * about(X, glm::clamp(player.pitch, -0.7f, 0.7f));
+                pose[size_t(head)].rot = pose[size_t(head)].rot * yaw_quat(a.look) * about(X, glm::clamp(player.pitch, -0.7f, 0.7f) - cough);
                 if (held)
                     for (const char* arm : {"arm.L", "arm.R"}) {
                         glm::quat& q = pose[size_t(anim::find_joint(bones, arm))].rot;
@@ -171,6 +201,10 @@ namespace rats::client {
 
             const glm::mat4& neck = joints[size_t(head)];
             p.draw("rat_hat", root + facing * (stretch * glm::vec3(neck[3])), facing * glm::quat_cast(glm::mat3(neck)))->tint = HAT_COLOURS[index];
+            if (player.smokes != Brand::None && !down) {
+                const glm::quat face = facing * glm::quat_cast(glm::mat3(neck));
+                draw_cigarette(p, index, player, root + facing * glm::vec3(neck[3]) + face * glm::vec3(0.045f, 0.045f, -0.27f), face * about(Y, -0.35f) * about(X, -0.12f));
+            }
         }
 
         // How a land looks: its sky and its sun.
@@ -487,6 +521,21 @@ namespace rats::client {
             }
         }
 
+        // SIT-02: a thread of smoke from the tip, and a cloud out of the mouth every few seconds.
+        void smoke_cigarettes(App& app, const GameState& s, float dt) {
+            for (int i = 0; i < tune::MAX_PLAYERS; i++) {
+                auto& c = app.cigarettes[i];
+                if (!c.lit || !s.players[i].active || glm::distance(c.tip, app.camera) > 30.0f) continue;
+                const glm::vec3 grey(0.85f, 0.87f, 0.92f);
+                while (puff_due(app, c.due, 9.0f, dt, 600))
+                    app.puffs.push_back({c.tip, {dice(app, -0.03f, 0.03f), 0.22f, dice(app, -0.03f, 0.03f)}, 0.0f, dice(app, 0.9f, 1.5f), 0.025f, 0.08f, 0.5f, dice(app, 0.0f, 6.28f), grey});
+                c.breath = std::fmod(c.breath + dt, 5.5f);
+                if (c.breath > 4.9f)
+                    app.puffs.push_back({c.mouth + c.ahead * 0.05f, c.ahead * dice(app, 0.5f, 0.9f) + s.players[i].vel * 0.6f + glm::vec3(dice(app, -0.1f, 0.1f), 0.05f, dice(app, -0.1f, 0.1f)),
+                                         0.0f, dice(app, 0.8f, 1.4f), 0.05f, 0.22f, 0.16f, dice(app, 0.0f, 6.28f), grey});
+            }
+        }
+
         // PRD-15: steam blows out of the nozzles around a mold and out of the relief pipe on its boiler. It rises, slows
         // down, spreads and drifts with the wind. Wet concrete is warm: a little comes off it with the valve shut, too.
         void blow_steam(App& app, const GameState& s, float dt) {
@@ -536,14 +585,18 @@ namespace rats::client {
             if (app.options.staged()) {                                  // the same picture every time
                 app.puffs.clear();
                 app.puff_dice = 1;
+                for (auto& c : app.cigarettes) c.due = c.breath = 0.0f;
                 for (int i = 0; i < 180; i++) {
                     smoke_exhausts(app, s, 1.0f / 60.0f);
+                    smoke_cigarettes(app, s, 1.0f / 60.0f);
                     blow_steam(app, s, 1.0f / 60.0f);
                 }
             } else {
                 smoke_exhausts(app, s, std::min(dt, 0.1f));
+                smoke_cigarettes(app, s, std::min(dt, 0.1f));
                 blow_steam(app, s, std::min(dt, 0.1f));
             }
+            for (auto& c : app.cigarettes) c.lit = false;               // the rats light them again below
             // translucent: the far ones first
             std::sort(app.puffs.begin(), app.puffs.end(), [&](const Puff& a, const Puff& b) { return glm::distance(a.pos, app.camera) > glm::distance(b.pos, app.camera); });
             for (const Puff& f : app.puffs) {
@@ -858,13 +911,14 @@ namespace rats::client {
     void draw_world(App* app, engine::Engine* e, const GameState& s, float dt) {
         Painter p{app, e};
         light_up(e, land_of(s));                         // beacons add theirs every frame
+        if (app->puff_level != level_of(s)) app->puffs.clear();
+        app->puff_level = level_of(s);
+        draw_steam(p, s, dt);
         if (s.bureau) {
-            app->puffs.clear();
             draw_bureau(p);
         } else {
             draw_backdrop(p, land_of(s));
             draw_things(p, level_of(s));
-            draw_steam(p, s, dt);
             draw_molds(p, s);
             draw_vehicles(p, s, dt);
             draw_slots(p, s, app->local);
@@ -876,7 +930,13 @@ namespace rats::client {
             if (!player.active) continue;
             const Prop* held = find_prop(s, player.held);
             const bool own_eyes = i == app->local && player.dead <= 0.0f && app->mode != Mode::Menu && glm::distance(app->camera, player.pos) < 1.2f + (s.desk.user == i ? 2.0f : 0.0f);
-            if (own_eyes) draw_own_arms(p, player, held);
+            if (own_eyes) {
+                draw_own_arms(p, player, held);
+                if (player.smokes != Brand::None && player.knocked <= 0.0f && player.vehicle == NOBODY) {      // at the lower edge of what we see
+                    const glm::quat face = yaw_quat(player.yaw) * about(X, player.pitch);
+                    draw_cigarette(p, i, player, eye_of(player) + face * glm::vec3(0.13f, -0.29f, -0.38f), face * about(Y, -0.3f) * about(X, 0.1f));
+                }
+            }
             else draw_rat(p, s, i, player, held, s.contract.done && s.contract.stars > 0, dt);
         }
     }

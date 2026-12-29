@@ -44,7 +44,7 @@ set(SHADER_OUT_DIR ${CMAKE_BINARY_DIR}/bin/shaders/compiled)
 target_compile_definitions(spaghetti_engine PRIVATE SPAGHETTI_SHADER_DIR="${SHADER_OUT_DIR}")
 
 find_program(GLSL_COMPILER NAMES glslc glslangValidator glslang)
-set(SHADER_NAMES scene.vert scene.frag shadow.vert shadow.frag outline.vert outline.frag text.vert text.frag
+set(SHADER_NAMES scene.vert scene.frag shadow.vert shadow.frag outline.vert outline.frag text.vert text.frag blur.vert blur.frag
         scene_skinned.vert shadow_skinned.vert outline_skinned.vert)
 if (GLSL_COMPILER)
     get_filename_component(GLSL_COMPILER_NAME ${GLSL_COMPILER} NAME_WE)

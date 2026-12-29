@@ -15,6 +15,7 @@ namespace rats {
     };
 
     struct PlayerRuntime {
+        float smoked = 0.0f;        // SIT-03: cigarettes it has not got over yet
         physics::Character character{};
         RatMotion motion;
         PlayerInput input;

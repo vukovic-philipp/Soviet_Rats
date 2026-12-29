@@ -259,6 +259,9 @@ def main():
     write("steam_loop", hiss)
     vehicles()
     surroundings()
+    # a rat's cough: two short barks, a rush of air with a bit of voice in it
+    bark = [mix(noise(d, v, 4.5, 0.55), tone(d, f, 0.3 * v, 5, "square", f * 0.6)) for d, v, f in ((0.17, 1.0, 520), (0.24, 0.8, 430))]
+    write("cough", level(bark[0] + silence(0.07) + bark[1], 0.16))
     print("sounds written:", len(os.listdir(OUT)))
 
 

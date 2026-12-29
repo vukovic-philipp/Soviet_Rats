@@ -47,6 +47,8 @@ namespace rats {
 
     enum class Death : uint8_t { None, Crushed, RunOver, Fell, Drowned, Mixed, Count };
 
+    enum class Brand : uint8_t { None, RoteFackel, DerStahlmann, Count };      // SIT-02
+
     struct Player {
         bool active = false;
         char name[16] = {};
@@ -61,6 +63,9 @@ namespace rats {
         float breath = 1.0f;       // 1 = full, 0 = drowned
         uint8_t vehicle = NOBODY;  // the one this rat drives
         uint8_t flags = 0;
+        Brand smokes = Brand::None;
+        float burns = 0.0f;        // seconds until that cigarette is finished
+        float sick = 0.0f;         // seconds left of having smoked too much
     };
 
     // What is in a mold. The mold itself is a thing on casters: the prop it points to.
@@ -162,7 +167,7 @@ namespace rats {
         int32_t orders = 0;                        // generated contracts finished
     };
 
-    enum class Sound : uint8_t { Grab, Throw, Thud, Splash, Pour, Ding, Clunk, Squeak, Click, Jump, Tamp, Buzzer, Fanfare, Splat, Dig, Engine, Horn, Count };
+    enum class Sound : uint8_t { Grab, Throw, Thud, Splash, Pour, Ding, Clunk, Squeak, Click, Jump, Tamp, Buzzer, Fanfare, Splat, Dig, Engine, Horn, Cough, Count };
 
     struct Event {
         uint32_t seq = 0;

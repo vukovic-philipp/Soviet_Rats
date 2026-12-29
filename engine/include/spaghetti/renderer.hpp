@@ -98,6 +98,8 @@ namespace spaghetti::renderer {
         bool outlines_enabled = true;
         int samples = 4;               // anti-aliasing: 1 (off), 2, 4 or 8 samples per pixel. Lowered to what the device can do.
         bool vsync = true;
+        float blur = 0.0f;             // 0..1: how badly the eye focuses. The overlay stays sharp.
+        glm::vec2 double_vision{0.0f}; // with blur: the scene is seen twice, this far apart (parts of the height)
     };
 
     struct Renderer {

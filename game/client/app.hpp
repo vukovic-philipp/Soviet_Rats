@@ -129,6 +129,8 @@ namespace rats::client {
         float steam_due[tune::MOLDS] = {}, wisp_due[tune::MOLDS] = {}, jet_due[tune::MOLDS] = {}, smoke_due[tune::VEHICLES] = {};
         std::vector<Puff> puffs;
         uint32_t puff_dice = 1;
+        int puff_level = -100;             // where the puffs are
+        struct { bool lit = false; glm::vec3 tip{0.0f}, mouth{0.0f}, ahead{0.0f}; float due = 0.0f, breath = 0.0f; } cigarettes[tune::MAX_PLAYERS];
         double tap_opened = -100.0;        // on our clock: when somebody last filled a bucket
         audio::Audio audio;
         std::vector<int> sounds;

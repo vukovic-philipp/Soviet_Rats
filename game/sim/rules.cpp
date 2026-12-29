@@ -73,7 +73,7 @@ namespace rats {
         const Contract& c = contract_at(level);
         const LandInfo& land = land_info(c.land);
         const Base& b = land.base;
-        out = {{"pile_cement", b.cement}, {"rebar_rack", b.rebar}, {"tap", b.tap}, {"tool_rack", rack_at(b)},
+        out = {{"pile_cement", b.cement}, {"rebar_rack", b.rebar}, {"tap", b.tap}, {"tool_rack", rack_at(b)}, {"cigarette_machine", machine_at(b)},
                {"scrap_bin", b.scrap}, {"site_office", b.office}};
         if (c.pads.empty()) out.push_back({foundation_model(c), c.site});
         for (const glm::vec3& pad : c.pads) out.push_back({"foundation_tile", pad});
@@ -86,6 +86,9 @@ namespace rats {
 
     glm::vec3 rack_at(const Base& b) { return b.office + glm::vec3(0.0f, 0.0f, -1.1f); }
     glm::vec3 hook_at(const Base& b, int i) { return rack_at(b) + glm::vec3(-0.35f + 0.7f * float(i), 1.15f, -0.14f); }
+    glm::vec3 machine_at(const Base& b) { return b.office + glm::vec3(-1.62f, 0.0f, -1.1f); }
+    glm::vec3 drawer_at(const Base& b, Brand brand) { return machine_at(b) + glm::vec3(brand == Brand::RoteFackel ? 0.225f : -0.225f, 0.34f, -0.25f); }
+    const char* brand_name(Brand brand) { return brand == Brand::RoteFackel ? "Rote Fackel" : brand == Brand::DerStahlmann ? "Der Stahlmann" : ""; }
     glm::quat hook_pose() { return glm::angleAxis(-glm::half_pi<float>(), glm::vec3(1, 0, 0)); }
     glm::vec3 bucket_spot(const Base& b, int i) { return rack_at(b) + glm::vec3(-0.675f + 0.45f * float(i), 0.41f, -0.3f); }
 
@@ -536,6 +539,7 @@ namespace rats {
             consider(Act::TakeSand, 0, base.sand, REACH);
             consider(Act::TakeGravel, 0, base.gravel, REACH);
             consider(Act::TakeRebar, 0, base.rebar, REACH);
+            for (const Brand brand : {Brand::RoteFackel, Brand::DerStahlmann}) consider(Act::Cigarette, int(brand), drawer_at(base, brand), REACH * 0.7f);
         }
         const bool empty_bucket = held && held->kind == Kind::Bucket && held->content == Content::Empty;
         if (empty_bucket) consider(Act::FillWater, 0, base.tap, REACH);

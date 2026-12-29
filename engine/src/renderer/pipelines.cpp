@@ -96,6 +96,28 @@ namespace spaghetti::pipelines {
     SDL_GPUGraphicsPipeline* create_ghost_pipeline(gpu::GPU* g, SDL_GPUSampleCount samples, bool skinned)   { return create_color_pipeline(g, Kind::Ghost, samples, skinned); }
     SDL_GPUGraphicsPipeline* create_outline_pipeline(gpu::GPU* g, SDL_GPUSampleCount samples, bool skinned) { return create_color_pipeline(g, Kind::Outline, samples, skinned); }
 
+    SDL_GPUGraphicsPipeline* create_blur_pipeline(gpu::GPU* g) {
+        SDL_GPUShader *vs = gpu::load_shader(g, "blur.vert.spv", SDL_GPU_SHADERSTAGE_VERTEX);
+        SDL_GPUShader *fs = gpu::load_shader(g, "blur.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1);
+        SDL_GPUGraphicsPipeline *pipeline = nullptr;
+        if (vs && fs) {
+            SDL_GPUColorTargetDescription color_desc{};
+            color_desc.format = SDL_GetGPUSwapchainTextureFormat(g->device, g->window);
+            SDL_GPUGraphicsPipelineCreateInfo pi{};
+            pi.vertex_shader   = vs;
+            pi.fragment_shader = fs;
+            pi.primitive_type  = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+            pi.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
+            pi.target_info.color_target_descriptions = &color_desc;
+            pi.target_info.num_color_targets         = 1;
+            pipeline = SDL_CreateGPUGraphicsPipeline(g->device, &pi);
+            if (!pipeline) SDL_Log("Blur pipeline failed: %s", SDL_GetError());
+        }
+        if (vs) SDL_ReleaseGPUShader(g->device, vs);
+        if (fs) SDL_ReleaseGPUShader(g->device, fs);
+        return pipeline;
+    }
+
     SDL_GPUGraphicsPipeline* create_shadow_pipeline(gpu::GPU* g, bool skinned) {
         SDL_GPUShader *vs = gpu::load_shader(g, skinned ? "shadow_skinned.vert.spv" : "shadow.vert.spv", SDL_GPU_SHADERSTAGE_VERTEX, 1, 0, skinned);
         SDL_GPUShader *fs = gpu::load_shader(g, "shadow.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 0);

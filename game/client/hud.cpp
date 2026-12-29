@@ -217,6 +217,7 @@ namespace rats::client {
                 case Act::Demold: return format(tr("demold the %s"), mold());
                 case Act::Steam: return tr("hold to open the steam valve");
                 case Act::Mortar: return tr("mortar the panel");
+                case Act::Cigarette: return format(tr("smoke a %s"), brand_name(Brand(i.index)));
                 case Act::Computer: return tr("sit down at the computer");
                 case Act::LockedDoor: return tr("try the door");
                 case Act::Drive: return format(tr("drive the %s"), tr(title_of(s.vehicles[i.index], i.index)));

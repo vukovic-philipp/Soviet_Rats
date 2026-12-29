@@ -38,6 +38,9 @@ namespace spaghetti::renderer {
         SDL_GPUGraphicsPipeline* ghost_pipeline[2] = {};
         std::string screenshot_path;
         gpu::ColorTarget msaa{};
+        gpu::ColorTarget sharp{};                // the scene before it is blurred
+        SDL_GPUGraphicsPipeline* blur_pipeline = nullptr;
+        SDL_GPUSampler* blur_sampler = nullptr;
         bool vsync = true;
         gpu::DepthTarget depth{};
         gpu::DepthTarget shadow_map{};

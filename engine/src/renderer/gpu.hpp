@@ -37,7 +37,7 @@ namespace spaghetti::gpu {
 
     void depth_destroy(DepthTarget *d, GPU* g);
 
-    bool color_ensure(ColorTarget* c, GPU* g, uint32_t w, uint32_t h, SDL_GPUSampleCount samples);
+    bool color_ensure(ColorTarget* c, GPU* g, uint32_t w, uint32_t h, SDL_GPUSampleCount samples, bool sampled = false);   // sampled: shaders can read it
     void color_destroy(ColorTarget* c, GPU* g);
 
     // The largest of 1, 2, 4, 8 that is no more than `wanted` and that the device can draw the window's format with.

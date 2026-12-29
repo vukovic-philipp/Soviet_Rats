@@ -41,6 +41,10 @@ namespace rats::tune {
     constexpr int   BUCKETS_PER_PANEL = 2;
     constexpr float REBAR_PENALTY = 0.25f;
     constexpr float TAMP_PER_JUMP = 0.05f, TAMP_MAX = 0.2f;
+    constexpr float CIGARETTE_SECONDS = 60.0f;
+    constexpr float SMOKE_LIMIT = 2.5f;               // cigarettes a rat can take ...
+    constexpr float SMOKE_FADE = 240.0f;              // ... and the seconds it needs to get over one
+    constexpr float SICK_SECONDS = 8.0f, COUGH_EVERY = 1.9f;
     constexpr float CURE_SECONDS = 25.0f, STEAM_MULTIPLIER = 2.5f;
 
     constexpr float SNAP_DIST = 0.6f, SNAP_ANGLE_DEG = 20.0f;

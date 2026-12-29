@@ -62,6 +62,7 @@ namespace rats::client {
             {{"shovel some sand", "Sand schaufeln", "pelleter du sable", "набрать песка", "ia nisip cu lopata"}},
             {{"scoop some gravel", "Kies schaufeln", "ramasser du gravier", "набрать щебня", "ia pietriș"}},
             {{"take rebar", "Bewehrung nehmen", "prendre du ferraillage", "взять арматуру", "ia armătură"}},
+            {{"smoke a %s", "eine %s rauchen", "fumer une %s", "закурить «%s»", "fumează o %s"}},
             {{"fill the bucket with water", "Eimer mit Wasser füllen", "remplir le seau d'eau", "набрать воды в ведро", "umple găleata cu apă"}},
             {{"start the drum", "Trommel starten", "démarrer la toupie", "запустить барабан", "pornește toba"}},
             {{"fill the bucket with concrete", "Eimer mit Beton füllen", "remplir le seau de béton", "набрать бетона в ведро", "umple găleata cu beton"}},

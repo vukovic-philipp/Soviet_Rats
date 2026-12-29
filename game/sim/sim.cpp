@@ -276,6 +276,8 @@ namespace rats {
             p.knocked = 0.0f;
             p.dead = 0.0f;
             p.breath = 1.0f;
+            p.smokes = Brand::None;
+            p.sick = sim->players[player].smoked = 0.0f;
         }
 
         void knock(Sim* sim, int player) {
@@ -292,6 +294,8 @@ namespace rats {
             if (!p.active || p.dead > 0.0f) return;
             drop_all(sim, player);
             p.dead = RESPAWN_SECONDS;
+            p.smokes = Brand::None;
+            p.sick = 0.0f;
             p.cause = cause;
             p.knocked = 0.0f;
             if (!sim->state.contract.done && sim->state.contract.deaths < 255) sim->state.contract.deaths++;
@@ -447,6 +451,13 @@ namespace rats {
                     for (SlotState& slot : sim->state.slots)
                         if (slot.prop == sim->state.slots[size_t(it.index)].prop) slot.mortared = true;
                     emit(sim, Sound::Tamp, p.pos);
+                    break;
+                case Act::Cigarette:
+                    p.smokes = Brand(it.index);
+                    p.burns = CIGARETTE_SECONDS;
+                    emit(sim, Sound::Clunk, drawer_at(base_of(sim->state), p.smokes));
+                    sim->players[player].smoked += 1.0f;
+                    if (sim->players[player].smoked > SMOKE_LIMIT && p.sick <= 0.0f) p.sick = SICK_SECONDS;
                     break;
                 case Act::Steam:
                 case Act::None: break;
@@ -812,6 +823,14 @@ namespace rats {
             p.yaw = in.yaw;
             p.pitch = glm::clamp(in.pitch, -1.5f, 1.5f);
             p.knocked = std::max(0.0f, p.knocked - DT);
+            p.burns = p.smokes == Brand::None ? 0.0f : std::max(0.0f, p.burns - DT);
+            if (p.burns <= 0.0f || p.breath < 1.0f) p.smokes = Brand::None;       // burnt down, or under water
+            rt.smoked = std::max(0.0f, rt.smoked - DT / SMOKE_FADE);
+            if (p.sick > 0.0f) {                                                  // SIT-03: coughs at once, then again and again
+                const float before = SICK_SECONDS - p.sick;
+                if (std::floor(before / COUGH_EVERY) != std::floor((before - DT) / COUGH_EVERY)) emit(sim, Sound::Cough, p.pos);
+                p.sick = std::max(0.0f, p.sick - DT);
+            }
 
             bool pressed[PressCount];
             for (int k = 0; k < PressCount; k++) {

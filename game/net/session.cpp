@@ -95,6 +95,9 @@ namespace rats {
             w.unit(p.breath);
             w.u8(p.vehicle);
             w.u8(p.flags);
+            w.u8(uint8_t(p.smokes));
+            w.unit(p.burns / tune::CIGARETTE_SECONDS);
+            w.unit(p.sick / tune::SICK_SECONDS);
         }
         w.u16(uint16_t(s.props.size()));
         for (const Prop& p : s.props) {
@@ -201,6 +204,10 @@ namespace rats {
             p.vehicle = r.u8();
             if (p.vehicle >= tune::VEHICLES) p.vehicle = NOBODY;
             p.flags = r.u8();
+            p.smokes = Brand(r.u8());
+            if (p.smokes >= Brand::Count) p.smokes = Brand::None;
+            p.burns = r.unit() * tune::CIGARETTE_SECONDS;
+            p.sick = r.unit() * tune::SICK_SECONDS;
         }
         const int props = r.u16();
         for (int i = 0; i < props && r.ok(); i++) {

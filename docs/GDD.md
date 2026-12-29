@@ -232,6 +232,8 @@ hilly landscape of `WORLD_HALF` metres each way.
 | WLD-03 | A river deep enough to drown in, with a current, crossed by a bridge that carries the vehicles. The road leads over it to a quarry with sand and gravel heaps, and to a second building plot. | MUST | H |
 | WLD-04 | A dirt road (`site_road`) from the bridge to the second building plot, levelled and free of trees, so that every vehicle gets there without driving over grass. | SHOULD | H |
 | WLD-05 | Lands differ in height function, scenery, light, sky and base layout, and share the rules. Everything a contract needs stands on level ground inside the fence. Only the meadow has water. | MUST | H (layout), P (looks) |
+| SIT-02 | **Cigarette machine** under the window of the office container in every land, with two brands: *Rote Fackel* (red pack, a torch) and *Der Stahlmann* (steel blue pack, a man in a helmet). Use with empty paws in front of a drawer takes one, free of charge. The rat smokes it for `CIGARETTE_SECONDS` while it works; everybody sees it burn down to the filter and vanish. It goes out under water and is gone when the rat dies. | COULD | H (taking, burning down), P (looks) |
+| SIT-03 | **Smoking too much.** Every cigarette lit counts; a rat gets over one in `SMOKE_FADE`. Whoever lights one that takes it above `SMOKE_LIMIT` (the third in a row, or the fourth when each is smoked to the end) is unwell for `SICK_SECONDS`: the picture blurs, doubles and sways, and the rat coughs, which everybody hears and sees. Texts stay sharp. It passes by itself and costs nothing else. | COULD | H (when), P (looks, sound) |
 | SIT-01 | **Tool rack** on the yard side of the office container in every land: trowels hang on hooks, the buckets stand on a shelf below. Grab takes a trowel off; letting go of it within `HOOK_REACH` of a free hook hangs it up again. Trowels that are lost or scrapped return to a hook. | SHOULD | H |
 | WLD-07 | In every land the vehicles start parked beside the office container, clear of the tool rack and the rats' spawn, and each can drive out on its own. Where they are needed the rats have to take them. | MUST | H |
 | WLD-06 | A construction site fence around the yard: wire panels in tube frames on rubber feet, an onion sign on each. You can see through it, but nothing gets through. | SHOULD | H |
@@ -306,7 +308,7 @@ contract pays for a machine by itself, the cargo truck takes one or two medium o
 ## 9. Audio
 
 Synthesised by `tools/make_sounds.py`, original only: grab, throw, drop/thud, splash, pour, ding (cured, mixed),
-clunk (snap), squeak, click, jump, tamp, buzzer, fanfare, splat, dig, engine start, air horn, air brake.
+clunk (snap), squeak, click, jump, tamp, buzzer, fanfare, splat, dig, engine start, air horn, air brake, cough.
 Loops: drum, steam, hydraulics, tyres, tracks, reversing alarm, and one engine per vehicle, played faster for higher revs; wind with birds.
 
 | ID | Requirement | Pri | Check |
@@ -429,6 +431,9 @@ Invariants (do not break):
 | ITEMS_PER_KIND / MAX_PANELS (not in a slot) | 12 / 20 | - |
 | REBAR_PENALTY | 0.25 | - |
 | TAMP_PER_JUMP / TAMP_MAX | 0.05 / 0.2 | quality |
+| CIGARETTE_SECONDS | 60 | s |
+| SMOKE_LIMIT / SMOKE_FADE | 2.5 / 240 | cigarettes / s for one |
+| SICK_SECONDS / COUGH_EVERY | 8 / 1.9 | s |
 | CURE_SECONDS / STEAM_MULTIPLIER | 25 / 2.5 | s / x |
 | SNAP_DIST / SNAP_ANGLE_DEG | 0.6 / 20 | m / deg |
 | BREAK_LOOSE / BREAK_LOADED / BREAK_MORTARED | 110 / 350 / 600 | J |

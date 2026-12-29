@@ -18,7 +18,7 @@ Read `docs/GDD.md` first: requirement IDs, constants and invariants live there.
 
 Automated checks without a visible window:
 
-    build\bin\SovietRats.exe --screenshot shot.bmp --view site         # menu | yard | site | crane | eyes | cab | seat | haul | truck | cargo | digger | mold | steam | tap | river | hill | dacha | grave | invite | beacon | road | rats | bureau | computer | contracts | paper | packing | pool | shop | wide | tundra | steppe | giant | order | order2 | climb | crash | container | sound | rack | driver | exhaust | settings | game | picture | keys | language | controls | signed | inspection | obituary | play | new | load | slot | join
+    build\bin\SovietRats.exe --screenshot shot.bmp --view site         # menu | yard | site | crane | eyes | cab | seat | haul | truck | cargo | digger | mold | steam | tap | river | hill | dacha | grave | invite | beacon | road | rats | bureau | computer | contracts | paper | packing | pool | shop | wide | tundra | steppe | giant | order | order2 | climb | crash | container | sound | rack | driver | exhaust | smoke | cigarettes | sick | settings | game | picture | keys | language | controls | signed | inspection | obituary | play | new | load | slot | join
                                                                        # --lang en|de|fr|ru|ro
     build\bin\SovietRats.exe --host 2 --seconds 10                      # on the site of contract 2; --host alone goes on with the newest playthrough
     build\bin\SovietRats.exe --join 127.0.0.1 --seconds 5 --screenshot join.bmp

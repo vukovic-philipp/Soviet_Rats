@@ -31,7 +31,7 @@ C = {
     "glass": "#9fd0e8", "pine": "#3f6b45", "pine_light": "#4f8052", "leaf": "#8fb04a", "bark": "#6e4a2f",
     "rubber": "#2f2d2e", "grass": "#7f9a48", "onion": "#d9a441", "onion_dark": "#b97f2c", "overall": "#4f6d8a",
     "olive": "#6b7046", "olive_dark": "#4f5434", "lamp": "#f6e7b0", "orange": "#e07b2a", "zinc": "#c9d1d6",
-    "brass": "#c9993a", "pipe": "#8f9aa0", "puddle": "#5b8796", "puddle_light": "#9cc3cf", "foam": "#e4f3f7", "steam": "#ffffff",
+    "brass": "#c9993a", "pipe": "#8f9aa0", "puddle": "#5b8796", "puddle_light": "#9cc3cf", "foam": "#e4f3f7", "steam": "#ffffff", "steel": "#5d7f99",
 }
 
 

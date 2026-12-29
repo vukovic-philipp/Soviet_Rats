@@ -31,6 +31,7 @@ namespace spaghetti::pipelines {
     // samples: per pixel, must match the targets of the pass they draw in.
     // skinned: reads joint matrices from vertex storage buffer 0.
     SDL_GPUGraphicsPipeline* create_scene_pipeline(gpu::GPU* g, SDL_GPUSampleCount samples, bool skinned);
+    SDL_GPUGraphicsPipeline* create_blur_pipeline(gpu::GPU* g);      // covers the screen, no vertices, no depth
     SDL_GPUGraphicsPipeline* create_shadow_pipeline(gpu::GPU* g, bool skinned);
     SDL_GPUGraphicsPipeline* create_outline_pipeline(gpu::GPU* g, SDL_GPUSampleCount samples, bool skinned);
     SDL_GPUGraphicsPipeline* create_ghost_pipeline(gpu::GPU* g, SDL_GPUSampleCount samples, bool skinned);

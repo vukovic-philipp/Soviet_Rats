@@ -85,6 +85,10 @@ namespace rats {
     glm::vec3 hook_at(const Base& b, int i);          // where a hanging trowel is
     glm::quat hook_pose();                            // handle up, mortar side to the front
     glm::vec3 bucket_spot(const Base& b, int i);
+    // SIT-02: the cigarette machine under the window of the office container, one drawer for each brand.
+    glm::vec3 machine_at(const Base& b);
+    glm::vec3 drawer_at(const Base& b, Brand brand);
+    const char* brand_name(Brand brand);              // a name: the same in every language
 
     // --- vehicles ---------------------------------------------------------------------------------
     // Body origin: on the ground between the wheels. Forward is local -Z.
@@ -207,12 +211,12 @@ namespace rats {
     // --- interaction ------------------------------------------------------------------------------
     enum class Act : uint8_t {
         None, TakeCement, TakeSand, TakeGravel, TakeRebar, FillWater, StartMixer, FillConcrete,
-        MoldType, Demold, Steam, Mortar, Drive, Computer, LockedDoor
+        MoldType, Demold, Steam, Mortar, Drive, Computer, LockedDoor, Cigarette
     };
 
     struct Interaction {
         Act act = Act::None;
-        int index = 0;              // mold, slot or vehicle
+        int index = 0;              // mold, slot, vehicle or brand
     };
 
     Interaction find_interaction(const GameState& s, int player);

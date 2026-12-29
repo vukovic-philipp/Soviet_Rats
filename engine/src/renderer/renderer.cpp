@@ -137,6 +137,10 @@ namespace spaghetti::renderer {
             return false;
         }
 
+        si.min_filter = si.mag_filter = SDL_GPU_FILTER_LINEAR;
+        r->impl->blur_sampler = SDL_CreateGPUSampler(r->impl->gpu.device, &si);
+        r->impl->blur_pipeline = pipelines::create_blur_pipeline(&r->impl->gpu);      // without them things just stay sharp
+
         // Default lighting: a sun (light 0, casts shadows).
         Light sun;
         sun.vec = glm::normalize(glm::vec3(0.5f, 1.0f, 0.7f));
@@ -160,7 +164,10 @@ namespace spaghetti::renderer {
         for (SDL_GPUGraphicsPipeline* p : r->impl->shadow_pipeline)
             if (p) SDL_ReleaseGPUGraphicsPipeline(r->impl->gpu.device, p);
         if (r->impl->gpu.device) release_scene_pipelines(r->impl);
+        if (r->impl->blur_pipeline) SDL_ReleaseGPUGraphicsPipeline(r->impl->gpu.device, r->impl->blur_pipeline);
+        if (r->impl->blur_sampler) SDL_ReleaseGPUSampler(r->impl->gpu.device, r->impl->blur_sampler);
         gpu::color_destroy(&r->impl->msaa, &r->impl->gpu);
+        gpu::color_destroy(&r->impl->sharp, &r->impl->gpu);
         gpu::depth_destroy(&r->impl->shadow_map, &r->impl->gpu);
         gpu::depth_destroy(&r->impl->depth, &r->impl->gpu);
         gpu::gpu_shutdown(&r->impl->gpu);
@@ -436,7 +443,12 @@ namespace spaghetti::renderer {
 
             // --- main pass ---
             const glm::vec3 sky = r->settings.sky;
-            SDL_GPURenderPass *pass = begin_main_pass(&f, smooth ? &im.msaa : nullptr, &im.depth, SDL_FColor{sky.r, sky.g, sky.b, 1.0f});
+            const float blur = std::clamp(r->settings.blur, 0.0f, 1.0f);
+            const bool blurred = blur > 0.005f && im.blur_pipeline && im.blur_sampler
+                && gpu::color_ensure(&im.sharp, &im.gpu, f.w, f.h, SDL_GPU_SAMPLECOUNT_1, true);
+            gpu::Frame scene = f;
+            if (blurred) scene.color = im.sharp.tex;
+            SDL_GPURenderPass *pass = begin_main_pass(&scene, smooth ? &im.msaa : nullptr, &im.depth, SDL_FColor{sky.r, sky.g, sky.b, 1.0f});
             if (have_instances) {
                 SDL_PushGPUVertexUniformData(f.cmd, 0, &vp, sizeof(vp));
                 for (bool posed : {false, true}) draw_ranges(r, f.cmd, pass, im.pipeline, im.ranges_visible, all_bytes, posed);
@@ -450,6 +462,20 @@ namespace spaghetti::renderer {
             }
 
             SDL_EndGPURenderPass(pass);
+
+            if (blurred) {
+                pass = gpu::begin_overlay_pass(&f);
+                SDL_BindGPUGraphicsPipeline(pass, im.blur_pipeline);
+                const SDL_GPUTextureSamplerBinding sharp{im.sharp.tex, im.blur_sampler};
+                SDL_BindGPUFragmentSamplers(pass, 0, &sharp, 1);
+                const glm::vec2 radius(0.016f * blur / aspect, 0.016f * blur);
+                const glm::vec2 apart = r->settings.double_vision * 0.5f * blur;
+                const struct { glm::vec4 size, params; } ubo{{radius, apart.x / aspect, apart.y}, {blur, 0, 0, 0}};
+                SDL_PushGPUFragmentUniformData(f.cmd, 0, &ubo, sizeof(ubo));
+                SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
+                r->stats.draw_calls++;
+                SDL_EndGPURenderPass(pass);
+            }
 
             // --- 2D overlay, on top of the finished picture: its shapes and letters smooth their own edges ---
             if (have_text) {

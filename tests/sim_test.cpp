@@ -359,6 +359,69 @@ namespace {
         }
     }
 
+    void test_cigarettes() {   // SIT-02, in every land
+        for (const int contract : {0, 6, 7}) {
+            Yard y(contract);
+            const Base& b = base_of(y.s());
+            const Player& me = y.s().players[0];
+            for (const Brand brand : {Brand::RoteFackel, Brand::DerStahlmann}) {
+                y.stand(glm::vec3(drawer_at(b, brand).x, b.office.y, machine_at(b).z - 0.95f), glm::pi<float>());
+                const Interaction it = find_interaction(y.s(), 0);
+                CHECK(it.act == Act::Cigarette && Brand(it.index) == brand);
+                y.press(PressUse);
+                CHECK(me.smokes == brand && me.burns > tune::CIGARETTE_SECONDS - 1.0f);
+            }
+            if (contract) continue;
+            y.run(tune::CIGARETTE_SECONDS - 5.0f);
+            CHECK(me.smokes == Brand::DerStahlmann);
+            y.run(6.0f);
+            CHECK(me.smokes == Brand::None);
+            y.press(PressUse);
+            CHECK(me.smokes != Brand::None);
+            y.press(PressRespawn);                       // the next rat brings none
+            CHECK(me.smokes == Brand::None);
+        }
+    }
+
+    void test_smoking_too_much() {   // SIT-03
+        const auto coughs = [](const GameState& s) {
+            int n = 0;
+            for (const Event& e : s.events) n += e.seq && e.sound == Sound::Cough;
+            return n;
+        };
+        const auto at_machine = [](Yard& y) {
+            const Base& b = base_of(y.s());
+            y.stand(glm::vec3(drawer_at(b, Brand::RoteFackel).x, b.office.y, machine_at(b).z - 0.95f), glm::pi<float>());
+        };
+        {   // three in a row
+            Yard y;
+            const Player& me = y.s().players[0];
+            at_machine(y);
+            for (int i = 0; i < 2; i++) { y.press(PressUse); y.run(1.0f); }
+            CHECK(me.smokes != Brand::None && me.sick == 0.0f && coughs(y.s()) == 0);
+            y.press(PressUse);
+            CHECK(me.sick > tune::SICK_SECONDS - 1.0f);
+            y.run(tune::SICK_SECONDS - 1.0f);
+            CHECK(me.sick > 0.0f && coughs(y.s()) >= 4);
+            y.run(1.5f);
+            CHECK(me.sick == 0.0f && me.dead <= 0.0f);          // it passes, although that one still burns
+            CHECK(me.smokes != Brand::None);
+            y.press(PressUse);                                   // has learnt nothing
+            CHECK(me.sick > 0.0f);
+            y.press(PressRespawn);
+            CHECK(me.sick == 0.0f);
+        }
+        {   // with breaks in between nothing happens
+            Yard y;
+            at_machine(y);
+            for (int i = 0; i < 4; i++) {
+                y.press(PressUse);
+                CHECK(y.s().players[0].sick == 0.0f);
+                y.run(tune::SMOKE_FADE * 0.7f);
+            }
+        }
+    }
+
     void test_vehicles_wait_at_the_container() {   // WLD-07, in every land, with everything a contract can bring
         for (const int contract : {10, 11, 12}) {
             Yard y(contract);
@@ -2069,7 +2132,7 @@ int main(int argc, char** argv) {
         T(test_full_contract_with_the_crane), T(test_molding), T(test_deaths), T(test_driving), T(test_crane),
         T(test_mixing), T(test_digger_and_truck), T(test_mobile_crane), T(test_boom_clears_the_cab), T(test_contracts_and_scoring),
         T(test_crane_drags_what_it_hooks_at_one_side), T(test_walk_and_jump), T(test_respawn), T(test_grab_carry_throw),
-        T(test_things_hang_from_where_they_are_held), T(test_panel_needs_two), T(test_dispenser_and_scrap), T(test_debris_container), T(test_vehicles_wait_at_the_container), T(test_tool_rack), T(test_site_fence),
+        T(test_things_hang_from_where_they_are_held), T(test_panel_needs_two), T(test_dispenser_and_scrap), T(test_debris_container), T(test_vehicles_wait_at_the_container), T(test_tool_rack), T(test_cigarettes), T(test_smoking_too_much), T(test_site_fence),
         T(test_snap_and_order), T(test_mortar_and_loose_panels), T(test_knockdown), T(test_players_come_and_go),
         T(test_wide_parts), T(test_loadout), T(test_motor_shop), T(test_saves), T(test_damaged_saves),
         T(test_terrain), T(test_run_over), T(test_seats), T(test_bridge), T(test_site_road), T(test_beacons), T(test_horns), T(test_mold_on_the_truck), T(test_mobile_molds),
