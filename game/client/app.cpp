@@ -98,6 +98,57 @@ namespace rats::client {
                 app->previous = app->current = sim.state;
                 return;
             }
+            if (shot == "lamps" || shot == "cables" || shot == "plug") {      // ELE
+                const Contract& plan = contract_of(sim.state);
+                sim_add_player(&sim, "Boris");
+                sim_add_player(&sim, "Olga");
+                for (size_t i = 0; i < plan.slots.size(); i++) {
+                    const uint16_t id = sim_spawn_prop(&sim, plan.slots[i].kind, plan.slots[i].pos, yaw_quat(plan.slots[i].yaw));
+                    find_prop(sim.state, id)->quality = 0.9f;
+                    sim_place_panel(&sim, id, int(i));
+                    sim.state.slots[i].mortared = i > 2;
+                }
+                for (int i = 0; i < 3; i++) sim_spawn_prop(&sim, Kind::Lamp, lamp_spot(plan, i));
+                for (int i = 0; i < 2; i++) sim_step(&sim);
+                // the rat drags its cable from the drum along the front and through the door
+                PlayerInput in;
+                const auto go = [&](glm::vec3 to) {
+                    for (int i = 0; i < 300; i++) {
+                        const glm::vec3 d = to - sim.state.players[0].pos;
+                        in.yaw = std::atan2(d.x, -d.z);
+                        in.move_y = glm::length(glm::vec2(d.x, d.z)) > 0.2f ? 1.0f : 0.0f;
+                        sim_set_input(&sim, 0, in);
+                        sim_step(&sim);
+                    }
+                };
+                const glm::vec3 west = lamp_spot(plan, 0), door = {west.x, 0, plan.site.z + 2.4f};
+                const auto fetch = [&](glm::vec3 last) {
+                    sim_teleport_player(&sim, 0, power_place(plan).drum + glm::vec3(-1.2f, 0.5f, 0), glm::half_pi<float>());
+                    in.yaw = glm::half_pi<float>();
+                    in.presses[PressUse]++;
+                    in.move_y = 0.0f;
+                    for (int i = 0; i < 10; i++) { sim_set_input(&sim, 0, in); sim_step(&sim); }
+                    go(door - glm::vec3(3.2f, 0, -0.4f));
+                    go(door);
+                    go(last);
+                };
+                fetch(west + glm::vec3(0.3f, 0, 0.7f));
+                if (shot != "plug") {
+                    in.presses[PressUse]++;
+                    go(west + glm::vec3(0.3f, 0, 0.7f));
+                    sim.state.power.cables.push_back({0, 1, 0, {}, {}});
+                    sim.state.power.on = true;
+                    sim_step(&sim);
+                    sim.state.power.on = shot == "lamps";
+                    if (shot == "cables") fetch(door - glm::vec3(1.0f, 0, -1.2f));
+                    sim.state.power.on = true;
+                } else app->pitch = in.pitch = 0.75f;
+                sim_teleport_player(&sim, 1, power_place(plan).post + glm::vec3(-1.1f, 0.5f, 0.1f), glm::half_pi<float>());
+                if (shot == "plug") for (int i = 0; i < 30; i++) { in.move_y = 0; sim_set_input(&sim, 0, in); sim_step(&sim); }
+                app->yaw = in.yaw;
+                app->previous = app->current = sim.state;
+                return;
+            }
             if (shot == "wide") {                 // ASM-10
                 const Contract& plan = contract_of(sim.state);
                 const auto cast = [&](Kind kind, int slot) {
@@ -532,6 +583,7 @@ namespace rats::client {
                 {"beacon", {-4.0f, 7.0f, 2.0f}, {-4.0f, 0.8f, 15.0f}}, {"road", {52, 13, 25}, {68, 0, -2}},
                 {"bureau", {2.2f, 1.75f, 0.9f}, {-1.6f, 0.8f, -0.35f}}, {"tundra", {15, 11, 21}, {-3, 1, -1}}, {"steppe", {18, 9, 26}, {-1, 3, 3}},
                 {"giant", {17, 10, 27}, {-3, 5.5f, 0}}, {"order", {21, 13, 25}, {4, 3, 0}}, {"order2", {21, 13, 25}, {4, 3, 0}}, {"climb", {17.5f, 7.5f, 8.5f}, {10, 4.5f, 1}}, {"crash", {17, 9, 19}, {5, 5, 0}},
+                {"cables", {-9.5f, 3.2f, 14.6f}, {-2.6f, 0.8f, 9.2f}}, {"lamps", {-2.3f, 1.35f, 9.1f}, {-0.2f, 1.35f, 6.4f}},
                 {"container", {-1.5f, 2.3f, 7.0f}, {4.0f, 0.4f, 13.5f}},
                 {"wide", {-1.0f, 5.2f, 13.5f}, {2.6f, 0.9f, 2.0f}}, {"rats", {5.0f, 1.25f, 11.0f}, {5.5f, 0.45f, 8.0f}}, {"rack", {-4.3f, 1.5f, 11.6f}, {-5.6f, 0.95f, 14.4f}},
                 {"smoke", {-7.0f, 1.25f, 10.4f}, {-7.0f, 0.7f, 13.0f}}, {"exhaust", {-20.0f, 3.6f, 10.0f}, {-11.5f, 2.2f, 14.2f}}, {"driver", {-12.1f, 2.4f, 8.6f}, {-12.1f, 1.7f, 12.4f}}};

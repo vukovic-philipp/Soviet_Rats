@@ -12,6 +12,7 @@ namespace rats::client {
             "rat", "rat_hat", "rat_arm",
             "sack", "sand", "gravel", "bucket", "bucket_water", "bucket_concrete", "rebar", "trowel",
             "panel_wall", "panel_door", "panel_window", "panel_slab", "panel_wall2", "panel_door2", "panel_window2", "panel_slab2", "mortar_post",
+            "power_post", "power_lever", "cable_drum", "lamp_crate", "site_lamp", "lamp_bulb", "cable_plug", "cable_clip", "spark",
             "mortar_tub", "mortar_dollop", "mortar_splat", "mortar_mark",
             "lever", "truck_drum", "cargo_body", "axle",
             "pile_cement", "pile_sand", "pile_gravel", "rebar_rack", "tap", "tool_rack",
@@ -30,7 +31,7 @@ namespace rats::client {
         };
         const char* const SOUNDS[] = {   // same order as rats::Sound
             "grab", "throw", "thud", "splash", "pour", "ding", "clunk", "squeak", "click", "jump", "tamp", "buzzer", "fanfare",
-            "splat", "dig", "engine", "horn", "cough", "slap",
+            "splat", "dig", "engine", "horn", "cough", "slap", "zap",
         };
 
         glm::quat about(glm::vec3 axis, float angle) { return glm::angleAxis(angle, axis); }
@@ -293,12 +294,12 @@ namespace rats::client {
             tube->outline = false;
         }
 
-        void draw_rope(Painter& p, glm::vec3 from, glm::vec3 to, float thickness = 1.0f) {
+        renderer::Renderable* draw_rope(Painter& p, glm::vec3 from, glm::vec3 to, float thickness = 1.0f) {
             const glm::vec3 d = to - from;
-            if (glm::length(d) < 0.05f) return;
             renderer::Renderable* rope = p.draw("crane_cable", from, aim(d) * about(X, glm::half_pi<float>()));
-            rope->stretch = {thickness, glm::length(d), thickness};
+            rope->stretch = {thickness, std::max(0.01f, glm::length(d)), thickness};
             rope->outline = false;
+            return rope;
         }
 
         // VEH-02: everything of the mobile crane above and beside its carrier. The numbers are those of
@@ -802,6 +803,75 @@ namespace rats::client {
             }
         }
 
+        // ELE: main switch, lamps, cables, and the light they give.
+        void draw_power(Painter& p, const GameState& s, int local) {
+            const Contract& c = contract_of(s);
+            if (c.lamps.empty()) return;
+            const glm::vec4 RUBBER{7.0f, 2.8f, 0.9f, 1.0f};
+            const float time = float(std::fmod(p.app->clock, 1000.0));
+            const auto rope = [&](glm::vec3 from, glm::vec3 to) {        // hangs through a little, but not into the ground
+                const float far = glm::distance(from, to);
+                const int pieces = far > 1.2f ? 6 : 1;
+                glm::vec3 last = from;
+                for (int i = 1; i <= pieces; i++) {
+                    const float t = float(i) / float(pieces);
+                    glm::vec3 at = glm::mix(from, to, t);
+                    const float floor = std::min({ground_height(c.land, at.x, at.z) + 0.04f, at.y});
+                    at.y = std::max(floor, at.y - std::min(0.3f, far * 0.035f) * 4.0f * t * (1.0f - t));
+                    draw_rope(p, last, at, 1.0f)->tint = RUBBER;
+                    last = at;
+                }
+            };
+
+            const PowerPlace place = power_place(c);
+            const glm::quat facing = yaw_quat(place.yaw);
+            p.draw("power_lever", place.post + facing * glm::vec3(0, 1.18f, -0.2f), facing * about(X, s.power.on ? 0.0f : -2.5f));
+            rope(place.post + glm::vec3(0, 0.95f, 0.3f), place.drum + glm::vec3(0, 0.6f, -0.3f));
+
+            const Prop* held = find_prop(s, s.players[local].held);
+            const Cable* pulled = held ? cable_of(s, held->id) : nullptr;
+            std::vector<std::pair<float, glm::vec3>> lit;
+            for (int i = 0; i < int(c.lamps.size()); i++) {
+                const glm::vec3 at = lamp_spot(c, i);
+                if (lamp_hung(s, i)) {
+                    const bool on = lamp_lit(s, i);
+                    renderer::Renderable* lamp = p.draw("site_lamp", at);
+                    if (pulled && can_plug(s, *pulled, i)) lamp->tint = {0.6f, 1.8f, 0.6f, 1.0f};
+                    renderer::Renderable* bulb = p.draw("lamp_bulb", at);
+                    bulb->tint = on ? glm::vec4(2.6f, 2.3f, 1.5f, 1.0f) : glm::vec4(0.55f, 0.55f, 0.6f, 1.0f);
+                    bulb->outline = !on;
+                    if (on) lit.push_back({glm::distance(at, p.app->camera), at});
+                } else if (held && held->kind == Kind::Lamp && lamp_open(s, i)) {
+                    renderer::Renderable* ghost = p.draw("site_lamp", at);
+                    ghost->tint = {0.4f, 0.8f, 1.9f, 0.6f};
+                    ghost->outline = false;
+                }
+            }
+            // the renderer takes eight lights: the sun, four beacons and the three nearest lamps
+            std::sort(lit.begin(), lit.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+            for (size_t i = 0; i < lit.size() && i < 3; i++) {
+                renderer::Light l;
+                l.type = renderer::Light::Point;
+                l.vec = lit[i].second - glm::vec3(0, 0.15f, 0);
+                l.color = {1.0f, 0.82f, 0.5f};
+                l.intensity = 0.55f;
+                l.range = 5.0f;
+                renderer::renderer_add_light(&p.e->renderer, l);
+            }
+
+            for (const Cable& cable : s.power.cables) {
+                const std::vector<glm::vec3> path = cable_path(s, cable);
+                for (size_t i = 1; i < path.size(); i++) rope(path[i - 1], path[i]);
+                for (const glm::vec3& bend : cable.bends) p.draw("cable_clip", bend);
+                const Prop* plug = cable.to == LOOSE ? find_prop(s, cable.plug) : nullptr;
+                if (plug && live(s, cable) && std::sin(time * 31.0f) + std::sin(time * 47.0f + 1.0f) > 0.4f) {
+                    renderer::Renderable* spark = p.draw("spark", plug->pos + plug->rot * glm::vec3(0, 0, -0.18f), about(Y, time * 40.0f) * about(X, time * 23.0f));
+                    spark->tint = {2.4f, 2.4f, 1.8f, 1.0f};
+                    spark->scale = 1.1f;
+                }
+            }
+        }
+
         void draw_props(Painter& p, const GameState& s, int local) {
             const Player& me = s.players[local];
             const uint16_t target = me.held || me.dead > 0.0f || me.vehicle != NOBODY ? 0 : find_grab_target(s, local);
@@ -1029,6 +1099,7 @@ namespace rats::client {
             draw_slots(p, s, app->local);
             draw_props(p, s, app->local);
             draw_mortar(p, s, app->local);
+            draw_power(p, s, app->local);
             draw_tap_water(p, s);
         }
         for (int i = 0; i < tune::MAX_PLAYERS; i++) {

@@ -88,8 +88,9 @@ namespace rats::client {
             const std::string telegram = ui.wrap(telegram_of(c), 0.44f, w - 2 * m);
             const float lines = 1.0f + float(std::count(telegram.begin(), telegram.end(), '\n'));
             const float chips = y + (44 + lines * 14.1f + 12) * k;
+            const int lamps = int(c.lamps.size()), lit = lamps_lit(s);
             const bool note = loose || !missing;
-            const float below = chips + (note ? 80 : 58) * k, height = below + 44 * k - y;
+            const float bulbs = chips + (note ? 82 : 62) * k, below = chips + ((note ? 80 : 58) + (lamps ? 20 : 0)) * k, height = below + 44 * k - y;
             ui.busy = {x + w + 10 * k, y + height};
 
             ui.card(x, y, w, height);
@@ -114,7 +115,9 @@ namespace rats::client {
                 cx += chip + 6 * k;
             }
             if (loose) ui.at(x + m, chips + 62 * k, w - 2 * m, 0.5f, RED, format(tr("Loose panels to mortar: %d"), loose), Face::Poster);
-            else if (note) ui.at(x + m, chips + 62 * k, w - 2 * m, 0.5f, GREEN, format(tr("Still needed: %s"), tr("nothing")), Face::Poster);
+            else if (note && lit == lamps) ui.at(x + m, chips + 62 * k, w - 2 * m, 0.5f, GREEN, format(tr("Still needed: %s"), tr("nothing")), Face::Poster);
+            else if (note) ui.at(x + m, chips + 62 * k, w - 2 * m, 0.5f, RED, format(tr("Still needed: %s"), tr("light")), Face::Poster);
+            if (lamps) ui.at(x + m, bulbs, w - 2 * m, 0.5f, lit == lamps ? GREEN : INK, format(tr("Lamps lit: %d/%d"), lit, lamps), Face::Poster);
 
             if (c.deadline > 0) {
                 const float remaining = c.deadline - s.contract.time, half = (w - 2 * m - 16 * k) / 2, right = x + m + half + 16 * k;
@@ -165,6 +168,16 @@ namespace rats::client {
                 else if (t.dollops <= tune::TUB_LOW)
                     sign += "\n" + format(tr("new batch: cement %d/%d  sand %d/%d  water %d/%d"), t.cement, tune::TUB_CEMENT, t.sand, tune::TUB_SAND, t.water, tune::TUB_WATER);
                 ui.world_label(tub->pos + glm::vec3(0, 0.75f, 0), 0.42f, t.dollops ? WHITE : MUSTARD, sign, ready ? t.stirred : -1.0f);
+            }
+            if (const Contract& c = contract_of(s); !c.lamps.empty()) {                    // ELE
+                const PowerPlace place = power_place(c);
+                if (near(place.post))
+                    ui.world_label(place.post + glm::vec3(0, 2.15f, 0), 0.45f, s.power.on ? LIME : WHITE,
+                                   std::string(s.power.on ? tr("main switch: ON") : tr("main switch: OFF")) + "\n" + format(tr("Lamps lit: %d/%d"), lamps_lit(s), int(c.lamps.size())));
+                for (const Cable& cable : s.power.cables) {
+                    const Prop* plug = cable.to == LOOSE ? find_prop(s, cable.plug) : nullptr;
+                    if (plug && near(plug->pos) && live(s, cable)) ui.world_label(plug->pos + glm::vec3(0, 0.35f, 0), 0.42f, MUSTARD, tr("LIVE: do not touch"));
+                }
             }
             for (int i = 0; i < tune::VEHICLES; i++) {
                 const Vehicle& v = s.vehicles[i];
@@ -226,6 +239,11 @@ namespace rats::client {
                 case Act::Demold: return format(tr("demold the %s"), mold());
                 case Act::Steam: return tr("hold to open the steam valve");
                 case Act::Scoop: return tr("scoop up mortar");
+                case Act::TakeLamp: return tr("take a lamp");
+                case Act::TakeCable: return i.index == MAINS ? tr("take a cable end from the drum") : tr("run a cable from this lamp");
+                case Act::PlugIn: return i.index == MAINS ? tr("connect the cable to the mains") : tr("plug the cable in");
+                case Act::WindUp: return tr("wind the cable up again");
+                case Act::MainSwitch: return s.power.on ? tr("switch the power OFF") : tr("switch the power ON");
                 case Act::Cigarette: return format(tr("smoke a %s"), brand_name(Brand(i.index)));
                 case Act::Computer: return tr("sit down at the computer");
                 case Act::LockedDoor: return tr("try the door");
@@ -525,17 +543,19 @@ namespace rats::client {
             ui.at(ui.w / 2, y + 54 * k, w - 2 * m, 0.48f, FADED, format(tr("CONTRACT No. %d   -   category: %s"), c.number ? c.number : s.desk.contract + 1, tr(category_name(c.category))), Face::Body, Side::Middle);
             ui.at(ui.w / 2, y + 86 * k, w - 2 * m, 0.88f, RED, title_of(c), Face::Poster, Side::Middle);
             ui.paragraph(x + m, y + 114 * k, w - 2 * m, 3, 0.5f, INK, telegram_of(c));
+            const float step = (c.lamps.empty() ? 34 : 30) * k;
             float line = y + 188 * k;
             const auto row = [&](const char* key, const std::string& value) {
                 ui.at(x + m, line, 122 * k, 0.5f, FADED, key);
                 ui.at(x + m + 130 * k, line, w - 2 * m - 130 * k, 0.54f, INK, value, Face::Poster);
-                line += 34 * k;
-                ui.rect(x + m, line - 17 * k, w - 2 * m, k, faded(INK, 0.16f));
+                line += step;
+                ui.rect(x + m, line - step / 2, w - 2 * m, k, faded(INK, 0.16f));
             };
             row(tr("Place"), tr(land_info(c.land).name));
             row(tr("Building"), trn(c.storeys, "%d floor", "%d floors"));
             row(tr("Panels"), plan_text(c));
             row(tr("Concrete"), trn(int(c.slots.size()) * tune::BUCKETS_PER_PANEL, "%d bucket", "%d buckets"));
+            if (!c.lamps.empty()) row(tr("Light"), trn(int(c.lamps.size()), "%d lamp", "%d lamps"));
             row(tr("Deadline"), c.deadline > 0 ? format(tr("%s minutes"), clock_text(c.deadline).c_str()) : std::string(tr("none")));
             row(tr("Quality"), c.deadline > 0 ? format(tr("at least %d%%"), int(std::lround(c.min_quality * 100))) : std::string(tr("as you like")));
             row(tr("Pay"), c.deadline > 0 ? trn(c.base_pay, "%d bulble", "%d bulbles") : std::string(tr("fresh air")));
@@ -825,6 +845,10 @@ namespace rats::client {
             const Prop* near = held ? nullptr : find_prop(s, find_grab_target(s, app->local));
             if (held && trowel_load(*held)) {
                 prompt += (prompt.empty() ? "" : "\n") + format(tr("[RMB] fling mortar at a joint (%d left)   [LMB] put down"), trowel_load(*held));
+            } else if (held && cable_of(s, held->id)) {
+                prompt += (prompt.empty() ? "" : "\n") + format(tr("[LMB] put down   [RMB] throw   %d m of cable left"), int(cable_left(s, *cable_of(s, held->id))));
+            } else if (held && held->kind == Kind::Lamp) {
+                prompt += (prompt.empty() ? "" : "\n") + std::string(tr("[LMB] let go under a ceiling, at the blue ghost   [RMB] throw"));
             } else if (held) {
                 prompt += (prompt.empty() ? "" : "\n") + format(is_mold(held->kind) ? tr("[LMB] let go: the casters brake   [R] turn: %s") : tr("[LMB] put down   [RMB] throw   [R] turn: %s"), tr(kind_name(held->kind)));
                 if (is_panel(held->kind)) prompt += std::string("\n") + tr("heavy: alone you can only drag it by one side");

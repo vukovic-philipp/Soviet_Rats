@@ -103,6 +103,7 @@ namespace rats {
             }
             rt.grip = grip;
             rt.slip = 0.0f;
+            rt.arm = 1.0f;
             const float d = glm::distance(prop->pos + prop->rot * grip, eye_of(p));
             rt.hold = is_heavy(prop->kind) || prop->kind == Kind::Rebar ? glm::clamp(d, is_heavy(prop->kind) ? 0.85f : HOLD_NEAR, HOLD_FAR) : HOLD_LIGHT;
             rt.pose = is_tool(prop->kind) || prop->kind == Kind::Lamp || prop->kind == Kind::Plug ? glm::quat(1, 0, 0, 0)
@@ -185,11 +186,13 @@ namespace rats {
                     if (!p.active || p.held != prop.id) continue;
                     Pull& pull = pulls[count];
                     pull.at = prop.pos + prop.rot * rt.grip;
-                    glm::vec3 target = eye_of(p) + look_dir(p.yaw, p.pitch) * rt.hold;
+                    glm::vec3 target = eye_of(p) + look_dir(p.yaw, p.pitch) * rt.hold * rt.arm;
                     if (!is_heavy(prop.kind)) target.y -= prop.kind == Kind::Trowel ? glm::clamp(0.36f + p.pitch, 0.18f, 0.36f) : 0.18f;   // below the line of sight; one aims over a trowel
                     target.y = std::max(target.y, ground_at(sim, target.x, target.z) + 0.1f);
                     const glm::vec3 d = target - pull.at;
                     const float gap = glm::length(d);
+                    // ELE-04: a plug caught behind a door post is drawn in, then held out again
+                    if (prop.kind == Kind::Plug || prop.kind == Kind::Lamp) rt.arm = glm::clamp(rt.arm + (gap > 0.45f ? -4.0f : 1.5f) * DT, 0.2f, 1.0f);
                     // a quick turn may leave it behind for a moment
                     rt.slip = gap > GRIP_BREAK ? rt.slip + DT : 0.0f;
                     if (rt.slip > 0.5f || gap > GRIP_BREAK * 2.0f) { release(sim, i, false); continue; }
@@ -324,7 +327,7 @@ namespace rats {
         void dispense(Sim* sim, int player, Kind kind) {
             Player& p = sim->state.players[player];
             if (count_kind(sim, kind) >= ITEMS_PER_KIND) { emit(sim, Sound::Buzzer, p.pos); return; }
-            const uint16_t id = sim_spawn_prop(sim, kind, eye_of(p) + forward_of(p.yaw) * 0.8f,
+            const uint16_t id = sim_spawn_prop(sim, kind, eye_of(p) + forward_of(p.yaw) * (kind == Kind::Lamp ? 0.3f : 0.8f),     // not inside the crate
                                                yaw_quat(p.yaw));
             grab(sim, player, id, glm::vec3(0.0f));
         }

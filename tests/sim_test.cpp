@@ -1791,7 +1791,7 @@ namespace {
         walk(y, room);
         CHECK(y.s().players[0].held == plug);
         const Cable& cable = y.s().power.cables[0];
-        CHECK(cable.bends.size() >= 2 && cable_left(y.s(), cable) > 16.0f && cable_left(y.s(), cable) < 30.0f);     // round the corner and the door post
+        CHECK(cable.bends.size() >= 1 && cable_left(y.s(), cable) > 16.0f && cable_left(y.s(), cable) < 30.0f);     // round the door post
         // back out and in again: what was laid is picked up, nothing piles up
         const size_t bends = cable.bends.size();
         walk(y, porch);
@@ -1821,6 +1821,22 @@ namespace {
             y.press(PressUse);
             return y.s().players[0].held;
         };
+        // from however close it was taken, it does not stay stuck in the drum or the crate
+        for (const float away : {0.75f, 1.0f, 1.3f, 1.9f})
+            for (const glm::vec3& at : {place.drum, place.crate}) {
+                y.stand(at - glm::vec3(away, 0, 0), EAST);
+                y.press(PressUse);
+                const uint16_t id = y.s().players[0].held;
+                CHECK(id != 0);
+                const glm::vec3 side = at.z > place.post.z ? glm::vec3(-4.6f, 0, 3.4f) : glm::vec3(-4.6f, 0, -3.4f);
+                walk(y, c.site + side);
+                walk(y, c.site + side * glm::vec3(0, 0, 1));
+                CHECK(y.s().players[0].held == id);
+                y.press(PressGrab);
+                sim_remove_prop(&y.sim, id);
+                y.run(0.1f);
+                CHECK(power.cables.empty());
+            }
         // wound up again where it came from
         CHECK(take() && power.cables.size() == 1);
         CHECK(find_interaction(y.s(), 0).act == Act::WindUp);

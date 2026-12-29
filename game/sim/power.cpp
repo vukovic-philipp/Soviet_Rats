@@ -173,7 +173,7 @@ namespace rats::detail {
         if (loose >= LOOSE_CABLES || s.power.cables.size() >= size_t(MAX_CABLES)) { emit(sim, Sound::Buzzer, p.pos); return; }
         Cable c;
         c.from = int8_t(from);
-        c.plug = sim_spawn_prop(sim, Kind::Plug, eye_of(p) + forward_of(p.yaw) * 0.6f, yaw_quat(p.yaw));
+        c.plug = sim_spawn_prop(sim, Kind::Plug, eye_of(p) + forward_of(p.yaw) * 0.25f, yaw_quat(p.yaw));
         c.seen = socket_at(s, from);
         s.power.cables.push_back(c);
         grab(sim, player, c.plug, PLUG_TAIL);
