@@ -447,7 +447,7 @@ namespace rats::client {
             if (me.dead > 0.0f) {
                 const float t = float(app->clock) * 0.35f;
                 const glm::vec3 eye = me.pos + glm::vec3(std::sin(t) * 2.4f, 1.9f, std::cos(t) * 2.4f);
-                app->camera = {eye.x, std::max(eye.y, ground_height(land_of(view), eye.x, eye.z) + 0.4f), eye.z};
+                app->camera = {eye.x, std::max(eye.y, ground_height(world_of(view), eye.x, eye.z) + 0.4f), eye.z};
                 const glm::vec3 d = glm::normalize(me.pos - glm::vec3(0, 0.3f, 0) - app->camera);
                 renderer::renderer_set_camera(&e->renderer, app->camera, std::atan2(d.x, -d.z), std::asin(d.y));
                 return;
@@ -467,7 +467,7 @@ namespace rats::client {
                 // in at once, so nothing blocks the view; out gently
                 app->orbit = wanted < app->orbit ? wanted : app->orbit + (wanted - app->orbit) * (1.0f - std::exp(-3.0f * dt));
                 app->camera = target + back * app->orbit;
-                app->camera.y = std::max(app->camera.y, ground_height(land_of(view), app->camera.x, app->camera.z) + 0.35f);
+                app->camera.y = std::max(app->camera.y, ground_height(world_of(view), app->camera.x, app->camera.z) + 0.35f);
                 renderer::renderer_set_camera(&e->renderer, app->camera, app->yaw, app->pitch);
                 return;
             }

@@ -185,7 +185,8 @@ namespace rats::detail {
         glm::vec3 out = eye - right * 1.7f;
         physics::RayHit hit{};
         if (physics::world_raycast(&sim->world, eye, -right, 2.1f, &hit, rt.body.body)) out = eye + right * 2.6f;
-        const float ground = land_info(land_of(sim->state)).river && out.y > BRIDGE_TOP && std::fabs(out.z - ROAD_Z) < BRIDGE_WIDTH && std::fabs(out.x - bridge_centre().x) < BRIDGE_HALF
+        const World& world = world_of(sim->state);
+        const float ground = world.river && out.y > BRIDGE_TOP && std::fabs(out.z - world.bridge.z) < BRIDGE_WIDTH && std::fabs(out.x - world.bridge.x) < BRIDGE_HALF
                            ? std::max(BRIDGE_TOP, ground_at(sim, out.x, out.z)) : ground_at(sim, out.x, out.z);
         sim_teleport_player(sim, player, {out.x, ground + 0.55f, out.z}, p.yaw);
     }

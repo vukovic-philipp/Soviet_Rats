@@ -40,6 +40,8 @@ namespace rats {
     struct Contract;
     int level_of(const GameState& s);
     Land land_of(const GameState& s);
+    const World& world_at(int level);                 // WLD-08
+    const World& world_of(const GameState& s);
     const Contract& contract_of(const GameState& s);
     const Base& base_of(const GameState& s);
     glm::vec3 spawn_point(const GameState& s, int player);
@@ -234,6 +236,6 @@ namespace rats {
         float impact = 0.0f;        // speed of the last landing
     };
     // Moves the character one fixed step and returns true when it landed on something this step.
-    bool rat_move(physics::World* w, physics::Character* c, RatMotion* m, const PlayerInput& in,
+    bool rat_move(physics::World* w, physics::Character* c, RatMotion* m, const World& world, const PlayerInput& in,
                   bool frozen, float speed_factor, float dt, uint32_t ignore_body, glm::vec3* out_vel);
 }

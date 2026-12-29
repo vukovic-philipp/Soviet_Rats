@@ -10,7 +10,19 @@
 namespace rats {
     using namespace tune;
 
+    struct Ground {
+        std::vector<float> heights;
+        TerrainMesh mesh;
+        std::vector<Placed> scenery;
+        bool planted = false;
+    };
+
     namespace {
+        Ground& ground_of(const World& world) {
+            if (!world.ground) world.ground = std::make_shared<Ground>();
+            return *world.ground;
+        }
+
         constexpr int CELLS = int(2.0f * WORLD_HALF / TERRAIN_CELL);
 
         float hash(int x, int z) {
@@ -76,20 +88,26 @@ namespace rats {
             return h * outpost(x, z);
         }
 
-        const std::vector<float>& grid(Land land) {
-            const auto fill = [](float (*shape)(float, float)) {
-                std::vector<float> g(size_t((CELLS + 1) * (CELLS + 1)));
+        const std::vector<float>& grid(const World& world) {
+            Ground& ground = ground_of(world);
+            if (ground.heights.empty()) {
+                float (*const shape)(float, float) = world.land == Land::Tundra ? tundra : world.land == Land::Steppe ? steppe : meadow;
+                ground.heights.resize(size_t((CELLS + 1) * (CELLS + 1)));
                 for (int j = 0; j <= CELLS; j++)
-                    for (int i = 0; i <= CELLS; i++)
-                        g[size_t(j * (CELLS + 1) + i)] = shape(float(i) * TERRAIN_CELL - WORLD_HALF, float(j) * TERRAIN_CELL - WORLD_HALF);
-                return g;
-            };
-            static const std::vector<float> heights[] = {fill(meadow), fill(tundra), fill(steppe)};
-            return heights[land < Land::Bureau ? int(land) : 0];
+                    for (int i = 0; i <= CELLS; i++) {
+                        const float x = float(i) * TERRAIN_CELL - WORLD_HALF, z = float(j) * TERRAIN_CELL - WORLD_HALF;
+                        ground.heights[size_t(j * (CELLS + 1) + i)] = shape(x, z);
+                    }
+            }
+            return ground.heights;
         }
         float grid_at(const std::vector<float>& grid, int i, int j) { return grid[size_t(j * (CELLS + 1) + i)]; }
     }
 
+    float river_centre(const World& world, float z) {
+        const River& r = world.flow;
+        return r.middle + r.wide * std::sin(z * 0.06f + r.phase_wide) + r.narrow * std::sin(z * 0.13f + r.phase_narrow);
+    }
     float river_centre(float z) { return 40.0f + 7.0f * std::sin(z * 0.06f) + 3.0f * std::sin(z * 0.13f); }
 
     glm::vec3 bridge_centre() { return {std::round(river_centre(ROAD_Z)), 0.0f, ROAD_Z}; }
@@ -128,9 +146,9 @@ namespace rats {
         return best;
     }
 
-    float ground_height(Land land, float x, float z) {
-        if (land == Land::Bureau) return 0.0f;
-        const std::vector<float>& g = grid(land);
+    float ground_height(const World& world, float x, float z) {
+        if (world.land == Land::Bureau) return 0.0f;
+        const std::vector<float>& g = grid(world);
         const float gx = glm::clamp((x + WORLD_HALF) / TERRAIN_CELL, 0.0f, float(CELLS) - 0.001f);
         const float gz = glm::clamp((z + WORLD_HALF) / TERRAIN_CELL, 0.0f, float(CELLS) - 0.001f);
         const int i = int(gx), j = int(gz);
@@ -144,25 +162,22 @@ namespace rats {
         return h11 + (1.0f - u) * (h01 - h11) + (1.0f - v) * (h10 - h11);
     }
 
-    glm::vec3 on_ground(Land land, float x, float z) { return {x, ground_height(land, x, z), z}; }
+    glm::vec3 on_ground(const World& world, float x, float z) { return {x, ground_height(world, x, z), z}; }
 
-    const TerrainMesh& terrain_mesh(Land land) {
-        const auto build = [](Land l) {
-            TerrainMesh m;
-            const std::vector<float>& g = grid(l);
-            m.verts.reserve(size_t(CELLS * CELLS * 6));
-            const auto at = [&g](int i, int j) {
-                return glm::vec3(float(i) * TERRAIN_CELL - WORLD_HALF, grid_at(g, i, j), float(j) * TERRAIN_CELL - WORLD_HALF);
-            };
-            for (int j = 0; j < CELLS; j++)
-                for (int i = 0; i < CELLS; i++) {
-                    for (const glm::vec3& v : {at(i, j), at(i, j + 1), at(i + 1, j)}) m.verts.push_back(v);
-                    for (const glm::vec3& v : {at(i + 1, j), at(i, j + 1), at(i + 1, j + 1)}) m.verts.push_back(v);
-                }
-            return m;
+    const TerrainMesh& terrain_mesh(const World& world) {
+        TerrainMesh& m = ground_of(world).mesh;
+        if (!m.verts.empty()) return m;
+        const std::vector<float>& g = grid(world);
+        m.verts.reserve(size_t(CELLS * CELLS * 6));
+        const auto at = [&g](int i, int j) {
+            return glm::vec3(float(i) * TERRAIN_CELL - WORLD_HALF, grid_at(g, i, j), float(j) * TERRAIN_CELL - WORLD_HALF);
         };
-        static const TerrainMesh meshes[] = {build(Land::Meadow), build(Land::Tundra), build(Land::Steppe)};
-        return meshes[land < Land::Bureau ? int(land) : 0];
+        for (int j = 0; j < CELLS; j++)
+            for (int i = 0; i < CELLS; i++) {
+                for (const glm::vec3& v : {at(i, j), at(i, j + 1), at(i + 1, j)}) m.verts.push_back(v);
+                for (const glm::vec3& v : {at(i + 1, j), at(i, j + 1), at(i + 1, j + 1)}) m.verts.push_back(v);
+            }
+        return m;
     }
 
     const char* decor_model(Decor d) {
@@ -261,8 +276,13 @@ namespace rats {
         }
     }
 
-    const std::vector<Placed>& scenery(Land land) {
-        static const std::vector<Placed> lists[] = {meadow_scenery(), outpost_scenery(Land::Tundra), outpost_scenery(Land::Steppe), {}};
-        return lists[int(land)];
+    const std::vector<Placed>& scenery(const World& world) {
+        Ground& ground = ground_of(world);
+        if (!ground.planted) {
+            ground.planted = true;
+            if (world.land == Land::Meadow) ground.scenery = meadow_scenery();
+            else if (world.land != Land::Bureau) ground.scenery = outpost_scenery(world.land);
+        }
+        return ground.scenery;
     }
 }

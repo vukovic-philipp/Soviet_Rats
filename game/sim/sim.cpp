@@ -875,7 +875,7 @@ namespace rats {
             const float speed = carry_speed(p);
             const bool frozen = p.dead > 0.0f || p.knocked > 0.0f || s.desk.user == i;
             const uint32_t ignore = held ? sim->bodies[held->id].handle : physics::INVALID_BODY;
-            const bool landed = rat_move(&sim->world, &rt.character, &rt.motion, in, frozen, speed, DT, ignore, &p.vel);
+            const bool landed = rat_move(&sim->world, &rt.character, &rt.motion, world_of(sim->state), in, frozen, speed, DT, ignore, &p.vel);
             p.pos = physics::character_position(&sim->world, &rt.character);
             if (physics::character_grounded(&rt.character)) p.flags |= PlayerGrounded;
             else p.flags &= uint8_t(~PlayerGrounded);

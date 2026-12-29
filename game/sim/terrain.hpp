@@ -11,14 +11,18 @@
 namespace rats {
     constexpr float TERRAIN_CELL = 2.0f;
 
-    float ground_height(Land land, float x, float z);   // exactly the surface of the collision mesh
-    glm::vec3 on_ground(Land land, float x, float z);
-    float river_centre(float z);                    // x of the middle of the river (meadow)
+    float ground_height(const World& world, float x, float z);   // exactly the surface of the collision mesh
+    glm::vec3 on_ground(const World& world, float x, float z);
+    float river_centre(const World& world, float z);             // x of the middle of the river
+    // the same for the maps drawn by hand
+    inline float ground_height(Land land, float x, float z) { return ground_height(classic_world(land), x, z); }
+    inline glm::vec3 on_ground(Land land, float x, float z) { return on_ground(classic_world(land), x, z); }
+    float river_centre(float z);
 
     struct TerrainMesh {
         std::vector<glm::vec3> verts;               // three per triangle
     };
-    const TerrainMesh& terrain_mesh(Land land);
+    const TerrainMesh& terrain_mesh(const World& world);
 
     enum class Decor : uint8_t { Pine, Birch, Bush, Rock, Grass, Block, Fence, Banner, SnowPine, Drift, Saxaul, Hay };
     struct Placed {
@@ -28,7 +32,8 @@ namespace rats {
         float scale = 1.0f;
         float tilt = 0.0f;                          // about the local Z axis: fences follow the slope
     };
-    const std::vector<Placed>& scenery(Land land);
+    const std::vector<Placed>& scenery(const World& world);
+    inline const std::vector<Placed>& scenery(Land land) { return scenery(classic_world(land)); }
     const char* decor_model(Decor d);
     bool decor_solid(Decor d);
     glm::quat decor_rotation(const Placed& p);

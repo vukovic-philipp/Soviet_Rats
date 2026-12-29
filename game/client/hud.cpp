@@ -821,7 +821,7 @@ namespace rats::client {
             obituary(ui, me);
         }
         if (s.contract.done && !watching) results(ui, s);      // over the crosshair
-        if (app->camera.y < tune::WATER_LEVEL && ground_height(land_of(s), app->camera.x, app->camera.z) < tune::WATER_LEVEL)
+        if (app->camera.y < tune::WATER_LEVEL && ground_height(world_of(s), app->camera.x, app->camera.z) < tune::WATER_LEVEL)
             ui.rect(0, 0, ui.w, ui.h, {0.1f, 0.35f, 0.5f, 0.5f});
         if (me.breath < 0.98f && !watching) {
             const float w = 240 * ui.k, y = ui.h * 0.62f;

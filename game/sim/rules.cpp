@@ -57,7 +57,9 @@ namespace rats {
     int level_of(const GameState& s) { return s.bureau ? BUREAU : int(s.contract.id); }
     Land land_of(const GameState& s) { return s.bureau ? Land::Bureau : contract_of(s).land; }
     const Contract& contract_of(const GameState& s) { return contract_at(s.contract.id); }
-    const Base& base_of(const GameState& s) { return land_info(land_of(s)).base; }
+    const World& world_at(int level) { return classic_world(level == BUREAU ? Land::Bureau : contract_at(level).land); }
+    const World& world_of(const GameState& s) { return world_at(level_of(s)); }
+    const Base& base_of(const GameState& s) { return world_of(s).base; }
     glm::vec3 spawn_point(const GameState& s, int player) {
         return base_of(s).spawn + glm::vec3(s.bureau ? float(player / 2) * 0.8f : float(player) - 1.5f, 0.0f, s.bureau ? float(player % 2) * -0.7f : 0.0f);
     }
@@ -71,13 +73,13 @@ namespace rats {
                     {"bureau_window", {0.0f, 0, 1.28f}}, {"bureau_table", {2.0f, 0, 1.29f}, 1.0f, glm::pi<float>()}, {"bureau_door", {2.97f, 0, 0}}};
         }
         const Contract& c = contract_at(level);
-        const LandInfo& land = land_info(c.land);
-        const Base& b = land.base;
+        const World& world = world_at(level);
+        const Base& b = world.base;
         out = {{"pile_cement", b.cement}, {"rebar_rack", b.rebar}, {"tap", b.tap}, {"tool_rack", rack_at(b)}, {"cigarette_machine", machine_at(b)},
                {"scrap_bin", b.scrap}, {"site_office", b.office}};
         if (c.pads.empty()) out.push_back({foundation_model(c), c.site});
         for (const glm::vec3& pad : c.pads) out.push_back({"foundation_tile", pad});
-        if (land.river) out.push_back({"bridge", bridge_centre()});
+        if (world.river) out.push_back({"bridge", world.bridge});
         for (const Heap& h : b.heaps) out.push_back({h.kind == Kind::Sand ? "pile_sand" : "pile_gravel", h.pos, h.scale});
         for (const glm::vec3& plot : b.plots) if (plot != c.site) out.push_back({"foundation", plot});
         for (const glm::vec3& at : scaffold_modules(c)) out.push_back({"scaffold", at});
@@ -105,7 +107,7 @@ namespace rats {
             }
             return;
         }
-        const Land where = contract_at(level).land;
+        const World& where = world_at(level);
         const std::vector<glm::vec3>& land = terrain_mesh(where).verts;
         std::vector<uint32_t> index(land.size());
         for (size_t i = 0; i < index.size(); i++) index[i] = uint32_t(i);
@@ -627,7 +629,7 @@ namespace rats {
     float carry_speed(const Player& p) { return p.held ? 1.0f - 0.78f * glm::clamp(p.drag, 0.0f, 1.0f) : 1.0f; }
 
     // --- movement ---------------------------------------------------------------------------------
-    bool rat_move(physics::World* w, physics::Character* c, RatMotion* m, const PlayerInput& in,
+    bool rat_move(physics::World* w, physics::Character* c, RatMotion* m, const World& world, const PlayerInput& in,
                   bool frozen, float speed_factor, float dt, uint32_t ignore_body, glm::vec3* out_vel) {
         const bool was_grounded = physics::character_grounded(c);
         glm::vec3 wish(0.0f);
@@ -640,10 +642,10 @@ namespace rats {
         }
         const glm::vec3 before = physics::character_position(w, c);
         const float depth = WATER_LEVEL - (before.y - RAT_FEET);
-        const bool wading = depth > 0.25f && before.y < WATER_LEVEL + 1.0f && std::fabs(before.x - river_centre(before.z)) < 13.0f;
+        const bool wading = depth > 0.25f && before.y < WATER_LEVEL + 1.0f && ground_height(world, before.x, before.z) < WATER_LEVEL;
         if (wading) {
             wish *= 0.55f;
-            wish.z += 0.9f * std::min(1.0f, depth);      // the current
+            if (world.river) wish.z += 0.9f * std::min(1.0f, depth);      // the current
         }
         if (was_grounded) {
             const glm::vec3 ground = physics::character_ground_velocity(c);

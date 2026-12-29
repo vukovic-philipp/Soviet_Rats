@@ -337,7 +337,7 @@ namespace rats::client {
                     const float x = k * (1.06f + 0.5f * slide);
                     body("crane_leg", at({x, 0.8f, z}), v.rot * about(Y, k > 0.0f ? 0.0f : glm::pi<float>()));
                     const glm::vec3 under = at({x, 0, z});
-                    const float ground = glm::clamp(ground_height(land_of(s), under.x, under.z) - under.y, -0.2f, 0.4f);
+                    const float ground = glm::clamp(ground_height(world_of(s), under.x, under.z) - under.y, -0.2f, 0.4f);
                     p.draw("crane_jack", at({x, glm::mix(0.45f, ground, down), z}), v.rot);
                 }
         }
@@ -461,7 +461,7 @@ namespace rats::client {
                         p.draw("truck_chute", at(CHUTE_PIVOT), house);
                         if (v.working && v.mixer.state == MixerState::Ready) {
                             const glm::vec3 tip = chute_tip(v);
-                            renderer::Renderable* mark = p.draw("concrete_fill", {tip.x, ground_height(land_of(s), tip.x, tip.z) + 0.2f, tip.z});
+                            renderer::Renderable* mark = p.draw("concrete_fill", {tip.x, ground_height(world_of(s), tip.x, tip.z) + 0.2f, tip.z});
                             mark->stretch = {0.3f, 0.02f, 0.3f};
                             mark->tint = {0.3f, 0.1f, 0.1f, 0.6f};
                         }
@@ -695,7 +695,7 @@ namespace rats::client {
 
             // where the load would come down
             const auto spot = [&](glm::vec3 at) {
-                renderer::Renderable* shadow = p.draw("concrete_fill", {at.x, ground_height(land_of(s), at.x, at.z) + 0.23f, at.z});
+                renderer::Renderable* shadow = p.draw("concrete_fill", {at.x, ground_height(world_of(s), at.x, at.z) + 0.23f, at.z});
                 shadow->stretch = {0.35f, 0.02f, 0.35f};
                 shadow->tint = {0.3f, 0.1f, 0.1f, 0.6f};
             };
@@ -853,7 +853,7 @@ namespace rats::client {
 
         // The land gets its colours from its height, slope and what it is used for.
         bool create_meadow(engine::Engine* e) {
-            const std::vector<glm::vec3>& v = terrain_mesh(Land::Meadow).verts;
+            const std::vector<glm::vec3>& v = terrain_mesh(classic_world(Land::Meadow)).verts;
             std::vector<renderer::MeshVertex> out(v.size());
             const glm::vec3 grass{0.52f, 0.62f, 0.32f}, meadow{0.6f, 0.66f, 0.36f}, dirt{0.7f, 0.6f, 0.42f}, sand{0.87f, 0.76f, 0.5f},
                             rock{0.56f, 0.54f, 0.52f}, mud{0.42f, 0.38f, 0.3f};
@@ -897,7 +897,7 @@ namespace rats::client {
 
     namespace {
         bool create_outpost(engine::Engine* e, Land land) {
-            const std::vector<glm::vec3>& v = terrain_mesh(land).verts;
+            const std::vector<glm::vec3>& v = terrain_mesh(classic_world(land)).verts;
             std::vector<renderer::MeshVertex> out(v.size());
             const bool snow = land == Land::Tundra;
             const glm::vec3 ground = snow ? glm::vec3(0.9f, 0.93f, 0.97f) : glm::vec3(0.87f, 0.71f, 0.42f);
