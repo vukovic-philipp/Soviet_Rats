@@ -43,6 +43,8 @@ namespace rats {
             ContractState contract;
             std::vector<SavedProp> props;
             std::map<int, std::pair<int, bool>> slots;      // slot: prop, mortared
+            std::map<int, int> joints;                      // of slots that are not mortared yet
+            Tub tub;
             SavedMold molds[MOLDS];
             SavedVehicle vehicles[VEHICLES];
             std::vector<int> resting, parked;               // things and vehicles that lay or stood still
@@ -152,12 +154,12 @@ namespace rats {
                     p.prop.kind = l.kind();
                     p.prop.pos = l.point();
                     p.prop.rot = l.turn();
-                    p.prop.content = Content(l.number(0, int(Content::Concrete)));
+                    p.prop.content = Content(l.number(0, int(Content::Mortar)));
                     p.prop.quality = l.real(0.0f, 1.0f);
                     p.prop.flags = l.number(0, 1) ? uint8_t(PropHung) : uint8_t(0);
                     p.fallen = l.number(0, 1);
                     p.home = l.point();
-                    if (p.prop.kind != Kind::Bucket) p.prop.content = Content::Empty;
+                    if ((p.prop.kind != Kind::Bucket || p.prop.content == Content::Mortar) && (p.prop.kind != Kind::Trowel || p.prop.content != Content::Mortar)) p.prop.content = Content::Empty;
                     if (p.prop.kind != Kind::Trowel) p.prop.flags = 0;
                     if (out->props.size() >= MAX_SAVED_PROPS) return false;
                     for (const SavedProp& other : out->props) if (other.prop.id == p.prop.id) return false;
@@ -165,6 +167,17 @@ namespace rats {
                 } else if (word == "slot") {
                     const int slot = l.number(0, 1000), prop = l.number(1, 65535);
                     out->slots[slot] = {prop, l.number(0, 1) != 0};
+                } else if (word == "joints") {
+                    const int slot = l.number(0, 1000);
+                    out->joints[slot] = l.number(0, 255);
+                } else if (word == "tub") {
+                    Tub& t = out->tub;
+                    t.prop = uint16_t(l.number(1, 65535));
+                    t.cement = uint8_t(l.number(0, TUB_CEMENT));
+                    t.sand = uint8_t(l.number(0, TUB_SAND));
+                    t.water = uint8_t(l.number(0, TUB_WATER));
+                    t.stirred = l.real(0.0f, 1.0f);
+                    t.dollops = uint8_t(l.number(0, TUB_DOLLOPS + TUB_LOW));
                 } else if (word == "mold") {
                     SavedMold& m = out->molds[l.number(0, MOLDS - 1)];
                     m.prop = l.number(1, 65535);
@@ -243,6 +256,10 @@ namespace rats {
         }
         for (size_t i = 0; i < s.slots.size(); i++)
             if (s.slots[i].prop) out << "slot " << i << ' ' << s.slots[i].prop << ' ' << s.slots[i].mortared << '\n';
+        for (size_t i = 0; i < s.slots.size(); i++)
+            if (s.slots[i].joints && !s.slots[i].mortared) out << "joints " << i << ' ' << int(s.slots[i].joints) << '\n';
+        const Tub& tub = s.tub;
+        out << "tub " << tub.prop << ' ' << int(tub.cement) << ' ' << int(tub.sand) << ' ' << int(tub.water) << ' ' << tub.stirred << ' ' << int(tub.dollops) << '\n';
         for (int i = 0; i < load.molds + load.wide; i++) {
             const Mold& m = s.molds[i];
             out << "mold " << i << ' ' << m.prop << ' ' << prop_model(m.type) << ' ' << m.rebar << ' ' << int(m.buckets) << ' ' << m.mix << ' ' << m.tamp << ' ' << m.cure << '\n';
@@ -331,6 +348,16 @@ namespace rats {
         }
         for (const auto& [slot, what] : in.slots)
             if (slot < int(s.slots.size()) && s.slots[size_t(slot)].prop == what.first) s.slots[size_t(slot)].mortared = what.second;
+        for (const auto& [slot, mask] : in.joints)
+            if (slot < int(s.slots.size()) && s.slots[size_t(slot)].prop && !s.slots[size_t(slot)].mortared) s.slots[size_t(slot)].joints = uint8_t(mask);
+        s.tub = in.tub;
+        const Prop* tub = find_prop(s, s.tub.prop);
+        if (!tub || tub->kind != Kind::Tub) {                   // saved before there was one
+            std::vector<uint16_t> strays;
+            for (const Prop& p : s.props) if (p.kind == Kind::Tub) strays.push_back(p.id);
+            for (uint16_t id : strays) sim_remove_prop(sim, id);
+            tub_fill(sim);
+        }
 
         for (int i = 0; i < s.loadout.molds + s.loadout.wide; i++) {
             const SavedMold& from = in.molds[i];

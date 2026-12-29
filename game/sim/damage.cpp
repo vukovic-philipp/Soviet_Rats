@@ -32,6 +32,7 @@ namespace rats::detail {
             Prop* panel = find_prop(sim->state, id);
             for (SlotState& state : sim->state.slots) if (state.prop == id) state = SlotState{};      // a wide one leaves two
             if (!panel) return nullptr;
+            std::erase_if(sim->state.splats, [&](const Splat& m) { return glm::distance(closest_point(*panel, m.pos), m.pos) < 0.1f; });
             panel->flags &= uint8_t(~PropSlotted);
             rebuild_body(sim, *panel);
             sim->bodies[panel->id].fallen = true;

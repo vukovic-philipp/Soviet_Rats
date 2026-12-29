@@ -179,7 +179,11 @@ namespace {
         sim_create(&sim, 3);
         sim_add_player(&sim, "a");
         sim.state.vehicles[1].beacon = true;
+        sim.state.slots[2].joints = 5;
+        sim.state.players[0].muddy = 2.5f;
         for (int i = 0; i < 30; i++) sim_step(&sim);
+        sim.state.blobs.push_back({{1, 2, 3}, {4, 5, 6}, 0});
+        sim.state.splats.push_back({{3, 2, 1}, {0, 0, 1}});
         std::vector<uint8_t> packet;
         write_state(&packet, sim.state, 7, 3);
         GameState back;
@@ -192,6 +196,8 @@ namespace {
         CHECK(std::fabs(back.vehicles[0].hoist.rope - sim.state.vehicles[0].hoist.rope) < 0.01f);
         CHECK(back.vehicles[1].beacon && !back.vehicles[0].beacon);
         CHECK(back.contract.deaths == sim.state.contract.deaths);
+        CHECK(back.tub.prop == sim.state.tub.prop && back.tub.dollops == tune::TUB_DOLLOPS && back.slots[2].joints == 5 && back.players[0].muddy > 1.5f);
+        CHECK(back.blobs.size() == 1 && glm::distance(back.blobs[0].vel, {4, 5, 6}) < 0.01f && back.splats.size() == 1 && back.splats[0].normal.z > 0.99f);
         for (size_t cut = 0; cut < packet.size(); cut += 7)
             CHECK(!read_state(packet.data(), cut, &back, &tick, &ack));
         std::vector<uint8_t> noise(packet.size(), 0xFF);

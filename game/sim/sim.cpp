@@ -182,7 +182,7 @@ namespace rats {
                     Pull& pull = pulls[count];
                     pull.at = prop.pos + prop.rot * rt.grip;
                     glm::vec3 target = eye_of(p) + look_dir(p.yaw, p.pitch) * rt.hold;
-                    if (!is_heavy(prop.kind)) target.y -= 0.18f;      // below the line of sight
+                    if (!is_heavy(prop.kind)) target.y -= prop.kind == Kind::Trowel ? glm::clamp(0.36f + p.pitch, 0.18f, 0.36f) : 0.18f;   // below the line of sight; one aims over a trowel
                     target.y = std::max(target.y, ground_at(sim, target.x, target.z) + 0.1f);
                     const glm::vec3 d = target - pull.at;
                     const float gap = glm::length(d);
@@ -277,7 +277,7 @@ namespace rats {
             p.dead = 0.0f;
             p.breath = 1.0f;
             p.smokes = Brand::None;
-            p.sick = sim->players[player].smoked = 0.0f;
+            p.sick = p.muddy = sim->players[player].smoked = 0.0f;
         }
 
         void knock(Sim* sim, int player) {
@@ -447,11 +447,7 @@ namespace rats {
                 case Act::Computer: desk_sit(sim, player); break;
                 case Act::LockedDoor: emit(sim, Sound::Buzzer, BUREAU_DOOR); break;
                 case Act::Demold: demold(sim, it.index); break;
-                case Act::Mortar:
-                    for (SlotState& slot : sim->state.slots)
-                        if (slot.prop == sim->state.slots[size_t(it.index)].prop) slot.mortared = true;
-                    emit(sim, Sound::Tamp, p.pos);
-                    break;
+                case Act::Scoop: scoop(sim, player); break;
                 case Act::Cigarette:
                     p.smokes = Brand(it.index);
                     p.burns = CIGARETTE_SECONDS;
@@ -507,6 +503,10 @@ namespace rats {
                 bool consumed = false;
                 Vehicle& lorry = truck(sim->state);
                 if (lorry.model && glm::distance(prop.pos, hopper(lorry)) < HOPPER_RADIUS && mixer_take(sim, lorry.mixer, drum_capacity(lorry), prop, hopper(lorry), &consumed)) {
+                    if (consumed) gone.push_back(prop.id);
+                    continue;
+                }
+                if (tub_take(sim, prop, &consumed)) {           // ASM-11
                     if (consumed) gone.push_back(prop.id);
                     continue;
                 }
@@ -729,6 +729,7 @@ namespace rats {
                 sim_spawn_prop(sim, Kind::Bucket, bucket_spot(base, i));
             for (int i = 0; i < s.loadout.trowels; i++)
                 hang(sim, *find_prop(sim->state, sim_spawn_prop(sim, Kind::Trowel, hook_at(base, i))), 0.1f);
+            tub_fill(sim);
             return true;
         }
 
@@ -823,6 +824,8 @@ namespace rats {
             p.yaw = in.yaw;
             p.pitch = glm::clamp(in.pitch, -1.5f, 1.5f);
             p.knocked = std::max(0.0f, p.knocked - DT);
+            p.muddy = std::max(0.0f, p.muddy - DT);
+            rt.flung = std::max(0.0f, rt.flung - DT);
             p.burns = p.smokes == Brand::None ? 0.0f : std::max(0.0f, p.burns - DT);
             if (p.burns <= 0.0f || p.breath < 1.0f) p.smokes = Brand::None;       // burnt down, or under water
             rt.smoked = std::max(0.0f, rt.smoked - DT / SMOKE_FADE);
@@ -864,7 +867,7 @@ namespace rats {
                             if (const uint16_t id = find_grab_target(s, i, &grip)) grab(sim, i, id, grip);
                         }
                     }
-                    if (pressed[PressThrow] && p.held) release(sim, i, true);
+                    if (pressed[PressThrow] && p.held && !fling(sim, i)) release(sim, i, true);
                     if (pressed[PressRotate] && p.held) rt.pose = glm::angleAxis(glm::half_pi<float>(), Y_AXIS) * rt.pose;
                     if (pressed[PressUse]) use(sim, i);
                 }
@@ -904,6 +907,7 @@ namespace rats {
 
         stations(sim);
         zones(sim);
+        mortar_tick(sim);
         damage(sim);
         impacts(sim);
         hazards(sim);

@@ -98,6 +98,7 @@ namespace rats {
             w.u8(uint8_t(p.smokes));
             w.unit(p.burns / tune::CIGARETTE_SECONDS);
             w.unit(p.sick / tune::SICK_SECONDS);
+            w.unit(p.muddy / tune::MUD_SECONDS);
         }
         w.u16(uint16_t(s.props.size()));
         for (const Prop& p : s.props) {
@@ -144,7 +145,15 @@ namespace rats {
         for (const SlotState& slot : s.slots) {
             w.u16(slot.prop);
             w.u8(slot.mortared);
+            w.u8(slot.joints);
         }
+        w.u16(s.tub.prop);
+        for (uint8_t n : {s.tub.cement, s.tub.sand, s.tub.water, s.tub.dollops}) w.u8(n);
+        w.unit(s.tub.stirred);
+        w.u8(uint8_t(s.blobs.size()));
+        for (const Blob& b : s.blobs) { w.qvec(b.pos); w.qvec(b.vel); w.u8(b.by); }
+        w.u8(uint8_t(s.splats.size()));
+        for (const Splat& m : s.splats) { w.qvec(m.pos); w.qvec(m.normal); }
         w.i32(s.contract.id);
         w.f32(s.contract.time);
         w.u8(s.contract.done);
@@ -208,6 +217,7 @@ namespace rats {
             if (p.smokes >= Brand::Count) p.smokes = Brand::None;
             p.burns = r.unit() * tune::CIGARETTE_SECONDS;
             p.sick = r.unit() * tune::SICK_SECONDS;
+            p.muddy = r.unit() * tune::MUD_SECONDS;
         }
         const int props = r.u16();
         for (int i = 0; i < props && r.ok(); i++) {
@@ -218,7 +228,7 @@ namespace rats {
             p.kind = Kind(kind);
             p.pos = r.qvec();
             p.rot = r.quat();
-            p.content = Content(std::min<uint8_t>(r.u8(), 2));
+            p.content = Content(std::min<uint8_t>(r.u8(), uint8_t(Content::Mortar)));
             p.quality = r.unit();
             p.flags = r.u8();
             s.props.push_back(p);
@@ -265,7 +275,28 @@ namespace rats {
             SlotState slot;
             slot.prop = r.u16();
             slot.mortared = r.u8() != 0;
+            slot.joints = r.u8();
             s.slots.push_back(slot);
+        }
+        s.tub.prop = r.u16();
+        for (uint8_t* n : {&s.tub.cement, &s.tub.sand, &s.tub.water, &s.tub.dollops}) *n = r.u8();
+        s.tub.stirred = r.unit();
+        const int blobs = r.u8();
+        if (blobs > tune::BLOBS) return false;
+        for (int i = 0; i < blobs && r.ok(); i++) {
+            Blob b;
+            b.pos = r.qvec();
+            b.vel = r.qvec();
+            b.by = r.u8();
+            s.blobs.push_back(b);
+        }
+        const int splats = r.u8();
+        if (splats > tune::SPLATS) return false;
+        for (int i = 0; i < splats && r.ok(); i++) {
+            Splat m;
+            m.pos = r.qvec();
+            m.normal = r.qvec();
+            s.splats.push_back(m);
         }
         s.contract.id = r.i32();
         s.contract.time = r.f32();

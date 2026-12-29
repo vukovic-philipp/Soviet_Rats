@@ -16,6 +16,7 @@ namespace rats {
         PanelWall, PanelWindow, PanelDoor, PanelSlab,
         PanelWall2, PanelWindow2, PanelDoor2, PanelSlab2,     // ASM-10: twice as wide, same order
         Mold, MoldWide,
+        Tub,                                                  // ASM-11: mortar
         Count
     };
     inline bool is_panel(Kind k) { return k >= Kind::PanelWall && k <= Kind::PanelSlab2; }
@@ -27,9 +28,9 @@ namespace rats {
     inline Kind narrow(Kind k) { return is_panel(k) && is_wide(k) ? Kind(int(k) - PANEL_KINDS) : k; }
     inline Kind widened(Kind k) { return is_panel(k) && !is_wide(k) ? Kind(int(k) + PANEL_KINDS) : k; }
     inline bool is_heavy(Kind k) { return is_panel(k) || is_mold(k); }
-    inline bool is_tool(Kind k) { return k == Kind::Bucket || k == Kind::Trowel; }
+    inline bool is_tool(Kind k) { return k == Kind::Bucket || k == Kind::Trowel || k == Kind::Tub; }
 
-    enum class Content : uint8_t { Empty, Water, Concrete };   // bucket
+    enum class Content : uint8_t { Empty, Water, Concrete, Mortar };   // bucket; Mortar: trowel
 
     enum PropFlags : uint8_t { PropHeld = 1, PropSlotted = 2, PropOnCrane = 4, PropHung = 8 };
 
@@ -39,7 +40,7 @@ namespace rats {
         glm::vec3 pos{0.0f};
         glm::quat rot{1.0f, 0.0f, 0.0f, 0.0f};
         Content content = Content::Empty;
-        float quality = 0.0f;      // concrete bucket: mix quality; panel: panel quality
+        float quality = 0.0f;      // concrete bucket: mix quality; panel: panel quality; trowel: how full
         uint8_t flags = 0;
     };
 
@@ -66,6 +67,7 @@ namespace rats {
         Brand smokes = Brand::None;
         float burns = 0.0f;        // seconds until that cigarette is finished
         float sick = 0.0f;         // seconds left of having smoked too much
+        float muddy = 0.0f;        // ASM-13: seconds until the mortar is out of the eyes
     };
 
     // What is in a mold. The mold itself is a thing on casters: the prop it points to.
@@ -124,7 +126,19 @@ namespace rats {
     struct SlotState {
         uint16_t prop = 0;         // 0 = empty; two slots name the same wide panel
         bool mortared = false;
+        uint8_t joints = 0;        // ASM-12: a bit per entry of joint_points() that has mortar already
     };
+
+    // ASM-11: what is in the mortar tub. The tub itself is a thing: the prop it points to.
+    struct Tub {
+        uint16_t prop = 0;
+        uint8_t cement = 0, sand = 0, water = 0;
+        float stirred = 0.0f;      // 0..1
+        uint8_t dollops = 0;       // ready to use
+    };
+    // ASM-12: mortar in the air, and the marks it leaves.
+    struct Blob { glm::vec3 pos{0.0f}, vel{0.0f}; uint8_t by = NOBODY; };
+    struct Splat { glm::vec3 pos{0.0f}, normal{0.0f, 1.0f, 0.0f}; };
 
     struct ContractState {
         int32_t id = 0;            // see contract_at()
@@ -167,7 +181,7 @@ namespace rats {
         int32_t orders = 0;                        // generated contracts finished
     };
 
-    enum class Sound : uint8_t { Grab, Throw, Thud, Splash, Pour, Ding, Clunk, Squeak, Click, Jump, Tamp, Buzzer, Fanfare, Splat, Dig, Engine, Horn, Cough, Count };
+    enum class Sound : uint8_t { Grab, Throw, Thud, Splash, Pour, Ding, Clunk, Squeak, Click, Jump, Tamp, Buzzer, Fanfare, Splat, Dig, Engine, Horn, Cough, Slap, Count };
 
     struct Event {
         uint32_t seq = 0;
@@ -183,6 +197,9 @@ namespace rats {
         bool steam[tune::MOLDS] = {};
         Vehicle vehicles[tune::VEHICLES];
         std::vector<SlotState> slots;
+        Tub tub;
+        std::vector<Blob> blobs;
+        std::vector<Splat> splats; // the newest last, at most tune::SPLATS
         ContractState contract;
         bool bureau = false;       // in the container, not on a site
         Desk desk;

@@ -21,7 +21,6 @@ namespace rats::tune {
     constexpr float GRAB_REACH = 1.9f;                // from the eyes to the grabbed point
     constexpr float HOLD_NEAR = 0.7f, HOLD_FAR = 1.4f, HOLD_LIGHT = 1.15f;   // light things are always carried this far out
     constexpr float GRIP_BREAK = 1.8f;                // a grip this far behind the paws slips
-    constexpr float MORTAR_REACH = 2.8f;
     constexpr float HOOK_REACH = 0.6f;                // a trowel let go this close to a free hook hangs on it
     constexpr float THROW_SPEED = 8.0f;
     constexpr float KNOCK_SPEED = 5.5f;
@@ -46,6 +45,17 @@ namespace rats::tune {
     constexpr float SMOKE_FADE = 240.0f;              // ... and the seconds it needs to get over one
     constexpr float SICK_SECONDS = 8.0f, COUGH_EVERY = 1.9f;
     constexpr float CURE_SECONDS = 25.0f, STEAM_MULTIPLIER = 2.5f;
+
+    // ASM-11 to ASM-13: mortar
+    constexpr int   TUB_CEMENT = 1, TUB_SAND = 2, TUB_WATER = 1;   // for one tub ...
+    constexpr int   TUB_DOLLOPS = 32;                 // ... which gives this many dollops
+    constexpr int   TUB_LOW = 8;                      // from here on a new batch may go in
+    constexpr float STIR_METRES = 7.0f;               // way of the trowel through the tub until it is mixed
+    constexpr int   TROWEL_DOLLOPS = 4;               // on a full trowel
+    constexpr float FLING_SPEED = 10.0f, FLING_LIFT = 1.0f, FLING_SECONDS = 0.2f;
+    constexpr float MORTAR_SPLASH = 0.6f;             // joints this close to a splat are filled
+    constexpr float MUD_SECONDS = 5.0f;
+    constexpr int   SPLATS = 24, BLOBS = 16;
 
     constexpr float SNAP_DIST = 0.6f, SNAP_ANGLE_DEG = 20.0f;
     constexpr float LATE_PENALTY_PER_MIN = 0.1f;

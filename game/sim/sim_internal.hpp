@@ -29,6 +29,14 @@ namespace rats::detail {
     void damage(Sim* sim);                               // things that ran into the building this step
     void collapse(Sim* sim);                             // parts without support
 
+    // --- mortar.cpp -------------------------------------------------------------------------------
+    void tub_fill(Sim* sim);                             // a new tub, full of mortar
+    bool tub_take(Sim* sim, Prop& prop, bool* consumed); // an ingredient over the tub
+    void scoop(Sim* sim, int player);
+    bool fling(Sim* sim, int player);                    // false: there is nothing on the trowel
+    void splash(Sim* sim, glm::vec3 at);                 // fills the joints around it
+    void mortar_tick(Sim* sim);
+
     bool mixer_add(Sim* sim, Mixer& m, int capacity, Kind kind, glm::vec3 at);       // one ingredient; false if refused
     bool mixer_take(Sim* sim, Mixer& m, int capacity, Prop& prop, glm::vec3 at, bool* consumed);
     void mixer_turn(Sim* sim, Mixer& m, float speed, glm::vec3 at);

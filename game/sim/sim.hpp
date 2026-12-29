@@ -23,6 +23,7 @@ namespace rats {
         glm::vec3 grip{0.0f};       // grab point in the held thing's local space
         float hold = 1.0f;          // distance from the eyes to the paws
         float slip = 0.0f;          // seconds the thing has been out of reach
+        float flung = 0.0f;         // seconds until the next dollop can fly
         glm::quat pose{1.0f, 0.0f, 0.0f, 0.0f};   // how the thing would like to sit, relative to the rat's yaw
         int nav_x = 0, nav_y = 0;   // at the computer: where the stick points
     };

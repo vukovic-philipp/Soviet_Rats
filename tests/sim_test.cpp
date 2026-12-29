@@ -39,6 +39,20 @@ namespace {
                 sim_step(&sim);
             }
         }
+        // ASM-12: loads the trowel in the paws and flings mortar at a point, as often as it takes.
+        void mortar(glm::vec3 at, int player = 0) {
+            Prop* trowel = find_prop(s(), s().players[player].held);
+            CHECK(trowel && trowel->kind == Kind::Trowel);
+            if (!trowel) return;
+            trowel->content = Content::Mortar;
+            trowel->quality = 1.0f;
+            look_at(at, player);
+            press(PressThrow, player);
+            run(0.5f);
+        }
+        void mortar_slot(int slot, int player = 0) {
+            for (const glm::vec3& at : joint_points(s(), slot)) if (!s().slots[size_t(slot)].mortared) mortar(at, player);
+        }
         void press(Press what, int player = 0) {
             in[player].presses[what]++;
             run(2.0f / 60.0f);
@@ -787,10 +801,97 @@ namespace {
         y.stand({back.pos.x, 0.2f, back.pos.z + 1.2f}, 0.0f);
         y.drop(trowel, y.s().players[0].pos + glm::vec3(0, 0.1f, -0.5f));
         y.grab(trowel);
-        y.in[0].yaw = 0.0f;
         CHECK(y.s().players[0].held == trowel);
-        y.press(PressUse);
-        CHECK(y.s().slots[0].mortared);
+        const std::vector<glm::vec3> joints = joint_points(y.s(), 0);
+        CHECK(joints.size() == 3);
+        for (size_t i = 0; i < joints.size(); i++) {           // one after the other, only the last one does it
+            CHECK(!y.s().slots[0].mortared);
+            y.mortar(joints[i]);
+            CHECK(y.s().slots[0].joints >> i & 1);
+        }
+        CHECK(y.s().slots[0].mortared && y.s().splats.size() == 3 && y.s().blobs.empty());
+        for (const Splat& m : y.s().splats) CHECK(m.normal.z > 0.95f);       // flat on the wall, on our side
+    }
+
+    void test_mortar_tub() {   // ASM-11, in every land
+        for (const int contract : {0, 6, 7}) {
+            Yard y(contract);
+            Tub& t = y.s().tub;
+            const uint16_t trowel = y.first(Kind::Trowel);
+            const glm::vec3 at = tub_spot(base_of(y.s()));
+            y.run(1.0f);
+            CHECK(t.dollops == tune::TUB_DOLLOPS && glm::distance(find_prop(y.s(), t.prop)->pos, at) < 0.06f);
+            y.stand(at * glm::vec3(1, 0, 1) + glm::vec3(0, 0, -1.1f), glm::pi<float>());
+            y.drop(trowel, y.s().players[0].pos + glm::vec3(0, 0.3f, 0.5f));
+            y.grab(trowel);
+            y.look_at(at);
+            CHECK(find_interaction(y.s(), 0).act == Act::Scoop);
+            y.press(PressUse);
+            CHECK(trowel_load(*find_prop(y.s(), trowel)) == tune::TROWEL_DOLLOPS && t.dollops == tune::TUB_DOLLOPS - tune::TROWEL_DOLLOPS);
+            CHECK(find_interaction(y.s(), 0).act != Act::Scoop);
+
+            // a new batch only goes in when the old one runs out, and nothing more than the recipe
+            const auto drop_in = [&](Kind k) { const uint16_t id = sim_spawn_prop(&y.sim, k, at + glm::vec3(0, 0.4f, 0)); y.run(0.1f); const bool gone = !find_prop(y.s(), id); sim_remove_prop(&y.sim, id); return gone; };
+            CHECK(!drop_in(Kind::Cement));
+            t.dollops = 3;
+            CHECK(drop_in(Kind::Cement) && !drop_in(Kind::Cement) && !drop_in(Kind::Gravel) && drop_in(Kind::Sand) && drop_in(Kind::Sand) && !drop_in(Kind::Sand));
+            const auto swirl = [&](float seconds) {            // the look goes round, the trowel follows it
+                for (int i = 0; i < int(seconds * 60.0f); i++) {
+                    const float a = float(i) / 60.0f * 7.0f;
+                    y.look_at(at + glm::vec3(std::cos(a) * 0.3f, 0.35f, std::sin(a) * 0.3f));
+                }
+            };
+            swirl(1.0f);
+            CHECK(t.stirred == 0.0f);                          // no water yet
+            const uint16_t bucket = y.first(Kind::Bucket);
+            rats::detail::set_content(&y.sim, *find_prop(y.s(), bucket), Content::Water, 0.0f);
+            y.drop(bucket, at + glm::vec3(0, 0.5f, 0));
+            CHECK(t.water == 1 && find_prop(y.s(), bucket)->content == Content::Empty);
+            y.drop(bucket, at + glm::vec3(3, 0.2f, -3));
+            y.look_at(at + glm::vec3(0, 0.35f, 0));
+            y.run(0.5f);
+            const float still = t.stirred;
+            y.run(1.0f);
+            CHECK(t.stirred - still < 0.02f);                  // holding it in is not stirring
+            swirl(8.0f);
+            CHECK(t.dollops == 3 + tune::TUB_DOLLOPS && t.cement == 0 && t.water == 0 && t.stirred == 0.0f);
+            // scrapped or sunk, it returns
+            y.drop(t.prop, base_of(y.s()).scrap + glm::vec3(0, 0.6f, 0));
+            y.run(1.0f);
+            CHECK(find_prop(y.s(), t.prop) && glm::distance(find_prop(y.s(), t.prop)->pos, at) < 0.1f && t.dollops == 3 + tune::TUB_DOLLOPS);
+        }
+    }
+
+    void test_mortar_in_the_face() {   // ASM-13
+        Yard y(0, 2);
+        const uint16_t trowel = y.first(Kind::Trowel);
+        y.stand({0, 0, 9}, 0.0f);
+        y.stand({0, 0, 5}, 0.0f, 1);
+        y.drop(trowel, y.s().players[0].pos + glm::vec3(0, 0.1f, -0.5f));
+        y.grab(trowel);
+        y.mortar(y.s().players[1].pos + glm::vec3(0, 0.2f, 0));
+        CHECK(y.s().players[1].muddy > 3.0f && y.s().players[0].muddy == 0.0f && y.s().players[1].dead <= 0.0f && y.s().players[1].knocked <= 0.0f);
+        CHECK(trowel_load(*find_prop(y.s(), trowel)) == tune::TROWEL_DOLLOPS - 1 && y.s().players[0].held == trowel);
+        y.run(tune::MUD_SECONDS);
+        CHECK(y.s().players[1].muddy == 0.0f);
+        // an empty trowel is thrown as before
+        find_prop(y.s(), trowel)->content = Content::Empty;
+        y.press(PressThrow);
+        CHECK(y.s().players[0].held == 0);
+    }
+
+    // ASM-12: a rat inside or in front can reach every joint of every building.
+    void test_joints() {
+        for (const Contract& c : contracts()) {
+            GameState s;
+            s.contract.id = int(&c - contracts().data());
+            s.slots.assign(c.slots.size(), SlotState{});
+            for (int i = 0; i < int(c.slots.size()); i++) {
+                const std::vector<glm::vec3> joints = joint_points(s, i);
+                CHECK(joints.size() >= 2 && joints.size() <= 4);
+                for (const glm::vec3& at : joints) CHECK(glm::distance(at, c.slots[size_t(i)].pos) < tune::PANEL_W);
+            }
+        }
     }
 
     void test_knockdown() {   // MOV-06
@@ -1242,15 +1343,15 @@ namespace {
         for (int i = 0; i < int(c.slots.size()); i++) {
             const Slot& s = c.slots[size_t(i)];
             // outside the shelter, next to the panel
-            const glm::vec3 out[4] = {{0, 0, -1.2f}, {-1.2f, 0, 0}, {1.2f, 0, 0}, {0, 0, 2.0f}};
+            const glm::vec3 out[4] = {{0, 0, -1.6f}, {-1.6f, 0, 0}, {1.6f, 0, 0}, {0, 0, 0.2f}};     // the roof from below
             const float yaw[4] = {glm::pi<float>(), EAST, WEST, 0.0f};
+            if (y.s().players[0].held) y.press(PressGrab);              // the walk around the corner is a jump here
             y.stand({s.pos.x + out[i].x, 0.0f, s.pos.z + out[i].z}, yaw[i]);
             if (y.s().players[0].held != trowel) {
                 y.drop(trowel, y.s().players[0].pos + forward_of(yaw[i]) * 0.5f);
                 y.grab(trowel);
             }
-            y.in[0].yaw = yaw[i];
-            y.press(PressUse);
+            y.mortar_slot(i);
             CHECK(y.s().slots[size_t(i)].mortared);
         }
         y.run(0.2f);
@@ -1823,13 +1924,16 @@ namespace {
         CHECK(y.s().slots[0].prop == wall && y.s().slots[1].prop == wall);
         CHECK(glm::distance(find_prop(y.s(), wall)->pos, between(0, 1)) < 0.01f);
 
-        // one pass of the trowel does for both halves
+        // it holds once both halves have their mortar
         const uint16_t trowel = y.first(Kind::Trowel);
         y.stand(between(0, 1) * glm::vec3(1, 0, 1) + glm::vec3(0, 0.2f, -1.3f), 3.1416f);
         sim_move_prop(&y.sim, trowel, eye_of(y.s().players[0]) + glm::vec3(0, -0.2f, 0.7f));
         y.grab(trowel);
-        y.look_at(between(0, 1));
-        y.press(PressUse);
+        CHECK(joint_points(y.s(), 0).size() == 2 && joint_points(y.s(), 1).size() == 2);      // none where it goes on
+        y.mortar_slot(0);
+        CHECK(!y.s().slots[0].mortared && !y.s().slots[1].mortared);
+        y.stand(c.slots[1].pos * glm::vec3(1, 0, 1) + glm::vec3(0, 0.2f, -1.6f), 3.1416f);
+        y.mortar_slot(1);
         CHECK(y.s().slots[0].mortared && y.s().slots[1].mortared);
 
         // the rest of the building in wide parts, where it can be; then it is finished
@@ -2006,6 +2110,10 @@ namespace {
         Mixer& drum = truck(s).mixer;
         drum.count[IngCement] = 2;
         drum.count[IngSand] = 3;
+        s.slots[4].joints = 2;
+        s.tub.dollops = 5;
+        s.tub.cement = s.tub.sand = s.tub.water = 1;
+        s.tub.stirred = 0.4f;
         s.vehicles[int(VehicleKind::Digger)].loads = 5;
         s.vehicles[int(VehicleKind::Digger)].load = Kind::Gravel;
         y.park(int(VehicleKind::Cargo), {-14, 0.1f, 18}, 1.2f);
@@ -2063,6 +2171,7 @@ namespace {
                   && std::fabs(a.molds[i].cure - b.molds[i].cure) < 1e-4f && std::fabs(a.molds[i].mix - b.molds[i].mix) < 1e-4f);
         for (int i = 0; i < tune::VEHICLES; i++)
             CHECK(a.vehicles[i].model == b.vehicles[i].model && a.vehicles[i].beacon == b.vehicles[i].beacon && glm::distance(a.vehicles[i].pos, b.vehicles[i].pos) < 0.001f);
+        CHECK(b.slots[4].joints == 2 && b.tub.prop == a.tub.prop && b.tub.dollops == 5 && b.tub.cement == 1 && b.tub.stirred == a.tub.stirred);
         CHECK(b.vehicles[1].mixer.count[IngSand] == 3 && b.vehicles[2].loads == 5 && b.vehicles[2].load == Kind::Gravel);
         CHECK(b.vehicles[0].hoist.attached == load && b.contract.deaths == 2 && std::fabs(b.contract.time - a.contract.time) < 0.01f);
         CHECK(b.ledger.owned == a.ledger.owned && b.ledger.bulbles == 4321 && b.ledger.board == 77 && b.ledger.orders == 5);
@@ -2096,6 +2205,14 @@ namespace {
         const size_t from = text.find("resting"), to = text.find("drum ");
         CHECK(from < to && to != std::string::npos);
         CHECK(save_read(&again, std::string(text).erase(from, to - from), &info));
+        sim_destroy(&again);
+
+        // and so does one from before there was a mortar tub
+        const size_t tub = text.find("\ntub ") + 1;
+        std::string old = std::string(text).erase(tub, text.find('\n', tub) + 1 - tub);
+        const size_t thing = old.rfind('\n', old.find(" mortar_tub ")) + 1;
+        CHECK(save_read(&again, old.erase(thing, old.find('\n', thing) + 1 - thing), &info));
+        CHECK(find_prop(again.state, again.state.tub.prop) && again.state.tub.dollops == tune::TUB_DOLLOPS);
         sim_destroy(&again);
 
         // in the bureau there is only the ledger
@@ -2168,7 +2285,7 @@ int main(int argc, char** argv) {
         T(test_mixing), T(test_digger_and_truck), T(test_mobile_crane), T(test_boom_clears_the_cab), T(test_contracts_and_scoring),
         T(test_crane_drags_what_it_hooks_at_one_side), T(test_walk_and_jump), T(test_respawn), T(test_grab_carry_throw),
         T(test_things_hang_from_where_they_are_held), T(test_panel_needs_two), T(test_dispenser_and_scrap), T(test_debris_container), T(test_vehicles_wait_at_the_container), T(test_tool_rack), T(test_cigarettes), T(test_smoking_too_much), T(test_site_fence),
-        T(test_snap_and_order), T(test_mortar_and_loose_panels), T(test_knockdown), T(test_players_come_and_go),
+        T(test_snap_and_order), T(test_mortar_and_loose_panels), T(test_mortar_tub), T(test_mortar_in_the_face), T(test_joints), T(test_knockdown), T(test_players_come_and_go),
         T(test_wide_parts), T(test_loadout), T(test_motor_shop), T(test_saves), T(test_damaged_saves),
         T(test_terrain), T(test_run_over), T(test_seats), T(test_bridge), T(test_site_road), T(test_beacons), T(test_horns), T(test_mold_on_the_truck), T(test_mobile_molds),
         T(test_loading_the_truck_by_paw), T(test_hitboxes_match_the_models),

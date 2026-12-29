@@ -13,6 +13,7 @@ namespace rats {
 
     // --- hitboxes from models ---------------------------------------------------------------------
     namespace {
+        const glm::vec3 TUB_HALF{0.42f, 0.16f, 0.42f};
         std::string g_assets = "assets";
         std::map<std::string, std::unique_ptr<physics::CollisionMesh>> g_meshes;   // addresses stay put
 
@@ -90,6 +91,7 @@ namespace rats {
     glm::vec3 drawer_at(const Base& b, Brand brand) { return machine_at(b) + glm::vec3(brand == Brand::RoteFackel ? 0.225f : -0.225f, 0.34f, -0.25f); }
     const char* brand_name(Brand brand) { return brand == Brand::RoteFackel ? "Rote Fackel" : brand == Brand::DerStahlmann ? "Der Stahlmann" : ""; }
     glm::quat hook_pose() { return glm::angleAxis(-glm::half_pi<float>(), glm::vec3(1, 0, 0)); }
+    glm::vec3 tub_spot(const Base& b) { return rack_at(b) + glm::vec3(1.4f, TUB_HALF.y + 0.01f, -0.5f); }
     glm::vec3 bucket_spot(const Base& b, int i) { return rack_at(b) + glm::vec3(-0.675f + 0.45f * float(i), 0.41f, -0.3f); }
 
     void build_level(physics::World* w, int level) {
@@ -131,6 +133,7 @@ namespace rats {
             case Kind::Rebar:  return {{{0, 0, 0}, {0.8f, 0.07f, 0.11f}}};
             case Kind::Bucket: return {{{0, 0, 0}, {0.19f, 0.18f, 0.19f}}};
             case Kind::Trowel: return {{{0, -0.02f, 0}, {0.13f, 0.05f, 0.25f}}};
+            case Kind::Tub: return {{{0, 0, 0}, TUB_HALF}};
             case Kind::PanelWall: return {{{0, 0, 0}, {hw, hh, ht}}};
             case Kind::PanelDoor:                              // opening 1.0 x 1.55
                 return {{{-0.85f, 0, 0}, {0.35f, hh, ht}}, {{0.85f, 0, 0}, {0.35f, hh, ht}},
@@ -170,6 +173,7 @@ namespace rats {
             case Kind::Rebar: return 16.0f;
             case Kind::Bucket: return c == Content::Empty ? 3.0f : 14.0f;
             case Kind::Trowel: return 1.0f;
+            case Kind::Tub: return 18.0f;
             case Kind::Mold: return MOLD_MASS;
             case Kind::MoldWide: return MOLD_MASS * 2.0f;
             default: return is_wide(k) ? PANEL_MASS * 2.0f : PANEL_MASS;
@@ -185,7 +189,7 @@ namespace rats {
     const char* prop_model(Kind k) {
         static const char* names[] = {"sack", "sand", "gravel", "rebar", "bucket", "trowel",
                                       "panel_wall", "panel_window", "panel_door", "panel_slab",
-                                      "panel_wall2", "panel_window2", "panel_door2", "panel_slab2", "mold", "mold2"};
+                                      "panel_wall2", "panel_window2", "panel_door2", "panel_slab2", "mold", "mold2", "mortar_tub"};
         return k < Kind::Count ? names[int(k)] : "sack";
     }
 
@@ -216,7 +220,7 @@ namespace rats {
     const char* kind_name(Kind k) {
         static const char* names[] = {"cement sack", "sand", "gravel", "rebar", "bucket", "trowel",
                                       "wall panel", "window panel", "door panel", "floor slab",
-                                      "wide wall", "double window", "double door", "wide slab", "mold", "wide mold"};
+                                      "wide wall", "double window", "double door", "wide slab", "mold", "wide mold", "mortar tub"};
         return k < Kind::Count ? names[int(k)] : "thing";
     }
 
@@ -576,14 +580,9 @@ namespace rats {
             if (m.buckets >= buckets_for(m) && m.cure < 1.0f) consider(Act::Steam, i, valve, REACH);
         }
 
-        if (held && held->kind == Kind::Trowel) {
-            for (int i = 0; i < int(s.slots.size()); i++) {
-                const SlotState& slot = s.slots[size_t(i)];
-                const Prop* panel = slot.mortared ? nullptr : find_prop(s, slot.prop);
-                if (!panel) continue;
-                const glm::vec3 at = closest_point(*panel, p.pos + glm::vec3(0, 0.4f, 0));
-                if (glm::distance(at, p.pos) <= MORTAR_REACH) consider(Act::Mortar, i, at, MORTAR_REACH);
-            }
+        if (held && held->kind == Kind::Trowel && s.tub.dollops > 0 && trowel_load(*held) < TROWEL_DOLLOPS) {
+            const Prop* tub = find_prop(s, s.tub.prop);
+            if (tub && std::fabs(tub->pos.y - p.pos.y) < 1.5f) consider(Act::Scoop, 0, tub->pos, REACH);
         }
         return best;
     }

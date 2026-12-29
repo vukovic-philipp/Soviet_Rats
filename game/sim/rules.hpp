@@ -90,6 +90,14 @@ namespace rats {
     glm::vec3 drawer_at(const Base& b, Brand brand);
     const char* brand_name(Brand brand);              // a name: the same in every language
 
+    glm::vec3 tub_spot(const Base& b);                // ASM-11: beside the tool rack
+
+    // --- mortar -----------------------------------------------------------------------------------
+    // ASM-12: where a seated panel needs mortar: walls at both ends and the foot, slabs on every wall below them.
+    std::vector<glm::vec3> joint_points(const GameState& s, int slot);
+    int trowel_load(const Prop& trowel);              // dollops on it
+    bool over_tub(const Prop& tub, glm::vec3 p);
+
     // --- vehicles ---------------------------------------------------------------------------------
     // Body origin: on the ground between the wheels. Forward is local -Z.
     const char* vehicle_name(int vehicle);
@@ -214,7 +222,7 @@ namespace rats {
     // --- interaction ------------------------------------------------------------------------------
     enum class Act : uint8_t {
         None, TakeCement, TakeSand, TakeGravel, TakeRebar, FillWater, StartMixer, FillConcrete,
-        MoldType, Demold, Steam, Mortar, Drive, Computer, LockedDoor, Cigarette
+        MoldType, Demold, Steam, Scoop, Drive, Computer, LockedDoor, Cigarette
     };
 
     struct Interaction {
