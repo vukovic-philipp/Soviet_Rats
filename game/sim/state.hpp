@@ -113,7 +113,8 @@ namespace rats {
         uint8_t turn = 0;          // quarter turn the tag line steers the load to
     };
 
-    enum class VehicleKind : uint8_t { Crane, Truck, Digger, Cargo };   // Truck mixes cement, Cargo hauls
+    enum class VehicleKind : uint8_t { Crane, Truck, Digger, Cargo, Titan };   // Truck mixes cement, Cargo hauls, Titan is the ultra heavy crane
+    inline bool is_crane(VehicleKind k) { return k == VehicleKind::Crane || k == VehicleKind::Titan; }
 
     // One struct for all of them; each kind uses its part. The index in GameState::vehicles is the parking place.
     struct Vehicle {
@@ -130,7 +131,7 @@ namespace rats {
         float swing = 0.0f;        // radians: boom, chute or digger house
         float lift = 0.2f;         // boom elevation (rad) / bucket height (m)
         float reach = 5.0f;        // boom length / bucket distance (m)
-        Hoist hoist;               // mobile crane
+        Hoist hoist;               // cranes
         Mixer mixer;               // cement truck
         Kind load = Kind::Sand;    // digger bucket
         uint8_t loads = 0;
@@ -190,7 +191,7 @@ namespace rats {
 
     // LOAD: what comes along to the site.
     struct Loadout {
-        uint8_t machine[tune::MACHINES] = {1, 1, 1, 1};    // how many of each entry of machines(), together at most tune::VEHICLES
+        uint8_t machine[tune::MACHINES] = {1, 1, 1, 1, 0, 0, 0, 0, 1};    // how many of each entry of machines(), together at most tune::VEHICLES
         uint8_t molds = tune::MOLDS;                       // the contract says how many fit
         uint8_t wide = 0;                                  // wide molds, they take up a place each
         uint8_t buckets = tune::BUCKETS, trowels = tune::TROWELS;

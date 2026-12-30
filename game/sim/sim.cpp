@@ -154,6 +154,7 @@ namespace rats {
             glm::vec3 vel{0.0f};         // cable: velocity of the other end
             float rope = -1.0f;          // cable length, < 0 for paws
             float limit = 0.0f;          // impulse per step
+            float speed = 3.0f;          // cable: how fast it draws the thing in at most
             int crane = -1;              // the vehicle it hangs from
             glm::vec3 total{0.0f};
         };
@@ -216,7 +217,8 @@ namespace rats {
                     pull.target = hoist.tip;
                     pull.vel = (hoist.tip - rt.last_tip) / DT;
                     pull.rope = hoist.rope;
-                    pull.limit = CABLE_FORCE * DT;
+                    pull.limit = cable_force(s.vehicles[crane]) * DT;
+                    pull.speed = std::max(pull.speed, 1.3f * lift_speed(s.vehicles[crane]));      // a fast winch must not outrun its load
                     pull.crane = crane;
                 }
                 if (taut) {                                       // ELE-04: the end of the cable
@@ -240,7 +242,7 @@ namespace rats {
                             const float dist = std::max(0.01f, glm::length(line));
                             const glm::vec3 dir = line / dist;
                             const float stretch = dist - pull.rope;
-                            const float wanted = stretch > 0.0f ? std::min(3.0f, stretch * 0.2f / DT) : stretch / DT;
+                            const float wanted = stretch > 0.0f ? std::min(pull.speed, stretch * 0.2f / DT) : stretch / DT;
                             const float push = (wanted - glm::dot(v - pull.vel, dir)) / std::max(1e-6f, glm::dot(dir, inv_mass * dir));
                             total = dir * glm::clamp(glm::dot(pull.total, dir) + push, 0.0f, pull.limit);
                         }
@@ -960,7 +962,7 @@ namespace rats {
 
         vehicles_before_step(sim);
         const auto cranes = [&](void (*step)(Sim*, int)) {
-            for (int k = 0; k < VEHICLES; k++) if (s.vehicles[k].model && s.vehicles[k].kind == VehicleKind::Crane) step(sim, k);
+            for (int k = 0; k < VEHICLES; k++) if (s.vehicles[k].model && is_crane(s.vehicles[k].kind)) step(sim, k);
         };
         cranes(hoist_before_step);
         apply_pulls(sim);

@@ -49,7 +49,7 @@ namespace rats::detail {
         h.attached = best->id;
         best->flags |= PropOnCrane;
         sim->vehicles[crane].hoist.grip = point;
-        h.rope = glm::clamp(glm::distance(h.tip, best->pos + best->rot * point), ROPE_MIN, ROPE_MAX);
+        h.rope = glm::clamp(glm::distance(h.tip, best->pos + best->rot * point), ROPE_MIN, rope_max(sim->state.vehicles[crane]));
         const glm::vec3 side = best->rot * glm::vec3(1, 0, 0);
         h.turn = uint8_t(int(std::lround(std::atan2(side.z, side.x) / glm::half_pi<float>())) & 3);
         emit(sim, Sound::Clunk, h.hook);
@@ -144,12 +144,14 @@ namespace rats::detail {
             d.chassis.part_count = uint32_t(parts.size());
             d.chassis.pos = v.pos;
             d.chassis.rot = v.rot;
-            d.chassis.mass = v.kind == VehicleKind::Crane ? 3200.0f : digger ? 1800.0f : v.kind == VehicleKind::Cargo ? 3000.0f : 2400.0f;
+            const bool titan = v.kind == VehicleKind::Titan;
+            d.chassis.mass = titan ? TITAN_MASS : v.kind == VehicleKind::Crane ? 3200.0f : digger ? 1800.0f : v.kind == VehicleKind::Cargo ? 3000.0f : 2400.0f;
             d.chassis.friction = 0.5f;
-            d.chassis.com_offset = {0.0f, v.kind == VehicleKind::Crane ? -0.75f : -0.55f, 0.0f};   // the crane's house is tall but its weight is not
+            d.chassis.com_offset = {0.0f, titan ? -0.95f : v.kind == VehicleKind::Crane ? -0.75f : -0.55f, 0.0f};   // the crane's house is tall but its weight is not
             d.wheels = wheels.data();
             d.wheel_count = uint32_t(wheels.size());
-            d.torque = (digger ? 350.0f : 650.0f) * (top_speed(v) > (digger ? DIGGER_SPEED : DRIVE_SPEED) ? 1.15f : 1.0f);
+            d.torque = titan ? 9000.0f : (digger ? 350.0f : 650.0f) * (top_speed(v) > (digger ? DIGGER_SPEED : DRIVE_SPEED) ? 1.15f : 1.0f);
+            if (titan) { d.brake = 8000.0f; d.max_steer = 0.8f; }      // long, but it gets round the same bends
             d.tracked = digger;
             physics::vehicle_create(&sim->world, &rt.body, d);
             if (digger) {
@@ -160,7 +162,7 @@ namespace rats::detail {
                 s.type = physics::Kinematic;
                 rt.scoop = physics::body_create_mesh(&sim->world, s);
             }
-            if (v.kind == VehicleKind::Crane) hoist_rest(sim, i);
+            if (is_crane(v.kind)) hoist_rest(sim, i);
         }
     }
 
@@ -217,7 +219,7 @@ namespace rats::detail {
         physics::body_set_transform(&sim->world, rt.body.body, v.pos, v.rot);
         physics::body_set_velocity(&sim->world, rt.body.body, glm::vec3(0.0f));
         physics::body_set_angular_velocity(&sim->world, rt.body.body, glm::vec3(0.0f));
-        if (v.kind == VehicleKind::Crane) hoist_rest(sim, k);
+        if (is_crane(v.kind)) hoist_rest(sim, k);
         emit(sim, Sound::Clunk, v.pos);
     }
 
@@ -301,14 +303,15 @@ namespace rats::detail {
 
         switch (v.kind) {
             case VehicleKind::Crane:
+            case VehicleKind::Titan:
                 rt.slew += glm::clamp((v.working ? in.move_x * std::min(BOOM_SLEW, BOOM_TIP_SPEED / v.reach) : 0.0f) - rt.slew, -BOOM_SLEW_ACCEL * DT, BOOM_SLEW_ACCEL * DT);
                 v.swing += rt.slew * DT;
                 if (v.working) {
                     const bool telescope = in.buttons & BtnSprint;
-                    if (telescope) v.reach = approach(v.reach, in.move_y, BOOM_TELESCOPE, BOOM_MIN, boom_max(v));
+                    if (telescope) v.reach = approach(v.reach, in.move_y, telescope_speed(v), boom_min(v), boom_max(v));
                     else v.lift = approach(v.lift, -in.move_y, BOOM_LUFF, BOOM_LOW, BOOM_HIGH);
                 }
-                v.hoist.rope = approach(v.hoist.rope, v.working ? held(in, BtnDown, BtnJump) : 0.0f, lift_speed(v), ROPE_MIN, ROPE_MAX);
+                v.hoist.rope = approach(v.hoist.rope, v.working ? held(in, BtnDown, BtnJump) : 0.0f, lift_speed(v), ROPE_MIN, rope_max(v));
                 if (pressed[PressGrab]) hoist_toggle(sim, k);
                 if (pressed[PressRotate]) v.hoist.turn = uint8_t((v.hoist.turn + 1) & 3);
                 break;

@@ -179,6 +179,7 @@ namespace spaghetti::physics {
         uint32_t wheel_count = 0;
         float suspension_min = 0.05f, suspension_max = 0.35f;
         float torque = 500.0f;
+        float brake = 3000.0f;      // Nm, per wheel (not tracked)
         float max_steer = 0.6f;     // radians
         bool tracked = false;       // steers by driving the tracks at different speeds
     };

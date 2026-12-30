@@ -104,12 +104,18 @@ namespace rats::tune {
     constexpr int   HEAVY_CAPACITY = 36, HEAVY_SCOOPS = 8;
     constexpr float HEAVY_MIX = 1.6f, HEAVY_DRIVE = 1.35f;
 
+    // VEH-13: the ultra heavy crane. Its arm has five sections that slide out of the outer one.
+    constexpr int   TITAN_SECTIONS = 5;
+    constexpr float TITAN_BOOM_MIN = 6.8f, TITAN_BOOM_MAX = 34.0f, TITAN_TELESCOPE = 2.4f;
+    constexpr float TITAN_LIFT_SPEED = 3.6f, TITAN_ROPE_MAX = 38.0f, TITAN_CABLE_FORCE = 15000.0f;
+    constexpr float TITAN_SPEED = 7.0f, TITAN_MASS = 14000.0f;
+
     constexpr float VEHICLE_LOST_SECONDS = 5.0f;      // sunk or overturned
 
     constexpr int   MAX_PLAYERS = 4;
-    constexpr int   VEHICLE_KINDS = 4;
+    constexpr int   VEHICLE_KINDS = 5;
     constexpr int   VEHICLES = 6;                     // places for vehicles on a site, for any mix of them
-    constexpr int   MACHINES = 8;                     // entries of machines()
+    constexpr int   MACHINES = 9;                     // entries of machines()
     constexpr int   MAX_OWNED = 999;                  // of each: what the pool can count
     constexpr float AUTOSAVE_SECONDS = 60.0f;
     constexpr int   BUCKETS = 4, TROWELS = 2;         // on the rack, at most

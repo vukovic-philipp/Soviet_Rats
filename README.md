@@ -54,7 +54,8 @@ You start in the bureau, a locked container with a desk and an old computer. Pre
   Its first line opens your machines: choose with **A/D** how many of each come along, up to six together. Below it you set the number of molds and tools.
   The last line signs, and everybody is on the site.
 - **Motor pool:** the machines you own. You start with a crane. A small mixer is on every site.
-- **Motor shop:** cranes, cement trucks, excavators, cargo trucks and heavier models, for bulbles. It never sells out: buy as many as you can pay for.
+- **Motor shop:** cranes, cement trucks, excavators, cargo trucks and heavier models, up to the ultra heavy crane whose arm slides out
+  in five sections to 34 metres. It never sells out: buy as many as you can pay for.
 
 - **Small:** a bus stop or a single room.
 - **Medium:** one or two floors.
@@ -112,7 +113,7 @@ the machine's tool, **L** switches the beacon lights, **F5** has it towed home.
 
 | | Tool |
 |---|---|
-| Mobile crane | A/D swing, W/S lower and raise the boom, Shift+W/S extend, Space/Ctrl hook, left mouse hooks and releases |
+| Cranes | A/D swing, W/S lower and raise the boom, Shift+W/S extend, Space/Ctrl hook, left mouse hooks and releases |
 | Cement truck | throw ingredients (or an excavator load) in at the back, **R** starts the drum, A/D swing the chute, hold Space to pour |
 | Cargo truck | hauls molds, panels and rats on its bed; left mouse is the horn |
 | Excavator | A/D swing, W/S reach, Space/Ctrl up and down, left mouse digs in a heap and dumps |

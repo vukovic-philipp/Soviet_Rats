@@ -557,7 +557,7 @@ namespace spaghetti::physics {
             for (uint32_t i = 0; i < d.wheel_count; i++) {
                 auto* ws = new JPH::WheelSettingsWV;
                 ws->mMaxSteerAngle = d.wheels[i].steer ? d.max_steer : 0.0f;
-                ws->mMaxBrakeTorque = 3000.0f;
+                ws->mMaxBrakeTorque = d.brake;
                 common(ws, d.wheels[i]);
                 if (i % 2 == 0 && i + 1 < d.wheel_count && d.wheels[i].drive) {
                     JPH::VehicleDifferentialSettings diff;

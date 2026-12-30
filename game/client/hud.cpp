@@ -225,6 +225,7 @@ namespace rats::client {
             const auto add = [&](const std::string& key) { p += (p.empty() ? "" : "   ") + key; };
             switch (v.kind) {
                 case VehicleKind::Crane:
+                case VehicleKind::Titan:
                     if (v.working) first = tr("BOOM   A/D swing   W/S lower, raise   Shift+W/S extend   Space/Ctrl hook up, down");
                     if (v.hoist.attached) { add(tr("[LMB] release")); add(tr("[R] turn the load")); }
                     else if (v.working) add(tr("[LMB] hook what is below"));
@@ -242,8 +243,8 @@ namespace rats::client {
                     break;
             }
             if (!v.working) add(tr("WASD drive   Space brake"));
-            const char* tools[] = {tr("[RMB] use the boom"), tr("[RMB] use the chute"), tr("[RMB] use the arm")};
-            if (v.kind != VehicleKind::Cargo) add(v.working ? tr("[RMB] drive") : tools[int(v.kind)]);
+            const char* tool = is_crane(v.kind) ? tr("[RMB] use the boom") : v.kind == VehicleKind::Truck ? tr("[RMB] use the chute") : tr("[RMB] use the arm");
+            if (v.kind != VehicleKind::Cargo) add(v.working ? tr("[RMB] drive") : tool);
             add(tr("[H] horn   [L] beacon   [E] get out   [F5] tow home"));
             return first.empty() ? p : first + "\n" + p;
         }
@@ -431,7 +432,8 @@ namespace rats::client {
             v.kind = m.kind;
             const std::string speed = format(tr("%d km/h"), int(std::lround(top_speed(v) * 3.6f)));
             switch (m.kind) {
-                case VehicleKind::Crane: return format(tr("boom %d m, hook %d cm/s"), int(boom_max(v)), int(std::lround(lift_speed(v) * 100)));
+                case VehicleKind::Crane:
+                case VehicleKind::Titan: return format(tr("boom %d m, hook %d cm/s"), int(boom_max(v)), int(std::lround(lift_speed(v) * 100)));
                 case VehicleKind::Truck: return format(tr("drum: %d ingredients, mixes in %d s"), drum_capacity(v), int(std::lround(tune::MIX_SECONDS / mix_speed(v))));
                 case VehicleKind::Digger: return format(tr("bucket: %d sacks"), scoops_of(v)) + ", " + speed;
                 default: return speed;
@@ -449,8 +451,10 @@ namespace rats::client {
             const float mixes = tune::MIX_SECONDS / mix_speed(v);
             switch (m.kind) {
                 case VehicleKind::Crane:
+                case VehicleKind::Titan:
                     out.push_back({tr("boom"), format(tr("%d m"), int(boom_max(v))), boom_max(v)});
                     out.push_back({tr("hook"), format(tr("%d cm/s"), int(std::lround(lift_speed(v) * 100))), lift_speed(v)});
+                    out.push_back({tr("lifts"), format(tr("%d kg"), int(cable_force(v) / 1000.0f) * 100), cable_force(v)});
                     break;
                 case VehicleKind::Truck:
                     out.push_back({tr("drum"), format(tr("%d ingredients"), drum_capacity(v)), float(drum_capacity(v))});
@@ -507,7 +511,7 @@ namespace rats::client {
             ui.rect(tube.left, tube.y0 + 68 * u, tube.width(), 0.4f * u, DIM);
             const std::vector<Stat> stats = stats_of(chosen);
             for (size_t i = 0; i < stats.size(); i++) {
-                const float line = tube.y0 + (72.0f + 5.2f * float(i)) * u, bar = tube.left + 17 * u, room = 24 * u, high = 2.4f * u;
+                const float line = tube.y0 + (71.2f + 4.9f * float(i)) * u, bar = tube.left + 17 * u, room = 24 * u, high = 2.4f * u;
                 ui.at(tube.left, line, 16 * u, 0.46f * t, DIM, stats[i].name);
                 ui.box(bar, line - high / 2, room, high, high / 2, faded(DIM, 0.3f));
                 ui.box(bar, line - high / 2, std::max(high, room * stats[i].number / best[i].number), high, high / 2, PHOSPHOR);

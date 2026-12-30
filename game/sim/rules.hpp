@@ -142,10 +142,14 @@ namespace rats {
     glm::quat vehicle_seat(const GameState& s, int vehicle);     // where the seat faces; the digger's turns with its house
     glm::vec3 vehicle_closest(const Vehicle& v, glm::vec3 p);
     void rest_arm(Vehicle& v);                      // boom, chute or arm as they are when it is parked
-    glm::vec3 boom_tip(const Vehicle& v);                        // mobile crane
+    glm::vec3 boom_pivot(const Vehicle& v);                      // cranes, local
+    glm::vec3 boom_tip(const Vehicle& v);
     glm::vec3 chute_tip(const Vehicle& v);                       // cement truck
     glm::vec3 hopper(const Vehicle& v);
     glm::vec3 bucket_at(const Vehicle& v);                       // digger
+    // Its outer section ends TITAN_MOUTH from the pivot; the ones inside it are TITAN_SECTION long (titan_crane.blend).
+    inline const glm::vec3 TITAN_PIVOT{0.0f, 3.1f, 1.9f};
+    constexpr float TITAN_MOUTH = 5.6f, TITAN_SECTION = 6.05f;
     inline const glm::vec3 BOOM_PIVOT{0.0f, 2.55f, 1.3f}, CHUTE_PIVOT{0.0f, 1.25f, 2.6f}, ARM_PIVOT{0.0f, 1.1f, -0.55f};
     // The first vehicle of a kind has a place of its own. Something else may stand there if none of the kind came along.
     inline Vehicle& mobile_crane(GameState& s) { return s.vehicles[int(VehicleKind::Crane)]; }
@@ -166,11 +170,15 @@ namespace rats {
     int machine_of(VehicleKind kind, uint8_t model);             // index in machines(), or -1
     std::vector<int> pool_of(const Ledger& l);                   // what the bureau owns
     std::vector<int> shop_list();                                // everything there is, the kinds together: nothing ever sells out
-    constexpr int SHELVES = 4;                                   // SHOP-04: cranes, cement trucks, excavators, cargo trucks
+    constexpr int SHELVES = 4;                                   // SHOP-04: cranes of all kinds, cement trucks, excavators, cargo trucks
     int shelf_of(int machine);
     inline int owned_of(const Ledger& l, int machine) { return machine >= 0 && machine < tune::MACHINES ? l.owned[size_t(machine)] : 0; }
     inline bool owns(const Ledger& l, int machine) { return owned_of(l, machine) > 0; }
+    float boom_min(const Vehicle& v);
     float boom_max(const Vehicle& v);
+    float telescope_speed(const Vehicle& v);
+    float rope_max(const Vehicle& v);
+    float cable_force(const Vehicle& v);                         // N
     float lift_speed(const Vehicle& v);
     int   drum_capacity(const Vehicle& v);                       // ingredients
     float mix_speed(const Vehicle& v);

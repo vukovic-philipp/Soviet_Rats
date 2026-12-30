@@ -295,7 +295,7 @@ namespace rats {
 
     // --- vehicles ---------------------------------------------------------------------------------
     const char* vehicle_name(VehicleKind kind) {
-        static const char* names[] = {"mobile crane", "cement truck", "excavator", "cargo truck"};
+        static const char* names[] = {"mobile crane", "cement truck", "excavator", "cargo truck", "ultra heavy crane"};
         return int(kind) < VEHICLE_KINDS ? names[int(kind)] : "vehicle";
     }
 
@@ -309,6 +309,7 @@ namespace rats {
             {"jumbo cement truck", VehicleKind::Truck, 2, 60000, "Half as much again in the drum, and it turns faster."},
             {"deep-scoop excavator", VehicleKind::Digger, 2, 45000, "Eight sacks in one scoop, and quicker on its tracks."},
             {"express cargo truck", VehicleKind::Cargo, 2, 36000, "The same bed with a much larger engine."},
+            {"ultra heavy crane", VehicleKind::Titan, 1, 180000, "Five sections slide out of its arm: 34 metres. Slow on the road, and it needs room."},
         };
         return list;
     }
@@ -317,24 +318,32 @@ namespace rats {
             if (machines()[i].kind == kind && machines()[i].model == model) return int(i);
         return -1;
     }
+    int shelf_of(int machine) {
+        const VehicleKind k = machines()[size_t(machine)].kind;
+        return is_crane(k) ? 0 : int(k);
+    }
     namespace {
         std::vector<int> sorted_out(const Ledger* l) {                // what it owns, or all of them
             std::vector<int> out;
             for (int i = 0; i < int(machines().size()); i++) if (!l || owns(*l, i)) out.push_back(i);
-            std::stable_sort(out.begin(), out.end(), [](int a, int b) { return machines()[size_t(a)].kind < machines()[size_t(b)].kind; });   // pairs together
+            std::stable_sort(out.begin(), out.end(), [](int a, int b) { return shelf_of(a) != shelf_of(b) ? shelf_of(a) < shelf_of(b) : machines()[size_t(a)].kind < machines()[size_t(b)].kind; });   // pairs together
             return out;
         }
     }
-    int shelf_of(int machine) { return int(machines()[size_t(machine)].kind); }
     std::vector<int> pool_of(const Ledger& l) { return sorted_out(&l); }
     std::vector<int> shop_list() { return sorted_out(nullptr); }
 
-    float boom_max(const Vehicle& v) { return v.model > 1 ? HEAVY_BOOM_MAX : BOOM_MAX; }
-    float lift_speed(const Vehicle& v) { return v.model > 1 ? HEAVY_LIFT_SPEED : CRANE_LIFT_SPEED; }
+    float boom_min(const Vehicle& v) { return v.kind == VehicleKind::Titan ? TITAN_BOOM_MIN : BOOM_MIN; }
+    float telescope_speed(const Vehicle& v) { return v.kind == VehicleKind::Titan ? TITAN_TELESCOPE : BOOM_TELESCOPE; }
+    float rope_max(const Vehicle& v) { return v.kind == VehicleKind::Titan ? TITAN_ROPE_MAX : ROPE_MAX; }
+    float cable_force(const Vehicle& v) { return v.kind == VehicleKind::Titan ? TITAN_CABLE_FORCE : CABLE_FORCE; }
+    float boom_max(const Vehicle& v) { return v.kind == VehicleKind::Titan ? TITAN_BOOM_MAX : v.model > 1 ? HEAVY_BOOM_MAX : BOOM_MAX; }
+    float lift_speed(const Vehicle& v) { return v.kind == VehicleKind::Titan ? TITAN_LIFT_SPEED : v.model > 1 ? HEAVY_LIFT_SPEED : CRANE_LIFT_SPEED; }
     int drum_capacity(const Vehicle& v) { return v.model > 1 ? HEAVY_CAPACITY : TRUCK_CAPACITY; }
     float mix_speed(const Vehicle& v) { return v.model > 1 ? HEAVY_MIX : 1.0f; }
     int scoops_of(const Vehicle& v) { return v.model > 1 ? HEAVY_SCOOPS : DIG_SCOOPS; }
     float top_speed(const Vehicle& v) {
+        if (v.kind == VehicleKind::Titan) return TITAN_SPEED;
         const bool fast = v.model > 1 && (v.kind == VehicleKind::Cargo || v.kind == VehicleKind::Digger);
         return (v.kind == VehicleKind::Digger ? DIGGER_SPEED : DRIVE_SPEED) * (fast ? HEAVY_DRIVE : 1.0f);
     }
@@ -447,6 +456,12 @@ namespace rats {
                         {{-1.56f, 1.45f, 1.45f}, {0.04f, 0.3f, 2.05f}}, {{1.56f, 1.45f, 1.45f}, {0.04f, 0.3f, 2.05f}},
                         {{0, 1.55f, -0.56f}, {1.6f, 0.4f, 0.04f}}, {{0, 1.25f, 3.46f}, {1.52f, 0.1f, 0.04f}},      // headboard, tail lip
                         {{0, 0.6f, 3.62f}, {0.7f, 0.05f, 0.16f}}};                                                // step
+            case VehicleKind::Titan:
+                return {{{0, 0.95f, 0}, {1.15f, 0.2f, 4.0f}},                                                     // carrier
+                        {{0, 1.55f, -3.3f}, {1.15f, 0.4f, 0.8f}}, {{0, 2.4f, -2.55f}, {1.1f, 0.4f, 0.05f}},       // cab, its rear wall
+                        {{0, 2.85f, -3.3f}, {1.2f, 0.07f, 0.83f}},                                                // roof
+                        {{0, 1.5f, -2.0f}, {0.85f, 0.36f, 0.36f}},                                                // engine
+                        {{0, 1.95f, 2.45f}, {0.95f, 0.6f, 1.5f}}, {{0, 2.9f, 1.9f}, {0.55f, 0.5f, 0.5f}}};        // house, pivot of the arm
             default:
                 return {{{0, 0.5f, 0}, {0.95f, 0.22f, 1.35f}}, {{0, 1.2f, 0.25f}, {0.75f, 0.45f, 0.85f}}};
         }
@@ -463,6 +478,9 @@ namespace rats {
             axle(-2.7f, 0.5f, true, true, 1.08f);
             axle(1.5f, 0.5f, false, true, 1.08f);
             axle(2.65f, 0.5f, false, true, 1.08f);
+        } else if (kind == VehicleKind::Titan) {
+            for (float z : {-2.9f, -1.75f}) axle(z, 0.55f, true, true, 1.05f);
+            for (float z : {1.6f, 2.75f}) axle(z, 0.55f, false, true, 1.05f);
         } else {
             axle(-1.75f, 0.42f, true, true);
             axle(0.95f, 0.42f, false, true);
@@ -481,6 +499,7 @@ namespace rats {
             case VehicleKind::Crane: return from_vehicle(v, {-0.4f, 1.75f, -1.8f});
             case VehicleKind::Truck: return from_vehicle(v, {-0.4f, 1.75f, -1.8f});
             case VehicleKind::Cargo: return from_vehicle(v, {-0.45f, 1.95f, -1.45f});
+            case VehicleKind::Titan: return from_vehicle(v, {-0.55f, 2.15f, -3.1f});
             default: return from_vehicle(v, yaw_quat(v.swing) * glm::vec3(-0.45f, 1.85f, -0.15f));
         }
     }
@@ -494,11 +513,12 @@ namespace rats {
     void rest_arm(Vehicle& v) {
         v.swing = 0.0f;
         v.working = false;
-        if (v.kind == VehicleKind::Crane) { v.lift = 0.3f; v.reach = BOOM_MIN; v.hoist.rope = 1.5f; }
+        if (is_crane(v.kind)) { v.lift = v.kind == VehicleKind::Titan ? BOOM_LOW : 0.3f; v.reach = boom_min(v); v.hoist.rope = 1.5f; }
         if (v.kind == VehicleKind::Digger) { v.lift = 1.0f; v.reach = 2.6f; }
     }
+    glm::vec3 boom_pivot(const Vehicle& v) { return v.kind == VehicleKind::Titan ? TITAN_PIVOT : BOOM_PIVOT; }
     glm::vec3 boom_tip(const Vehicle& v) {
-        return from_vehicle(v, BOOM_PIVOT + yaw_quat(v.swing) * glm::vec3(0, std::sin(v.lift) * v.reach, -std::cos(v.lift) * v.reach));
+        return from_vehicle(v, boom_pivot(v) + yaw_quat(v.swing) * glm::vec3(0, std::sin(v.lift) * v.reach, -std::cos(v.lift) * v.reach));
     }
     glm::vec3 chute_tip(const Vehicle& v) {
         return from_vehicle(v, CHUTE_PIVOT + yaw_quat(v.swing) * glm::vec3(0, -0.4f, 1.9f));

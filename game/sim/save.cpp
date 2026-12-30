@@ -248,7 +248,7 @@ namespace rats {
                     v.rot = l.turn();
                     v.swing = l.real(-1000.0f, 1000.0f);
                     v.lift = l.real(-10.0f, 10.0f);
-                    v.reach = l.real(0.0f, HEAVY_BOOM_MAX);
+                    v.reach = l.real(0.0f, TITAN_BOOM_MAX);
                     v.beacon = l.number(0, 1);
                     v.known = true;
                 } else if (word == "resting" || word == "parked") {
@@ -267,7 +267,7 @@ namespace rats {
                     if (v.load != Kind::Sand && v.load != Kind::Gravel) l.good = false;
                 } else if (word == "hoist") {
                     SavedVehicle& v = out->vehicles[place(l, VehicleKind::Crane)];
-                    v.rope = l.real(ROPE_MIN, ROPE_MAX);
+                    v.rope = l.real(ROPE_MIN, TITAN_ROPE_MAX);
                     v.turn = l.number(0, 3);
                     v.attached = l.number(0, 65535);
                     v.grip = l.point();
@@ -368,8 +368,8 @@ namespace rats {
             if (!v.model) continue;
             if (v.kind == VehicleKind::Truck) { out << "drum " << i << ' '; drum(v.mixer); }
             if (v.kind == VehicleKind::Digger) out << "scoop " << i << ' ' << prop_model(v.load) << ' ' << int(v.loads) << '\n';
-            if (v.kind != VehicleKind::Crane) continue;
-            out << "hoist " << i << ' ' << glm::clamp(v.hoist.rope, ROPE_MIN, ROPE_MAX) << ' ' << int(v.hoist.turn & 3) << ' ' << v.hoist.attached;
+            if (!is_crane(v.kind)) continue;
+            out << "hoist " << i << ' ' << glm::clamp(v.hoist.rope, ROPE_MIN, rope_max(v)) << ' ' << int(v.hoist.turn & 3) << ' ' << v.hoist.attached;
             point(sim.vehicles[i].hoist.grip);
             out << '\n';
         }
@@ -513,9 +513,9 @@ namespace rats {
             v.rot = from.rot;
             v.beacon = from.beacon;
             v.swing = std::remainder(from.swing, glm::two_pi<float>());
-            if (v.kind == VehicleKind::Crane) {
+            if (is_crane(v.kind)) {
                 v.lift = glm::clamp(from.lift, BOOM_LOW, BOOM_HIGH);
-                v.reach = glm::clamp(from.reach, BOOM_MIN, boom_max(v));
+                v.reach = glm::clamp(from.reach, boom_min(v), boom_max(v));
             } else if (v.kind == VehicleKind::Digger) {
                 v.lift = glm::clamp(from.lift, DIG_LOW, DIG_HIGH);
                 v.reach = glm::clamp(from.reach, DIG_REACH_MIN, DIG_REACH_MAX);
@@ -527,9 +527,9 @@ namespace rats {
                 if (items <= drum_capacity(v)) v.mixer = from.mixer;
             }
             physics::body_set_transform(&sim->world, sim->vehicles[i].body.body, v.pos, v.rot);
-            if (v.kind != VehicleKind::Crane) continue;
+            if (!is_crane(v.kind)) continue;
             Hoist& h = v.hoist;
-            h.rope = from.rope;
+            h.rope = std::min(from.rope, rope_max(v));
             h.turn = uint8_t(from.turn);
             hoist_rest(sim, i);
             Prop* load = find_prop(s, uint16_t(from.attached));

@@ -23,6 +23,7 @@ namespace rats::client {
             "foundation", "fence", "scrap_bin", "banner", "block",
             "truck_body", "truck_chute", "crane_body", "crane_house", "crane_leg", "crane_jack", "crane_barrel", "crane_piston",
             "boom_outer", "boom_1", "boom_2", "boom_3", "boom_4", "boom_head",
+            "titan_body", "titan_house", "titan_boom", "titan_1", "titan_2", "titan_3", "titan_4", "titan_5", "titan_head", "titan_hook", "titan_leg", "titan_jack",
             "digger_tracks", "digger_house", "digger_boom", "digger_stick", "digger_bucket", "digger_barrel", "digger_piston", "wheel",
             "beacon_base", "beacon_dome", "beacon_beam",
             "bureau", "bureau_desk", "bureau_stool", "bureau_banners", "bureau_carpet", "bureau_map", "bureau_cabinet", "bureau_table",
@@ -351,6 +352,49 @@ namespace rats::client {
                 }
         }
 
+        // VEH-13: the same for the ultra heavy crane, whose arm has five sections. The numbers are those of
+        // art/vehicles/titan_crane.blend.
+        void draw_titan(Painter& p, const GameState& s, int which, float dt) {
+            const Vehicle& v = s.vehicles[which];
+            const auto at = [&](glm::vec3 local) { return v.pos + v.rot * local; };
+            const glm::quat house = v.rot * yaw_quat(v.swing), boom = house * about(X, v.lift);
+            const glm::vec3 pivot = at(TITAN_PIVOT), foot = at({TITAN_PIVOT.x, 0, TITAN_PIVOT.z});
+            p.draw("titan_body", v.pos, v.rot);
+            p.draw("titan_house", foot, house);
+            p.draw("titan_boom", pivot, boom);
+            const char* const names[tune::TITAN_SECTIONS] = {"titan_1", "titan_2", "titan_3", "titan_4", "titan_5"};
+            for (int i = 0; i < tune::TITAN_SECTIONS; i++)
+                p.draw(names[i], pivot + boom * glm::vec3(0, 0, -(TITAN_MOUTH + (v.reach - TITAN_MOUTH) * float(i + 1) / float(tune::TITAN_SECTIONS))), boom);
+            const glm::vec3 tip = boom_tip(v);
+            p.draw("titan_head", tip, boom);
+
+            for (float x : {-0.28f, 0.28f}) {                           // two cylinders lift it
+                const glm::vec3 low = foot + house * glm::vec3(x, 1.75f, -1.0f), high = pivot + boom * glm::vec3(x, -0.42f, -2.6f);
+                p.draw("crane_barrel", low, aim(high - low))->stretch = {1.3f, 1.3f, 1.18f};
+                p.draw("crane_piston", high, aim(low - high))->stretch = {1.3f, 1.3f, 1.18f};
+            }
+            // off the winch, over the mouth and the head, four falls down to the hook block
+            const glm::vec3 guide = pivot + boom * glm::vec3(0, 0.62f, -5.5f);
+            draw_rope(p, foot + house * glm::vec3(0, 3.03f, 0.95f), guide);
+            draw_rope(p, guide, tip + boom * glm::vec3(0, 0.27f, -0.08f));
+            const glm::quat level = yaw_quat(vehicle_yaw(s, which));
+            for (float x : {-0.1f, 0.1f})
+                for (float z : {-0.11f, 0.11f}) draw_rope(p, tip + level * glm::vec3(x, 0, z), v.hoist.hook + level * glm::vec3(x, 0.7f, z));
+            p.draw("titan_hook", v.hoist.hook, level);
+
+            float& out = p.app->outriggers[which];
+            out = out < 0.0f ? float(v.working) : glm::clamp(out + (v.working ? dt : -dt) / 1.4f, 0.0f, 1.0f);
+            const float slide = std::min(1.0f, out * 2.0f), down = std::max(0.0f, out * 2.0f - 1.0f);
+            for (float z : {-0.55f, 3.78f})
+                for (float k : {-1.0f, 1.0f}) {
+                    const float x = k * (1.1f + 1.25f * slide);
+                    p.draw("titan_leg", at({x, 0.8f, z}), v.rot * about(Y, k > 0.0f ? 0.0f : glm::pi<float>()));
+                    const glm::vec3 under = at({x, 0, z});
+                    const float ground = glm::clamp(ground_height(world_of(s), under.x, under.z) - under.y, -0.3f, 0.5f);
+                    p.draw("titan_jack", at({x, glm::mix(0.42f, ground, down), z}), v.rot);
+                }
+        }
+
         // VEH-05: boom, stick and the hydraulic cylinders that move them. The numbers are those of
         // art/vehicles/excavator.blend. `body` draws in the paint of the model.
         template <class Body>
@@ -399,6 +443,7 @@ namespace rats::client {
                 case VehicleKind::Crane: return {{-0.72f, 2.48f, -2.35f}, {0.72f, 2.48f, -2.35f}};
                 case VehicleKind::Truck: return {{-0.65f, 2.48f, -1.9f}, {0.65f, 2.48f, -1.9f}};
                 case VehicleKind::Cargo: return {{-0.8f, 2.52f, -1.8f}, {0.8f, 2.52f, -1.8f}};
+                case VehicleKind::Titan: return {{-0.95f, 2.9f, -3.5f}, {0.95f, 2.9f, -3.5f}};
                 default: return {{-0.46f, 2.4f, 0.25f}};
             }
         }
@@ -452,7 +497,7 @@ namespace rats::client {
                     }
                 }
                 // SHOP-02: the heavy ones have a paint of their own
-                const glm::vec4 paints[tune::VEHICLE_KINDS] = {{1.25f, 0.6f, 0.45f, 1}, {1.9f, 1.15f, 0.6f, 1}, {1.15f, 2.1f, 0.6f, 1}, {0.7f, 0.9f, 1.9f, 1}};
+                const glm::vec4 paints[tune::VEHICLE_KINDS] = {{1.25f, 0.6f, 0.45f, 1}, {1.9f, 1.15f, 0.6f, 1}, {1.15f, 2.1f, 0.6f, 1}, {0.7f, 0.9f, 1.9f, 1}, glm::vec4(1.0f)};
                 const auto body = [&](const char* model, glm::vec3 pos, glm::quat rot) {
                     if (v.model > 1) p.draw(model, pos, rot)->tint = paints[int(v.kind)];
                     else p.draw(model, pos, rot);
@@ -460,6 +505,10 @@ namespace rats::client {
                 switch (v.kind) {
                     case VehicleKind::Crane:
                         draw_crane(p, s, i, dt, body);
+                        draw_sling(p, s, v.hoist);
+                        break;
+                    case VehicleKind::Titan:
+                        draw_titan(p, s, i, dt);
                         draw_sling(p, s, v.hoist);
                         break;
                     case VehicleKind::Truck: {
@@ -510,7 +559,8 @@ namespace rats::client {
         void smoke_exhausts(App& app, const GameState& s, float dt) {
             const struct { glm::vec3 mouth, way; } pipes[tune::VEHICLE_KINDS] = {
                 {{-0.60f, 2.34f, -0.87f}, {0, 0.90f, 0.44f}}, {{-0.70f, 2.66f, -1.01f}, {0, 0.60f, 0.80f}},
-                {{0.60f, 2.06f, 0.73f}, {0, 0.60f, 0.80f}}, {{0.80f, 2.69f, -0.67f}, {0, 0.70f, 0.71f}}};
+                {{0.60f, 2.06f, 0.73f}, {0, 0.60f, 0.80f}}, {{0.80f, 2.69f, -0.67f}, {0, 0.70f, 0.71f}},
+                {{0.95f, 3.02f, -2.2f}, {0, 0.75f, 0.66f}}};
             for (int i = 0; i < tune::VEHICLES; i++) {
                 const Vehicle& v = s.vehicles[i];
                 const MotorSound& m = app.motors[i];
@@ -732,7 +782,7 @@ namespace rats::client {
                 shadow->stretch = {0.35f, 0.02f, 0.35f};
                 shadow->tint = {0.3f, 0.1f, 0.1f, 0.6f};
             };
-            for (const Vehicle& v : s.vehicles) if (v.model && v.kind == VehicleKind::Crane && v.driver != NOBODY && v.working) spot(v.hoist.hook);
+            for (const Vehicle& v : s.vehicles) if (v.model && is_crane(v.kind) && v.driver != NOBODY && v.working) spot(v.hoist.hook);
         }
 
         void draw_slots(Painter& p, const GameState& s, int local) {
@@ -962,7 +1012,7 @@ namespace rats::client {
 
     float vehicle_yaw(const GameState& s, int i) {
         const glm::vec3 f = s.vehicles[i].rot * glm::vec3(0, 0, -1);
-        return std::atan2(f.x, -f.z) + (s.vehicles[i].kind == VehicleKind::Digger || s.vehicles[i].kind == VehicleKind::Crane ? s.vehicles[i].swing : 0.0f);
+        return std::atan2(f.x, -f.z) + (s.vehicles[i].kind == VehicleKind::Digger || is_crane(s.vehicles[i].kind) ? s.vehicles[i].swing : 0.0f);
     }
 
     int machine_shown(const GameState& s, int player) {
@@ -976,7 +1026,7 @@ namespace rats::client {
     namespace {
         // SHOP-05: where the middle of each kind is, up and to the rear, and how far away to stand.
         struct TableView { float up, back, away; };
-        const TableView TABLE_VIEWS[tune::VEHICLE_KINDS] = {{1.9f, -0.2f, 13.5f}, {1.45f, 0.95f, 15.0f}, {1.45f, -0.6f, 10.5f}, {1.2f, 0.0f, 14.5f}};
+        const TableView TABLE_VIEWS[tune::VEHICLE_KINDS] = {{1.9f, -0.2f, 13.5f}, {1.45f, 0.95f, 15.0f}, {1.45f, -0.6f, 10.5f}, {1.2f, 0.0f, 14.5f}, {1.9f, -0.4f, 19.0f}};
 
         // The machine on the screen of the computer, on a turntable.
         void draw_model(Painter p, int machine, float dt) {
@@ -1189,7 +1239,7 @@ namespace rats::client {
             app->loop_reverse = load("reverse_loop");
             app->loop_ambient = load("ambient_loop");
             app->sound_airbrake = load("airbrake");
-            const char* const motors[tune::VEHICLE_KINDS] = {"motor_crane", "motor_truck", "motor_digger", "motor_cargo"};   // as VehicleKind
+            const char* const motors[tune::VEHICLE_KINDS] = {"motor_crane", "motor_truck", "motor_digger", "motor_cargo", "motor_titan"};   // as VehicleKind
             for (int i = 0; i < tune::VEHICLE_KINDS; i++) app->loop_motor[i] = load(motors[i]);
         }
         return true;

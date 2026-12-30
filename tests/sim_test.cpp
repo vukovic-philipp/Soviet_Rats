@@ -525,7 +525,7 @@ namespace {
             const Base& b = base_of(y.s());
             for (int k = 0; k < tune::VEHICLE_KINDS; k++) {
                 const glm::vec3 d = glm::abs(b.parking[k] - b.office);
-                CHECK(std::max(d.x, d.z) < 12.0f);
+                CHECK(std::max(d.x, d.z) < (k < 4 ? 12.0f : 13.0f));                 // the additional places are at the ends of the row
                 CHECK(glm::distance(vehicle_closest(y.s().vehicles[k], rack_at(b) + glm::vec3(0, 0.5f, -1.2f)), rack_at(b) + glm::vec3(0, 0.5f, -1.2f)) > 1.5f);   // the rack stays free
                 for (int p = 0; p < tune::MAX_PLAYERS; p++) {
                     const glm::vec3 at = spawn_point(y.s(), p);
@@ -1524,14 +1524,87 @@ namespace {
     }
 
     void test_boom_clears_the_cab() {   // VEH-02: however low it swings
-        float roof = 0.0f, back = -10.0f;                               // top of what stands in front of the house, its rear edge
-        for (const physics::BoxPart& b : vehicle_shape(VehicleKind::Crane)) {
-            if (b.center.z > 0.0f) continue;
-            roof = std::max(roof, b.center.y + b.half.y);
-            if (b.center.y > 1.0f) back = std::max(back, b.center.z + b.half.z);
+        const struct { VehicleKind kind; float half; } cranes[] = {{VehicleKind::Crane, 0.25f}, {VehicleKind::Titan, 0.44f}};     // half the height of the outer section (*.blend)
+        for (const auto& c : cranes) {
+            Vehicle v;
+            v.kind = c.kind;
+            const glm::vec3 pivot = boom_pivot(v);
+            float roof = 0.0f, back = -10.0f;                           // top of what stands in front of the house, its rear edge
+            for (const physics::BoxPart& b : vehicle_shape(c.kind)) {
+                if (b.center.z > 0.0f) continue;
+                roof = std::max(roof, b.center.y + b.half.y);
+                if (b.center.y > 1.0f) back = std::max(back, b.center.z + b.half.z);
+            }
+            CHECK(pivot.y + std::tan(tune::BOOM_LOW) * (pivot.z - back) - c.half / std::cos(tune::BOOM_LOW) > roof - (c.kind == VehicleKind::Titan ? 0.0f : -0.05f));
         }
-        const float half = 0.25f / std::cos(tune::BOOM_LOW);            // of boom_outer's height (mobile_crane.blend)
-        CHECK(BOOM_PIVOT.y + std::tan(tune::BOOM_LOW) * (BOOM_PIVOT.z - back) - half > roof + 0.05f);
+    }
+
+    void test_ultra_heavy_crane() {   // VEH-13
+        // five sections, and even all the way out each of them still sits in the one before it
+        const float out = (tune::TITAN_BOOM_MAX - TITAN_MOUTH) / float(tune::TITAN_SECTIONS), in = (tune::TITAN_BOOM_MIN - TITAN_MOUTH) / float(tune::TITAN_SECTIONS);
+        CHECK(tune::TITAN_SECTIONS == 5 && in > 0.05f && out + 0.3f < TITAN_SECTION);
+        float wide = 1.0f, high = 1.0f;
+        for (int i = 0; i < tune::TITAN_SECTIONS; i++) {
+            const physics::CollisionMesh* mesh = model_mesh(("titan_" + std::to_string(i + 1)).c_str());
+            CHECK(mesh != nullptr);
+            if (!mesh) continue;
+            glm::vec3 low(100.0f), top(-100.0f);
+            for (const glm::vec3& p : mesh->verts) { low = glm::min(low, p); top = glm::max(top, p); }
+            CHECK(std::fabs(top.z - TITAN_SECTION) < 0.05f && low.z > -0.05f);
+            CHECK(top.x < wide && top.y < high);                         // thinner and thinner
+            wide = top.x;
+            high = top.y;
+        }
+
+        Yard y;
+        const int k = int(VehicleKind::Titan);
+        const Vehicle& v = y.s().vehicles[k];
+        CHECK(v.model == 1 && v.kind == VehicleKind::Titan && is_crane(v.kind));
+        y.park(k, {15.0f, 0.1f, -13.0f}, 0.0f);
+        y.drive(k);
+        y.press(PressThrow);
+        CHECK(v.working);
+        const auto steer = [&](float x, float up, uint8_t buttons, float seconds) {
+            y.in[0].move_x = x;
+            y.in[0].move_y = up;
+            y.in[0].buttons = buttons;
+            y.run(seconds);
+            y.in[0].move_x = y.in[0].move_y = 0.0f;
+            y.in[0].buttons = 0;
+        };
+        steer(0, -1.0f, 0, 2.6f);                                         // the arm up, then all five sections out
+        steer(0, 1.0f, BtnSprint, 13.0f);
+        CHECK(v.reach == tune::TITAN_BOOM_MAX && glm::distance(boom_tip(v), v.pos + v.rot * TITAN_PIVOT) > 33.9f);
+        CHECK(v.hoist.tip.y > 25.0f);                                     // over any building there is
+        // the hook comes down to the ground from there, and what it takes goes up again
+        for (int i = 0; i < 100 && v.hoist.hook.y > 2.2f; i++) steer(0, 0, BtnDown, 0.1f);
+        y.run(3.0f);
+        CHECK(v.hoist.hook.y < 2.3f);
+        const glm::vec3 under = v.hoist.hook;
+        const uint16_t load = spawn_panel(y, Kind::PanelSlab2, {under.x, ground_height(Land::Meadow, under.x, under.z) + 0.15f, under.z}, 0.0f);
+        for (int i = 0; i < 40 && v.hoist.hook.y > find_prop(y.s(), load)->pos.y + 1.0f; i++) steer(0, 0, BtnDown, 0.05f);
+        y.press(PressGrab);
+        CHECK(v.hoist.attached == load);
+        steer(0, 0, BtnJump, 4.0f);
+        CHECK(find_prop(y.s(), load)->pos.y > 10.0f);
+        steer(1.0f, 0, 0, 5.0f);                                          // swung sideways, where it is weakest
+        steer(0, -1.0f, 0, 0.5f);
+        y.run(2.0f);
+        CHECK(v.hoist.attached == load && (v.rot * glm::vec3(0, 1, 0)).y > 0.97f && glm::distance(v.pos, glm::vec3(15.0f, v.pos.y, -13.0f)) < 0.5f);
+        const std::string text = save_write(y.sim, {"x", 1, 0.0});
+        Sim again;
+        Playthrough info;
+        CHECK(save_read(&again, text, &info));
+        CHECK(again.state.vehicles[k].reach == tune::TITAN_BOOM_MAX && again.state.vehicles[k].hoist.attached == load && std::fabs(again.state.vehicles[k].hoist.rope - v.hoist.rope) < 0.001f);
+        sim_destroy(&again);
+        steer(0, -1.0f, BtnSprint, 13.0f);
+        CHECK(v.reach == tune::TITAN_BOOM_MIN);
+        // it is stronger and longer than the others, and it stands on their shelf
+        Vehicle heavy;
+        heavy.model = 2;
+        CHECK(boom_max(v) > 1.5f * boom_max(heavy) && cable_force(v) > 2.0f * cable_force(heavy) && lift_speed(v) > lift_speed(heavy) && top_speed(v) < top_speed(heavy));
+        const int m = machine_of(VehicleKind::Titan, 1);
+        CHECK(shelf_of(m) == shelf_of(0) && machines()[size_t(m)].price > machines()[size_t(machine_of(VehicleKind::Crane, 2))].price);
     }
 
     void test_mobile_crane() {   // VEH-02
@@ -2179,6 +2252,7 @@ namespace {
             const glm::vec2 gate = w.roads[0].line.front(), middle(home.middle.x, home.middle.z), from = gate - middle;
             const float out = std::fabs(from.x) > std::fabs(from.y) ? 0.0f : 1.0f;
             if (out > 0.0f) route.push_back({home.middle.x + (w.base.parking[k].x - home.middle.x) * 0.5f, home.middle.z - 6.5f});
+            else route.push_back({w.base.parking[k].x, home.middle.z - 5.5f});
             for (const glm::vec2& p : w.roads[0].line) route.push_back(p);
             uint16_t load = 0;
             if (VehicleKind(k) == VehicleKind::Crane) {          // PRD-06: without a cargo truck the crane brings the molds
@@ -2987,7 +3061,7 @@ namespace {
         book.owned = {0, 1, 0, 0, 1, 1, 1, 1};                            // the best of each kind comes along
         l = usual_loadout(book, medium);
         CHECK(machines_in(l) == 4 && l.machine[1] == 0);
-        for (int k = 0; k < tune::VEHICLE_KINDS; k++) CHECK(l.machine[machine_of(VehicleKind(k), 2)] == 1);
+        for (int k = 0; k < 4; k++) CHECK(l.machine[machine_of(VehicleKind(k), 2)] == 1);
         // LOAD-05: any number of any machine, as long as there is a place
         book.owned = {4, 3, 0, 0, 1};
         l = usual_loadout(book, medium);
@@ -3039,7 +3113,7 @@ namespace {
     void test_motor_shop() {   // SHOP-01 .. SHOP-04
         CHECK(machines().size() == size_t(tune::MACHINES));
         for (int k = 0; k < tune::VEHICLE_KINDS; k++)
-            for (uint8_t m : {1, 2}) CHECK(machine_of(VehicleKind(k), m) >= 0);
+            for (uint8_t m : {1, 2}) CHECK((machine_of(VehicleKind(k), m) >= 0) == (m == 1 || VehicleKind(k) != VehicleKind::Titan));    // the largest has no larger one
         Yard y(BUREAU);
         CHECK(pool_of(y.s().ledger).size() == 1 && shop_list().size() == machines().size());
         y.stand({-1.1f, 0, 0}, WEST);
@@ -3093,7 +3167,7 @@ namespace {
         int cheapest = machines()[0].price;
         for (const int m : shop_list()) cheapest = std::min(cheapest, machines()[size_t(m)].price);
         for (const int id : contracts_in(Category::Small)) CHECK(contracts()[size_t(id)].base_pay * 3 / 2 < cheapest);
-        for (int k = 0; k < tune::VEHICLE_KINDS; k++) CHECK(machines()[size_t(machine_of(VehicleKind(k), 2))].price >= 2 * machines()[size_t(machine_of(VehicleKind(k), 1))].price);
+        for (int k = 0; k < tune::VEHICLE_KINDS; k++) if (machine_of(VehicleKind(k), 2) >= 0) CHECK(machines()[size_t(machine_of(VehicleKind(k), 2))].price >= 2 * machines()[size_t(machine_of(VehicleKind(k), 1))].price);
 
         // the heavy ones are better at what they do
         Vehicle a, b;
@@ -3384,7 +3458,7 @@ int main(int argc, char** argv) {
 #define T(t) {#t, t}
     const struct { const char* name; void (*run)(); } tests[] = {
         T(test_full_contract_with_the_crane), T(test_molding), T(test_deaths), T(test_driving), T(test_crane),
-        T(test_mixing), T(test_small_mixer), T(test_where_the_mixer_waits), T(test_digger_and_truck), T(test_mobile_crane), T(test_boom_clears_the_cab), T(test_contracts_and_scoring),
+        T(test_mixing), T(test_small_mixer), T(test_where_the_mixer_waits), T(test_digger_and_truck), T(test_mobile_crane), T(test_boom_clears_the_cab), T(test_ultra_heavy_crane), T(test_contracts_and_scoring),
         T(test_crane_drags_what_it_hooks_at_one_side), T(test_walk_and_jump), T(test_respawn), T(test_grab_carry_throw),
         T(test_things_hang_from_where_they_are_held), T(test_panel_needs_two), T(test_dispenser_and_scrap), T(test_debris_container), T(test_vehicles_wait_at_the_container), T(test_tool_rack), T(test_cigarettes), T(test_everything_waits_on_the_lot), T(test_smoking_too_much), T(test_site_fence),
         T(test_snap_and_order), T(test_mortar_and_loose_panels), T(test_mortar_tub), T(test_mortar_in_the_face), T(test_joints), T(test_a_lamp_from_crate_to_light), T(test_shocks_and_cables), T(test_pins_and_canals), T(test_where_canals_go), T(test_cable_has_an_end), T(test_power_places), T(test_cables_reach), T(test_saved_cables), T(test_knockdown), T(test_players_come_and_go),

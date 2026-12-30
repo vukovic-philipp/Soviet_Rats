@@ -138,7 +138,7 @@ namespace rats {
             w.f32(v.swing);
             w.f32(v.lift);
             w.f32(v.reach);
-            if (v.kind == VehicleKind::Crane) write_hoist(w, v.hoist);
+            if (is_crane(v.kind)) write_hoist(w, v.hoist);
             if (v.kind == VehicleKind::Truck) write_mixer(w, v.mixer);
             if (v.kind == VehicleKind::Digger) { w.u8(uint8_t(v.load)); w.u8(v.loads); }
         }
@@ -285,7 +285,7 @@ namespace rats {
             v.swing = r.f32();
             v.lift = r.f32();
             v.reach = r.f32();
-            if (v.kind == VehicleKind::Crane) read_hoist(r, &v.hoist);
+            if (is_crane(v.kind)) read_hoist(r, &v.hoist);
             if (v.kind == VehicleKind::Truck) read_mixer(r, &v.mixer);
             if (v.kind == VehicleKind::Digger) {
                 const uint8_t load = r.u8();

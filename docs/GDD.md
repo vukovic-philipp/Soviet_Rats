@@ -138,7 +138,7 @@ Module size: width `PANEL_W`, height `PANEL_H`, thickness `PANEL_T`.
 | ASM-01 | The building plan is a list of slots (type, position, yaw, storey). Unfilled slots show a translucent ghost. | MUST | H |
 | ASM-02 | A panel of the right type, released within `SNAP_DIST` and `SNAP_ANGLE_DEG` of its slot, snaps in and becomes static. | MUST | H |
 | ASM-03 | A slot is only open when the slots supporting it are filled (slab needs the walls below; upper walls need the slab: in generated buildings the slabs they stand on, in the others the whole floor). | MUST | H |
-| ASM-04 | **Cable and hook** of the mobile crane (VEH-02), the only crane. Grab hooks or releases, Rotate steers the load by quarter turns. Loads swing. Everything but hand tools has lifting points: the middle one carries it level, the ones at the edges lift only that side. Rats can guide a hanging load by paw. | MUST | H |
+| ASM-04 | **Cable and hook** of the cranes (VEH-02, VEH-13). Grab hooks or releases, Rotate steers the load by quarter turns. Loads swing. Everything but hand tools has lifting points: the middle one carries it level, the ones at the edges lift only that side. Rats can guide a hanging load by paw. | MUST | H |
 | ASM-05 | A placed panel is **loose** until mortared: every joint of it needs mortar (ASM-12). | SHOULD | H |
 | ASM-06 | Mortared panels hold unless ASM-07 breaks them. The contract completes when every slot is filled and mortared and every lamp burns (ELE-06); the free yard never does. | MUST | H |
 | ASM-07 | **Crash damage.** Anything not held by paws, above all a load on the crane, that runs into a placed part knocks it out if the energy of the blow, 1/2 m v2 of the speed towards the part, reaches its strength: `BREAK_LOOSE`, `BREAK_LOADED` (loose, but another part rests on it) or `BREAK_MORTARED`. Speed from above counts only `BREAK_FROM_ABOVE`, so that setting a load down is safe. The part becomes an ordinary physical thing again, is pushed over in the direction of the blow, and its mortar is gone. | MUST | H |
@@ -300,6 +300,7 @@ hilly landscape of `WORLD_HALF` metres each way.
 |---|---|---|---|
 | VEH-01 | Wheeled or tracked physics vehicles, one driver each. **Third-person** camera circling the vehicle with the mouse; it turns along with the vehicle and its boom or arm, and moves in when something static is behind it. The driver sits still and faces the way the seat does; only the head follows the view. Throw switches between driving and the tool. | MUST | H (driving), P (camera) |
 | VEH-02 | **Mobile crane.** Each has a hook of its own, several can work side by side. Boom swings, luffs and extends; same cable and hooking as ASM-04; the chassis feels the load. It reaches over a fifth storey; a long boom swings slower (`BOOM_TIP_SPEED`), and the camera rises with the hook. The boom passes over the cab at its lowest. It is drawn as a working machine: sections that slide out of each other evenly (3, the long boom 4), a lift cylinder, rope from the winch over the head to the hook block, and outriggers that stand on the ground while the boom is in use (looks only: they carry nothing). | MUST | H (function), P (looks) |
+| VEH-13 | **Ultra heavy crane.** Four axles, `TITAN_MASS`, and an arm out of whose outer section `TITAN_SECTIONS` more slide evenly, to `TITAN_BOOM_MAX`; even all the way out each still sits in the one before it. Its rope is long enough to reach the ground from there, it lifts `TITAN_CABLE_FORCE` and its winch is the fastest. Operated like the mobile crane. It is slow on the road but gets to every site, and stands firm with a wide slab at full reach. Two lift cylinders, four falls of rope, outriggers twice as wide (looks only). | MUST | H (function, sections, every road), P (looks, camera) |
 | VEH-03 | **Cement truck.** The large mixer, `TRUCK_CAPACITY` ingredients; loaded through the hopper at the back by paw or excavator. | MUST | H |
 | VEH-04 | Its chute swings and pours straight into a mold or bucket below. | MUST | H |
 | VEH-05 | **Excavator.** Digs `DIG_SCOOPS` scoops from a sand or gravel heap and dumps them into a drum or on the ground. Its bucket shoves things. Hydraulic cylinders at boom, stick and bucket extend with the arm (looks only). | MUST | H |
@@ -307,7 +308,7 @@ hilly landscape of `WORLD_HALF` metres each way.
 | VEH-07 | Digging into the terrain itself, felling trees. | LATER | - |
 | VEH-08 | **Cargo truck.** Six wheels, long bonnet, stake bed wide enough for a mold or a slab. Whatever lies on the bed rides along by friction alone. | MUST | H |
 | VEH-09 | Every vehicle has one or two orange beacons on its roof. The driver switches them on and off (L); they stay as they are when the driver gets out. Lit, they turn and sweep light over the surroundings. | SHOULD | H (switching), P (looks) |
-| VEH-11 | Every vehicle has a horn (H), driving or working, each with its own pitch: the crane the deepest, the excavator the highest. Everybody hears it from where the vehicle stands. On foot the key does nothing. | SHOULD | H (sounding), P (pitch) |
+| VEH-11 | Every vehicle has a horn (H), driving or working, each with its own pitch: the ultra heavy crane the deepest, the excavator the highest. Everybody hears it from where the vehicle stands. On foot the key does nothing. | SHOULD | H (sounding), P (pitch) |
 | VEH-12 | A little grey smoke comes out of the exhaust pipe of every vehicle while its engine runs: a dark cough at the start, a thin thread when idling, more and darker under load. It thins out within two seconds and never hides the work. | SHOULD | P |
 | VEH-10 | Every vehicle has its own engine sound: starter, idling, revs that rise through the gears and under load, dying away when the driver leaves. Tyres rumble, tracks clank, hydraulics whine, brakes hiss, reversing beeps. | SHOULD | P |
 
@@ -316,7 +317,7 @@ hilly landscape of `WORLD_HALF` metres each way.
 | ID | Requirement | Pri | Check |
 |---|---|---|---|
 | SHOP-01 | The bureau owns machines; they belong to the ledger. A new one has a mobile crane and the small mixer (PRD-17), the rest is bought. Playthroughs from before 0.18 keep their cement truck. | MUST | H |
-| SHOP-02 | Of each vehicle there is an ordinary model and a heavy one in another colour that does its job better (`HEAVY_*`). | MUST | H (stats), P (looks) |
+| SHOP-02 | Of each vehicle there is an ordinary model and a heavy one in another colour that does its job better (`HEAVY_*`), but only one ultra heavy crane. | MUST | H (stats), P (looks) |
 | SHOP-03 | **Motor pool:** lists every machine the bureau owns, how many of each, with what it can do. | MUST | H (list), P (readable) |
 | SHOP-04 | **Motor shop:** lists every machine there is with its price. It never sells out: Use buys one more of the selected one as often as the bulbles suffice (up to `MAX_OWNED` of each). There is a shelf for cranes, cement trucks, excavators and cargo trucks: left/right goes to the next shelf, up/down along it. Shown are the price, how many are owned, bars that compare the machine with the best one on its shelf, and how many bulbles would be left or are missing. | MUST | H |
 | SHOP-05 | **Miniature:** the motor pool, the motor shop and the machines of the packing list (LOAD-05) show the selected machine turning beside the list: the real model in its own paint, parked. | SHOULD | P |
@@ -334,9 +335,10 @@ Catalogue (`machines()` in `game/sim/rules.cpp`; append only, it is on the wire 
 | cement truck / jumbo cement truck | 30000 / 60000 | 24 / 36 ingredients, mixes faster |
 | excavator / deep-scoop excavator | 18000 / 45000 | 4 / 8 scoops, faster |
 | cargo truck / express cargo truck | 12000 / 36000 | faster |
+| ultra heavy crane | 180000 | boom 34 m in five sections, lifts 1500 kg, slower on the road |
 
 Prices are measured in work (CON-10). Done well, an ordinary medium contract brings about 11000 and an ordinary giant about 40000: no small
-contract pays for a machine by itself, the cargo truck takes one or two medium ones, the excavator two, a heavy machine one to three giants.
+contract pays for a machine by itself, the cargo truck takes one or two medium ones, the excavator two, a heavy machine one to three giants, the ultra heavy crane four to five.
 
 ## 7b. Death
 
@@ -528,6 +530,10 @@ Invariants (do not break):
 | DIG_REACH_MIN / MAX / DIG_LOW / HIGH | 2.1 / 4.0 / -0.3 / 3.2 | m |
 | DIG_SPEED / DIG_SWING / DIG_SCOOPS | 1.6 / 0.9 / 4 | m/s / rad/s / - |
 | TRUCK_CAPACITY / POUR_SECONDS / HOPPER_RADIUS | 24 / 1.2 / 1.1 | items / s / m |
+| TITAN_SECTIONS / TITAN_BOOM_MIN / TITAN_BOOM_MAX | 5 / 6.8 / 34 | - / m / m |
+| TITAN_TELESCOPE / TITAN_LIFT_SPEED | 2.4 / 3.6 | m/s |
+| TITAN_ROPE_MAX / TITAN_CABLE_FORCE | 38 / 15000 | m / N |
+| TITAN_SPEED / TITAN_MASS | 7 / 14000 | m/s / kg |
 | HEAVY_BOOM_MAX / HEAVY_LIFT_SPEED | 21 / 2.8 | m / m/s |
 | HEAVY_CAPACITY / HEAVY_SCOOPS | 36 / 8 | items |
 | HEAVY_MIX / HEAVY_DRIVE | 1.6 / 1.35 | x speed |
@@ -583,6 +589,7 @@ Implemented: every MUST and SHOULD requirement above. NET-07 and VEH-07 (LATER) 
 - Can two rats steer a panel into its slot by paw, or does it need more help lining up?
 - Is building with only the mobile crane fun, and is the crane camera good enough to aim the hook?
 - Do loads stay on the cargo truck without straps, or should there be some?
+- Does the camera of the ultra heavy crane show enough at 34 m, and is it worth its price?
 - Are six places for vehicles enough, and are two cranes on one site fun or chaos?
 - Is the small mixer enough to start with, and is a cement truck worth its price after it?
 - Is the excavator worth driving compared to carrying sand by paw?

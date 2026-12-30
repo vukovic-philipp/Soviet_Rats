@@ -270,6 +270,7 @@ def main():
     grit = ring_noise(n, 0.6)
     write("drill_loop", level([0.5 * math.sin(math.tau * 176 * i / RATE) + 0.35 * math.sin(math.tau * 704 * i / RATE + 0.6 * math.sin(math.tau * 22 * i / RATE))
                                + 0.6 * grit[i] * (0.7 + 0.3 * math.sin(math.tau * 44 * i / RATE)) for i in range(n)], 0.12))
+    write("motor_titan", motor(2.0, 28, 8, 50, 108, 1.3, 0.24))      # eight big cylinders
     print("sounds written:", len(os.listdir(OUT)))
 
 
