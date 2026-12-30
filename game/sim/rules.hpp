@@ -166,6 +166,8 @@ namespace rats {
     int machine_of(VehicleKind kind, uint8_t model);             // index in machines(), or -1
     std::vector<int> pool_of(const Ledger& l);                   // what the bureau owns
     std::vector<int> shop_list();                                // everything there is, the kinds together: nothing ever sells out
+    constexpr int SHELVES = 4;                                   // SHOP-04: cranes, cement trucks, excavators, cargo trucks
+    int shelf_of(int machine);
     inline int owned_of(const Ledger& l, int machine) { return machine >= 0 && machine < tune::MACHINES ? l.owned[size_t(machine)] : 0; }
     inline bool owns(const Ledger& l, int machine) { return owned_of(l, machine) > 0; }
     float boom_max(const Vehicle& v);

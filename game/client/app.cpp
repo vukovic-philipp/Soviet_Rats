@@ -49,7 +49,7 @@ namespace rats::client {
                 Ledger& book = sim.state.ledger;
                 book.stars[0] = 4;
                 book.stars[1] = 3;
-                book.bulbles = 2350;
+                book.bulbles = shot == "shop" ? 63500 : 2350;
                 const std::pair<const char*, DeskPage> pages[] = {{"computer", DeskPage::Home}, {"contracts", DeskPage::Contracts}, {"paper", DeskPage::Paper},
                                                                   {"signed", DeskPage::Packing}, {"packing", DeskPage::Packing}, {"machines", DeskPage::Machines}, {"pool", DeskPage::Pool}, {"shop", DeskPage::Shop}};
                 for (const auto& [name, page] : pages) {
@@ -65,6 +65,8 @@ namespace rats::client {
                     change_machine(&sim.state.loadout, book, 0, 1);
                     if (shot == "machines") sim.state.desk.row = 0;
                 }
+                if (shot == "shop") {
+                    sim.state.desk.row = 1;                }
                 for (int i = 0; i < 40; i++) {
                     for (int k = 0; k < 3; k++) {
                         PlayerInput in;

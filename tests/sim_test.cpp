@@ -3067,7 +3067,24 @@ namespace {
         CHECK(owned_of(y.s().ledger, first) == 3 && y.s().ledger.bulbles == 5 && pool_of(y.s().ledger).size() == 2);
         CHECK(y.s().desk.row == 1 && shop_list().size() == machines().size());
         y.s().ledger.bulbles = 1000000;                                   // one more of everything
-        for (int i = 0; i < int(machines().size()); i++) { y.press(PressUse); down(); }
+        const auto right = [&] {
+            y.in[0].move_x = 1.0f;
+            y.run(0.1f);
+            y.in[0].move_x = 0.0f;
+            y.run(0.1f);
+        };
+        std::set<int> seen;
+        for (int shelf = 0; shelf < SHELVES; shelf++) {                   // down goes round on a shelf, right leads to the next one
+            const int start = y.s().desk.row;
+            do {
+                const int here = shop_list()[y.s().desk.row];
+                CHECK(shelf_of(here) == shelf && seen.insert(here).second);
+                y.press(PressUse);
+                down();
+            } while (y.s().desk.row != start && seen.size() <= machines().size());
+            right();
+        }
+        CHECK(seen.size() == machines().size() && shelf_of(shop_list()[y.s().desk.row]) == 0);
         CHECK(owned_of(y.s().ledger, first) == 4 && owned_of(y.s().ledger, 0) == 2 && pool_of(y.s().ledger).size() == machines().size() && y.s().ledger.bulbles >= 0);
         y.press(PressThrow);
         CHECK(y.s().desk.page == DeskPage::Home && y.s().desk.row == HomeShop);

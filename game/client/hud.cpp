@@ -438,46 +438,133 @@ namespace rats::client {
             }
         }
 
-        // SHOP-03, SHOP-04, LOAD-05: a list of machines on the left, the chosen one turning on the right (SHOP-05), what it can do below.
+        // The same as bars: how a machine does beside the best one on its shelf.
+        struct Stat { const char* name; std::string value; float number; };
+        std::vector<Stat> stats_of(int machine) {
+            const Machine& m = machines()[size_t(machine)];
+            Vehicle v;
+            v.model = m.model;
+            v.kind = m.kind;
+            std::vector<Stat> out;
+            const float mixes = tune::MIX_SECONDS / mix_speed(v);
+            switch (m.kind) {
+                case VehicleKind::Crane:
+                    out.push_back({tr("boom"), format(tr("%d m"), int(boom_max(v))), boom_max(v)});
+                    out.push_back({tr("hook"), format(tr("%d cm/s"), int(std::lround(lift_speed(v) * 100))), lift_speed(v)});
+                    break;
+                case VehicleKind::Truck:
+                    out.push_back({tr("drum"), format(tr("%d ingredients"), drum_capacity(v)), float(drum_capacity(v))});
+                    out.push_back({tr("mixing"), format(tr("%d s"), int(std::lround(mixes))), 1.0f / mixes});
+                    break;
+                case VehicleKind::Digger: out.push_back({tr("scoop"), format(tr("%d sacks"), scoops_of(v)), float(scoops_of(v))}); break;
+                case VehicleKind::Cargo: break;
+            }
+            out.push_back({tr("speed"), format(tr("%d km/h"), int(std::lround(top_speed(v) * 3.6f))), top_speed(v)});
+            return out;
+        }
+
+        const glm::vec4 TOO_DEAR{0.9f, 0.55f, 0.3f, 1};
+
+        // SHOP-04: a tab for every shelf, what stands on it with its price, and how the chosen one does.
+        void page_shop(const Tube& tube, const GameState& s, engine::Engine* e) {
+            Ui& ui = tube.ui;
+            const float u = tube.u, t = tube.t;
+            tube.title(tr("MOTOR SHOP"));
+            const std::vector<int> all = shop_list();
+            const int chosen = all[std::min<size_t>(s.desk.row, all.size() - 1)], shelf = shelf_of(chosen);
+            const Machine& m = machines()[size_t(chosen)];
+            const char* const tabs[SHELVES] = {tr("CRANES"), tr("CEMENT TRUCKS"), tr("EXCAVATORS"), tr("CARGO TRUCKS")};
+            const float tab = tube.width() / float(SHELVES);
+            for (int i = 0; i < SHELVES; i++) {
+                const bool on = i == shelf;
+                ui.box(tube.left + tab * float(i), tube.y0 + 21.5f * u, tab - u, 7 * u, 1.2f * u, on ? PHOSPHOR : faded(DIM, 0.22f));
+                ui.at(tube.left + tab * (float(i) + 0.5f) - u / 2, tube.y0 + 25 * u, tab - 3 * u, 0.48f * t, on ? TUBE : DIM, tabs[i], Face::Poster, Side::Middle);
+            }
+
+            constexpr float LIST = 0.54f;                                       // part of the width
+            const float end = tube.left + tube.width() * LIST, name_x = tube.left + 6 * u;
+            float y = 31.0f;
+            std::vector<Stat> best;
+            for (const int id : all) {
+                if (shelf_of(id) != shelf) continue;
+                const Machine& k = machines()[size_t(id)];
+                const bool on = id == chosen, payable = s.ledger.bulbles >= k.price;
+                const float middle = tube.line(y, 11.5f, on, LIST);
+                const int own = owned_of(s.ledger, id);
+                ui.at(name_x, middle - 2.4f * u, end - name_x - 2 * u, 0.58f * t, on ? PHOSPHOR : DIM, tr(k.name));
+                ui.at(name_x, middle + 2.7f * u, (end - name_x) * 0.55f, 0.5f * t, payable ? (on ? PHOSPHOR : DIM) : TOO_DEAR, trn(k.price, "%d bulble", "%d bulbles"), Face::Poster);
+                ui.at(end - 2 * u, middle + 2.7f * u, (end - name_x) * 0.38f, 0.44f * t, DIM, own ? format(tr("owned: %d"), own) : std::string(tr("none yet")), Face::Body, Side::Right);
+                y += 11.5f;
+                const std::vector<Stat> its = stats_of(id);
+                if (best.empty()) best = its;
+                for (size_t i = 0; i < its.size() && i < best.size(); i++) best[i].number = std::max(best[i].number, its[i].number);
+            }
+
+            const float x = end + 2 * u, top = tube.y0 + 31 * u, w = tube.right - x, h = 35 * u, edge = 0.4f * u;
+            ui.rect(x, top, w, h, DIM);
+            draw_miniature(e, x + edge, top + edge, w - 2 * edge, h - 2 * edge, chosen);
+
+            ui.rect(tube.left, tube.y0 + 68 * u, tube.width(), 0.4f * u, DIM);
+            const std::vector<Stat> stats = stats_of(chosen);
+            for (size_t i = 0; i < stats.size(); i++) {
+                const float line = tube.y0 + (72.0f + 5.2f * float(i)) * u, bar = tube.left + 17 * u, room = 24 * u, high = 2.4f * u;
+                ui.at(tube.left, line, 16 * u, 0.46f * t, DIM, stats[i].name);
+                ui.box(bar, line - high / 2, room, high, high / 2, faded(DIM, 0.3f));
+                ui.box(bar, line - high / 2, std::max(high, room * stats[i].number / best[i].number), high, high / 2, PHOSPHOR);
+                ui.at(bar + room + 2 * u, line, end - bar - room - 3 * u, 0.46f * t, PHOSPHOR, stats[i].value, Face::Poster);
+            }
+            const int left = s.ledger.bulbles - m.price;
+            ui.paragraph(x, tube.y0 + 70 * u, w, 2, 0.46f * t, DIM, tr(m.text));
+            ui.at(x, tube.y0 + 85.5f * u, w, 0.5f * t, left >= 0 ? PHOSPHOR : TOO_DEAR,
+                  left >= 0 ? format(tr("leaves you %s"), trn(left, "%d bulble", "%d bulbles").c_str()) : format(tr("%s short"), trn(-left, "%d bulble", "%d bulbles").c_str()), Face::Poster);
+            tube.keys(tr("W/S choose   A/D shelf   [E] buy one   [RMB] back"));
+        }
+
+        // SHOP-03, LOAD-05: our machines on the left, the chosen one turning on the right (SHOP-05), what it can do below.
         void page_machines(const Tube& tube, const GameState& s, engine::Engine* e) {
             Ui& ui = tube.ui;
             const float u = tube.u;
-            const bool shop = s.desk.page == DeskPage::Shop, pick = s.desk.page == DeskPage::Machines;
-            const std::vector<int> list = shop ? shop_list() : pool_of(s.ledger);
+            const bool pick = s.desk.page == DeskPage::Machines;
+            const std::vector<int> list = pool_of(s.ledger);
             if (pick) {
                 const std::string whose = title_of(contract_at(s.desk.contract));
                 ui.at(tube.left, tube.y0 + 15 * u, tube.width() * 0.6f, 0.68f * tube.t, PHOSPHOR, tr("MACHINES FOR THE CONTRACT"), Face::Poster);
                 ui.at(tube.right, tube.y0 + 15 * u, tube.width() * 0.37f, 0.5f * tube.t, DIM, whose, Face::Body, Side::Right);
                 ui.rect(tube.left, tube.y0 + 19.5f * u, tube.width(), 0.4f * u, DIM);
-            } else tube.title(shop ? tr("MOTOR SHOP") : tr("MOTOR POOL"));
+            } else tube.title(tr("MOTOR POOL"));
 
             constexpr float LIST = 0.56f;                                       // part of the width
-            const float end = tube.left + tube.width() * LIST, name_x = tube.left + (pick ? 11.5f : 5.5f) * u, price = shop ? 27 * u : 0.0f;
+            const float end = tube.left + tube.width() * LIST, name_x = tube.left + (pick ? 11.5f : 5.5f) * u, count = 13 * u;
+            const float high = std::min(6.4f, 51.0f / float(std::max<size_t>(1, list.size())));
             for (size_t i = 0; i < list.size(); i++) {
                 const Machine& m = machines()[size_t(list[i])];
-                const bool on = s.desk.row == i, comes = pick && s.loadout.machine[list[i]] > 0;
-                const float middle = tube.line(21.5f + 6.4f * float(i), 6.4f, on, LIST);
+                const int own = owned_of(s.ledger, list[i]), along = pick ? s.loadout.machine[list[i]] : 0;
+                const bool on = s.desk.row == i;
+                const float middle = tube.line(21.5f + high * float(i), high, on, LIST);
                 if (pick) {
-                    const float half = 1.9f * u, x = tube.left + 7.5f * u;
+                    const float half = std::min(1.9f, high * 0.36f) * u, x = tube.left + 7.5f * u;
                     ui.box(x - half, middle - half, 2 * half, 2 * half, 0.7f * u, on ? PHOSPHOR : DIM);
                     ui.box(x - half + 0.45f * u, middle - half + 0.45f * u, 2 * half - 0.9f * u, 2 * half - 0.9f * u, 0.4f * u, TUBE);
-                    if (comes) ui.tick(x, middle, 1.5f * u, PHOSPHOR);
+                    if (along) ui.tick(x, middle, 1.5f * u, PHOSPHOR);
                 }
-                ui.at(name_x, middle, end - name_x - 2 * u - price, 0.52f * tube.t, on || comes ? PHOSPHOR : DIM, tr(m.name));
-                if (shop) ui.at(end - 2 * u, middle, price - u, 0.5f * tube.t, s.ledger.bulbles >= m.price ? (on ? PHOSPHOR : DIM) : glm::vec4(0.9f, 0.55f, 0.3f, 1),
-                                trn(m.price, "%d bulble", "%d bulbles"), Face::Poster, Side::Right);
+                ui.at(name_x, middle, end - name_x - 2 * u - count, 0.52f * tube.t, on || along ? PHOSPHOR : DIM, tr(m.name));
+                const std::string many = !pick ? format("x %d", own) : on && own > 1 ? format("< %d / %d >", along, own) : format("%d / %d", along, own);
+                ui.at(end - 2 * u, middle, count - u, 0.48f * tube.t, on ? PHOSPHOR : DIM, many, Face::Poster, Side::Right);
             }
             if (s.desk.row < list.size()) {
                 const Machine& m = machines()[size_t(list[s.desk.row])];
                 const float x = end + 2 * u, y = tube.y0 + 22 * u, w = tube.right - x, h = 49 * u, edge = 0.4f * u;
                 ui.rect(x, y, w, h, DIM);
                 draw_miniature(e, x + edge, y + edge, w - 2 * edge, h - 2 * edge, list[s.desk.row]);
-                const char* text = tr(m.text);
                 ui.rect(tube.left, tube.y0 + 74 * u, tube.width(), 0.4f * u, DIM);
-                ui.at(tube.left, tube.y0 + 78.5f * u, tube.width(), 0.5f * tube.t, PHOSPHOR, specs(m), Face::Poster);
-                ui.at(tube.left, tube.y0 + 85 * u, tube.width(), 0.5f * tube.t, DIM, text);
+                ui.at(tube.left, tube.y0 + 78.5f * u, tube.width() * (pick ? 0.6f : 1.0f), 0.5f * tube.t, PHOSPHOR, specs(m), Face::Poster);
+                ui.at(tube.left, tube.y0 + 85 * u, tube.width(), 0.5f * tube.t, DIM, tr(m.text));
             }
-            tube.keys(shop ? tr("W/S choose   [E] buy   [RMB] back") : pick ? tr("W/S choose   [E] take along or leave   [RMB] done") : tr("W/S choose   [RMB] back"));
+            if (pick) {
+                const int along = machines_in(s.loadout);
+                ui.at(tube.right, tube.y0 + 78.5f * u, tube.width() * 0.38f, 0.5f * tube.t, along < tune::VEHICLES ? DIM : TOO_DEAR, format(tr("%d of %d places taken"), along, tune::VEHICLES), Face::Poster, Side::Right);
+            }
+            tube.keys(pick ? tr("W/S choose   A/D fewer, more   [E] take along or leave   [RMB] done") : tr("W/S choose   [RMB] back"));
         }
 
         void page_packing(const Tube& tube, const GameState& s) {        // LOAD-01
@@ -534,8 +621,8 @@ namespace rats::client {
             ui.text(right - ui.width(0.55f * t, purse), y0 + 3.4f * u, 0.55f * t, DIM, purse);
             const Tube tube{ui, left, right, y0, u, t};
             switch (s.desk.page) {
+                case DeskPage::Shop: page_shop(tube, s, e); break;
                 case DeskPage::Pool:
-                case DeskPage::Shop:
                 case DeskPage::Machines: page_machines(tube, s, e); break;
                 case DeskPage::Packing: page_packing(tube, s); break;
                 case DeskPage::Contracts:

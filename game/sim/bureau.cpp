@@ -96,7 +96,13 @@ namespace rats::detail {
                         book.owned[size_t(chosen)]++;
                         sound = Sound::Fanfare;
                     } else sound = Sound::Buzzer;
-                } else if (step_y) scroll(int(offers.size()));
+                } else if (step_x || step_y) {             // up/down along a shelf, left/right to the next one
+                    int shelf = shelf_of(offers[std::min<size_t>(d.row, offers.size() - 1)]);
+                    if (step_x) shelf = (shelf + step_x + SHELVES) % SHELVES;
+                    int first = 0, room = 0;
+                    for (size_t i = 0; i < offers.size(); i++) if (shelf_of(offers[i]) == shelf && !room++) first = int(i);
+                    d.row = uint8_t(step_x ? first : first + (int(d.row) - first - step_y + room) % room);
+                }
                 else heard = false;
                 break;
             }

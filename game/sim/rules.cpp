@@ -325,6 +325,7 @@ namespace rats {
             return out;
         }
     }
+    int shelf_of(int machine) { return int(machines()[size_t(machine)].kind); }
     std::vector<int> pool_of(const Ledger& l) { return sorted_out(&l); }
     std::vector<int> shop_list() { return sorted_out(nullptr); }
 

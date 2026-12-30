@@ -318,7 +318,7 @@ hilly landscape of `WORLD_HALF` metres each way.
 | SHOP-01 | The bureau owns machines; they belong to the ledger. A new one has a mobile crane and the small mixer (PRD-17), the rest is bought. Playthroughs from before 0.18 keep their cement truck. | MUST | H |
 | SHOP-02 | Of each vehicle there is an ordinary model and a heavy one in another colour that does its job better (`HEAVY_*`). | MUST | H (stats), P (looks) |
 | SHOP-03 | **Motor pool:** lists every machine the bureau owns, how many of each, with what it can do. | MUST | H (list), P (readable) |
-| SHOP-04 | **Motor shop:** lists every machine there is with its price. It never sells out: Use buys one more of the selected one as often as the bulbles suffice (up to `MAX_OWNED` of each). | MUST | H |
+| SHOP-04 | **Motor shop:** lists every machine there is with its price. It never sells out: Use buys one more of the selected one as often as the bulbles suffice (up to `MAX_OWNED` of each). There is a shelf for cranes, cement trucks, excavators and cargo trucks: left/right goes to the next shelf, up/down along it. Shown are the price, how many are owned, bars that compare the machine with the best one on its shelf, and how many bulbles would be left or are missing. | MUST | H |
 | SHOP-05 | **Miniature:** the motor pool, the motor shop and the machines of the packing list (LOAD-05) show the selected machine turning beside the list: the real model in its own paint, parked. | SHOULD | P |
 | LOAD-01 | **Packing list.** Before signing, the rat at the computer chooses what comes along: machines (LOAD-05), and how many molds, wide molds, buckets and trowels. The last line signs; Use on a number goes there. Everybody sees it. | MUST | H |
 | LOAD-02 | Molds and wide molds share the mold places of the contract; at most `WIDE_MOLDS` wide ones. | MUST | H |
@@ -399,7 +399,7 @@ The usual keys; UI-05 lets players choose others.
 | Vehicle tool on/off | right mouse | left trigger |
 | Respawn; tow the vehicle home | F5 | back |
 | Menu | Esc | start |
-| At the computer: choose / category, amount | W, S / A, D or arrows | left stick |
+| At the computer: choose / category, shelf, amount | W, S / A, D or arrows | left stick |
 | At the computer: open, take the paper, buy, tick, sign / back, stand up | E or left mouse / right mouse | X / left trigger |
 
 ## 11. Multiplayer
