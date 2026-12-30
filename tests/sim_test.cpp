@@ -1896,6 +1896,15 @@ namespace {
         CHECK(z.s().desk.user == NOBODY);
     }
 
+    void test_leaving_the_computer() {   // BUR-02: whoever sat there takes no contract along
+        Yard y(BUREAU, 2);
+        const int id = offer(3, Category::Gigantic, 0);
+        y.s().desk.user = 1;
+        y.s().desk.contract = id;
+        sim_remove_player(&y.sim, 1);
+        CHECK(y.s().desk.user == NOBODY && y.s().desk.contract == id);
+    }
+
     void test_back_to_the_bureau() {   // CON-05, CON-08
         Yard y(6, 2);
         build(y, 0, int(y.s().slots.size()), true);
@@ -3833,7 +3842,7 @@ int main(int argc, char** argv) {
         T(test_wide_parts), T(test_loadout), T(test_motor_shop), T(test_saves), T(test_old_saves), T(test_damaged_saves), T(test_two_of_a_kind),
         T(test_terrain), T(test_run_over), T(test_seats), T(test_bridge), T(test_site_road), T(test_beacons), T(test_horns), T(test_mold_on_the_truck), T(test_mobile_molds),
         T(test_loading_the_truck_by_paw), T(test_hitboxes_match_the_models),
-        T(test_bureau), T(test_back_to_the_bureau), T(test_categories_and_lands), T(test_climbing_the_scaffold), T(test_stairs), T(test_crane_brings_the_stairs), T(test_old_generated_contracts), T(test_generated_contracts_before_019), T(test_pinned_worlds), T(test_city_and_bog), T(test_contracts_by_hand_elsewhere), T(test_generated_contracts_are_built),
+        T(test_bureau), T(test_back_to_the_bureau), T(test_leaving_the_computer), T(test_categories_and_lands), T(test_climbing_the_scaffold), T(test_stairs), T(test_crane_brings_the_stairs), T(test_old_generated_contracts), T(test_generated_contracts_before_019), T(test_pinned_worlds), T(test_city_and_bog), T(test_contracts_by_hand_elsewhere), T(test_generated_contracts_are_built),
         T(test_crane_reaches_the_fifth_floor), T(test_crashes_break_the_building), T(test_collapse)};
     int n = 0;
     for (const auto& t : tests) {

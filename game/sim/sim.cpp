@@ -281,7 +281,7 @@ namespace rats {
             release(sim, player, false);
             if (sim->state.players[player].vehicle != NOBODY) vehicle_leave(sim, player);
             if (sim->state.desk.user == player && sim->state.desk.signing <= 0.0f) {
-                const uint8_t contract = sim->state.desk.contract;
+                const int32_t contract = sim->state.desk.contract;
                 sim->state.desk = Desk{};
                 sim->state.desk.contract = contract;
             }
@@ -478,7 +478,7 @@ namespace rats {
                 case Act::WindUp: cable_use(sim, player, it.index); break;
                 case Act::MainSwitch: power_switch(sim); break;
                 case Act::Feed: cable_feed(sim, player, it.index); break;
-                case Act::Drill:                     // held, see stations()
+                case Act::Drill: break;              // held, see stations()
                 case Act::Cigarette:
                     p.smokes = Brand(it.index);
                     p.burns = CIGARETTE_SECONDS;
