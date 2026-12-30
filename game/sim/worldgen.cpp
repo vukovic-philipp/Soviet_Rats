@@ -449,6 +449,7 @@ namespace rats {
     }
 
     glm::vec3 foundation_spot(Land layout, int cols, int rows) {
+        if (cols > 4 || rows > 3) return glm::vec3(0.0f);           // always on a site of its own, with room to drive around it
         const bool deep = rows > 2, wide = cols > 3;
         switch (layout) {
             case Land::Tundra: return {wide ? -10.0f : -8.0f, 0.0f, deep ? -1.5f : 0.0f};

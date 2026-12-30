@@ -83,7 +83,7 @@ namespace rats::client {
             if (sim.state.contract.id >= int(contracts().size()) && contract_of(sim.state).world) {      // a generated world: a few panels up
                 const Contract& plan = contract_of(sim.state);
                 for (const char* name : {"Boris", "Olga", "Pavel"}) sim_add_player(&sim, name);
-                for (size_t i = 0; i < plan.slots.size() / 2; i++) {
+                for (size_t i = 0; i < plan.slots.size() * (shot == "gigantic" ? 9 : 5) / 10; i++) {
                     const uint16_t id = sim_spawn_prop(&sim, plan.slots[i].kind, plan.slots[i].pos, yaw_quat(plan.slots[i].yaw));
                     sim_place_panel(&sim, id, int(i));
                     sim.state.slots[i].mortared = true;
@@ -699,6 +699,12 @@ namespace rats::client {
                 glm::vec3 eye = lot + glm::vec3(-15.0f, 11.0f, -21.0f), at = lot + glm::vec3(0.0f, 0.5f, 4.0f);
                 if (app->options.view == "map") { eye = {0.0f, 200.0f, 30.0f}; at = {0.0f, 0.0f, 2.0f}; }
                 if (app->options.view == "away") { eye = work + glm::vec3(20.0f, 14.0f, 30.0f); at = work + glm::vec3(-2.0f, 0.0f, -4.0f); }
+                if (app->options.view == "gigantic") {                      // from the south-east, a little above the roof
+                    const Contract& c = contract_of(app->current);
+                    const float size = std::max(float(c.rooms) * tune::PANEL_PITCH, float(c.storeys) * STOREY);
+                    at = c.site + glm::vec3(0.0f, float(c.storeys) * STOREY * 0.42f, 0.0f);
+                    eye = at + glm::vec3(0.75f, 0.5f, 1.15f) * size;
+                }
                 if (app->options.view == "around") { eye = lot + glm::vec3(32.0f, 24.0f, 44.0f); at = lot - glm::vec3(20.0f, 0.0f, 40.0f); }
                 if (app->options.view == "on_the_road") {
                     const Road& road = w.roads.front();

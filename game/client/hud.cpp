@@ -384,9 +384,11 @@ namespace rats::client {
             Ui& ui = tube.ui;
             // CON-07: categories
             const Contract& c = contract_at(s.desk.contract);
-            const char* tabs[] = {tr("1 SMALL"), tr("2 MEDIUM"), tr("3 LARGE"), tr("HOLIDAY")};
-            const float tab = (tube.right - tube.left) / 4;
-            for (int i = 0; i < 4; i++) {
+            const char* tabs[] = {tr("1 SMALL"), tr("2 MEDIUM"), tr("3 LARGE"), tr("4 GIGANTIC"), tr("HOLIDAY")};
+            constexpr int TABS = int(Category::Count);
+            static_assert(sizeof(tabs) / sizeof(tabs[0]) == TABS);
+            const float tab = (tube.right - tube.left) / float(TABS);
+            for (int i = 0; i < TABS; i++) {
                 const bool on = int(c.category) == i;
                 ui.box(tube.left + tab * float(i), tube.y0 + 11 * tube.u, tab - tube.u, 8 * tube.u, 1.2f * tube.u, on ? PHOSPHOR : faded(DIM, 0.22f));
                 ui.at(tube.left + tab * (float(i) + 0.5f) - tube.u / 2, tube.y0 + 15 * tube.u, tab - 3 * tube.u, 0.5f * tube.t, on ? TUBE : DIM, tabs[i], Face::Poster, Side::Middle);

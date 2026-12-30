@@ -226,7 +226,7 @@ namespace rats {
     constexpr float STAIRS_MIDDLE = 1.0f, STAIR_RISE = 0.22f, STAIR_RUN = 0.275f, LANDING = 1.1f;
     constexpr float SCAFFOLD_GAP = 0.2f;        // between the wall and the scaffold
 
-    enum class Category : uint8_t { Small, Medium, Large, Holiday, Count };   // CON-07
+    enum class Category : uint8_t { Small, Medium, Large, Gigantic, Holiday, Count };   // CON-07
 
     struct Contract {
         const char* name = "";
@@ -267,7 +267,7 @@ namespace rats {
     int in_a_world(int by_hand, uint32_t seed);       // the same contract somewhere else
     bool contract_exists(int id);                     // numbers from saves and from the wire
     const Contract& contract_at(int id);
-    int old_offer(uint32_t board, Category category, int place);     // CON-09 before there were worlds; for the tests
+    int old_offer(uint32_t board, Category category, int place, bool own = false);     // CON-09 before 0.16, or (own) before 0.19; for the tests
     int offer(uint32_t board, Category category, int place);         // number of the contract at this place of a board
     uint32_t next_board(uint32_t board);
     std::vector<int> offers_in(const Ledger& book, Category category);   // what the computer lists: new ones first

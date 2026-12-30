@@ -246,7 +246,7 @@ namespace rats {
     }
 
     const char* category_name(Category c) {
-        static const char* const names[] = {"small", "medium", "large", "holiday"};
+        static const char* const names[] = {"small", "medium", "large", "gigantic", "holiday"};
         return names[int(c)];
     }
 

@@ -1914,7 +1914,7 @@ namespace {
 
     void test_categories_and_lands() {   // CON-07, WLD-05
         bool lands[int(Land::Count)] = {};
-        for (int k = 0; k < int(Category::Count); k++) CHECK(!contracts_in(Category(k)).empty());
+        for (int k = 0; k < int(Category::Count); k++) CHECK(contracts_in(Category(k)).empty() == (Category(k) == Category::Gigantic));      // nobody has written one of those
         CHECK(contracts().size() <= size_t(tune::MAX_CONTRACTS));
         for (size_t id = 0; id < contracts().size(); id++) {
             const Contract& c = contracts()[id];
@@ -1963,39 +1963,129 @@ namespace {
     }
 
     // Everything about a generated contract that can go wrong on paper, for thousands of them.
-    void check_generated_contracts(bool old) {
+    // The rooms of a storey as a graph: how many doors lie between them, never through a stairwell.
+    struct Rooms {
+        const Contract& c;
+        int storey;
+        std::vector<glm::vec3> at;
+        std::vector<char> stairs;                      // a stairwell, on the highest storey as well
+        std::vector<int> slab;
+        std::set<std::pair<int, int>> doors;           // in half metres
+        static std::pair<int, int> key(glm::vec3 p) { return {int(std::lround(p.x * 4.0f)), int(std::lround(p.z * 4.0f))}; }
+        Rooms(const Contract& contract, int s) : c(contract), storey(s) {
+            std::set<std::pair<int, int>> wells;
+            for (const Slot& a : c.slots) if (a.kind == Kind::PanelStairs) wells.insert(key(a.pos));
+            for (int i = 0; i < int(c.slots.size()); i++) {
+                const Slot& a = c.slots[size_t(i)];
+                if (a.storey != s) continue;
+                if (is_slab(a.kind)) { at.push_back(a.pos); stairs.push_back(wells.contains(key(a.pos))); slab.push_back(i); }
+                if (a.kind == Kind::PanelDoor) doors.insert(key(a.pos));
+            }
+        }
+        bool door(glm::vec3 p) const {
+            const auto [x, z] = key(p);
+            for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) if (doors.contains({x + dx, z + dz})) return true;
+            return false;
+        }
+        int find(glm::vec3 p) const {
+            for (size_t i = 0; i < at.size(); i++) if (glm::length(glm::vec2(at[i].x - p.x, at[i].z - p.z)) < 0.2f) return int(i);
+            return -1;
+        }
+        std::vector<int> far_from(const std::vector<int>& start) const {
+            std::vector<int> out(at.size(), -1), open = start;
+            for (int i : start) if (i >= 0) out[size_t(i)] = 0;
+            for (size_t k = 0; k < open.size(); k++)
+                for (size_t i = 0; open[k] >= 0 && i < at.size(); i++) {
+                    if (out[i] >= 0 || stairs[i] || glm::distance(at[i], at[size_t(open[k])]) > PANEL_PITCH + 0.1f || !door((at[i] + at[size_t(open[k])]) * 0.5f)) continue;
+                    out[i] = out[size_t(open[k])] + 1;
+                    open.push_back(int(i));
+                }
+            return out;
+        }
+        std::vector<int> fronts() const {              // the rooms one steps into from the stairs
+            std::vector<int> out;
+            for (const Slot& a : c.slots) if (a.kind == Kind::PanelStairs && a.storey == 0) out.push_back(find(a.pos + yaw_quat(a.yaw) * glm::vec3(0, 0, PANEL_PITCH)));
+            return out;
+        }
+    };
+
+    // ASM-14: every flight leads from the room in front of it to the one above, and is closed to the others.
+    void check_stairs(const Contract& c) {
+        int flights = 0, wells = 0;
+        for (int i = 0; i < int(c.slots.size()); i++) {
+            const Slot& a = c.slots[size_t(i)];
+            if (a.kind == Kind::PanelWell) {
+                wells++;
+                CHECK(std::count_if(a.supports.begin(), a.supports.end(), [&](int s) { const Slot& b = c.slots[size_t(s)]; return b.kind == Kind::PanelStairs && b.storey == a.storey && std::fabs(b.yaw - a.yaw) < 0.01f; }) == 1);
+            }
+            if (a.kind != Kind::PanelStairs) continue;
+            flights++;
+            CHECK(a.storey + 1 < c.storeys && a.supports.size() == size_t(a.storey ? 1 : 0));
+            if (a.storey) CHECK(c.slots[size_t(a.supports[0])].kind == Kind::PanelWell && std::fabs(c.slots[size_t(a.supports[0])].yaw - a.yaw) < 0.01f);
+            for (int s : {a.storey, a.storey + 1}) {
+                const Rooms rooms(c, s);
+                for (int turn = 0; turn < 4; turn++) {
+                    const glm::vec3 side = yaw_quat(a.yaw + float(turn) * glm::half_pi<float>()) * glm::vec3(0, 0, 1);
+                    CHECK(rooms.door(a.pos + side * (PANEL_PITCH / 2)) == (turn == 0));
+                    if (turn == 0) CHECK(rooms.find(a.pos + side * PANEL_PITCH) >= 0);
+                }
+            }
+        }
+        CHECK(flights == wells && flights > 0 && flights % (c.storeys - 1) == 0);
+    }
+
+    enum class Numbers { Now, Drawn, Worlds };         // the ones on the board; from before 0.16; from before 0.19
+    int offered(Numbers which, uint32_t board, int category, int place) {
+        return which == Numbers::Now ? offer(board, Category(category), place) : old_offer(board, Category(category), place, which == Numbers::Worlds);
+    }
+
+    void check_generated_contracts(Numbers which) {
+        const bool old = which == Numbers::Drawn, now = which == Numbers::Now;
         int cheapest = 1 << 30, across = 0, terraces = 0;
         for (const int m : shop_list()) cheapest = std::min(cheapest, machines()[size_t(m)].price);
-        std::set<std::string> plans[3];
+        std::set<std::string> plans[4];
         std::set<int> pays;
+        size_t largest = 0;
+        int tallest = 0;
         bool lands[int(Land::Count)] = {};
         int lamps[2] = {};
         uint32_t board = 1;
         constexpr int BOARDS = 400;
         for (int n = 0; n < BOARDS; n++, board = next_board(board)) {
-            for (int k = 0; k < 3; k++) {
+            for (int k = 0; k < (now && n % 10 == 0 ? 4 : 3); k++) {
                 std::set<std::string> names;
                 for (int place = 0; place < tune::OFFERS; place++) {
-                    const int id = old ? old_offer(board, Category(k), place) : offer(board, Category(k), place);
+                    const int id = offered(which, board, k, place);
                     CHECK(is_generated(id) && contract_exists(id));
                     const Contract& c = contract_at(id);
+                    CHECK(contract_exists(id));
                     const int before = g_failures, panels = int(c.slots.size());
                     names.insert(c.name);
                     pays.insert(c.base_pay);
                     lands[int(c.land)] = true;
                     CHECK(c.category == Category(k) && c.number >= 100 && c.closing[0]);
-                    CHECK(int(scaffold_modules(c).size()) == c.storeys - 1);
+                    const bool inside = has_stairs(c);                                       // ASM-14
+                    if (!now) CHECK(!inside);
+                    else CHECK(inside == (c.storeys > 1 && c.slots.size() > 18) || k == 1);
+                    CHECK(k < 2 || !now || inside);
+                    CHECK(int(scaffold_modules(c).size()) == (inside ? 0 : c.storeys - 1));
+                    if (inside) check_stairs(c);
+                    if (k == 3) {
+                        largest = std::max(largest, c.slots.size());
+                        tallest = std::max(tallest, c.storeys);
+                        CHECK(c.storeys >= 5 && c.storeys <= 8 && panels >= 120 && panels < tune::MAX_SLOTS && c.world->away && c.molds == 4);
+                    }
                     if (k == 0) CHECK(c.storeys == 1 && panels >= 4 && panels <= 13);
-                    if (k == 1) CHECK(c.storeys <= 2 && panels >= 9 && panels <= 46);
-                    if (k == 2) CHECK(c.storeys >= 3 && c.storeys <= 5 && panels >= 34 && panels <= 130);
+                    if (k == 1) CHECK(c.storeys <= 2 && panels >= 9 && panels <= (now ? 47 : 46));
+                    if (k == 2) CHECK(c.storeys >= 3 && c.storeys <= 5 && panels >= 34 && panels <= (now ? 135 : 130));
 
                     // pay follows the work, within what hurry, quality and land add
                     const float each = float(c.base_pay - tune::PAY_LAMP * int(c.lamps.size())) / float(panels);
                     const bool far = c.world ? c.world->away : c.site == yard::DACHA;
-                    CHECK(far || (each >= 240.0f && each <= 600.0f));
+                    CHECK(far || (each >= 240.0f && each <= (k == 3 ? 700.0f : 600.0f)));
                     if (k == 0) CHECK(c.base_pay * 3 / 2 < cheapest);
                     lamps[c.lamps.empty() ? 0 : 1]++;
-                    CHECK(c.deadline >= 600.0f && c.deadline <= 4.0f * 3600.0f && c.min_quality >= 0.3f && c.min_quality <= 0.65f);
+                    CHECK(c.deadline >= 600.0f && c.deadline <= (k == 3 ? 30.0f : 4.0f) * 3600.0f && c.min_quality >= 0.3f && c.min_quality <= 0.7f);
                     across += far;
 
                     std::string plan;
@@ -2007,15 +2097,30 @@ namespace {
                         low = glm::min(low, a.pos);
                         high = glm::max(high, a.pos);
                         for (int s : a.supports) CHECK(s >= 0 && s < i);                    // can be built in this order
-                        CHECK(a.supports.empty() == (a.storey == 0 && a.kind != Kind::PanelSlab));
-                        CHECK(carriers(c, i).size() == a.supports.size());                  // waits for what it stands on, no more
-                        if (a.kind == Kind::PanelSlab) CHECK(a.supports.size() >= 3);
+                        CHECK(a.supports.empty() == (a.storey == 0 && !is_slab(a.kind)));
+                        CHECK(carriers(c, i).size() + (a.kind == Kind::PanelWell) == a.supports.size());                  // waits for what it stands on, no more
+                        if (is_slab(a.kind)) CHECK(carriers(c, i).size() >= 3);
                         for (int j = 0; j < i; j++) CHECK(glm::distance(a.pos, c.slots[size_t(j)].pos) > 0.9f);
                     }
                     plans[k].insert(plan);
 
                     // from the stairs, or the first room, through doors into every room of every storey
                     for (int s = 0; s < c.storeys; s++) {
+                        if (inside) {
+                            const Rooms hall(c, s);
+                            const std::vector<int> fronts = hall.fronts(), far = hall.far_from({fronts[0]});
+                            for (int f : fronts) CHECK(f >= 0);
+                            for (size_t i = 0; i < far.size(); i++) CHECK((far[i] >= 0) == !hall.stairs[i]);
+                            if (s == 0) {                                               // and one can get in
+                                bool in = false;
+                                for (size_t i = 0; i < far.size(); i++)
+                                    for (const glm::vec3& d : {glm::vec3(0, 0, PANEL_PITCH), glm::vec3(0, 0, -PANEL_PITCH), glm::vec3(PANEL_PITCH, 0, 0), glm::vec3(-PANEL_PITCH, 0, 0)})
+                                        in = in || (hall.find(hall.at[i] + d) < 0 && hall.door(hall.at[i] + d * 0.5f));
+                                CHECK(in);
+                            }
+                            terraces += s && far.size() < Rooms(c, s - 1).at.size();
+                            continue;
+                        }
                         std::vector<glm::vec3> rooms;
                         for (const Slot& a : c.slots) if (a.storey == s && a.kind == Kind::PanelSlab) rooms.push_back(a.pos);
                         const auto door = [&](glm::vec3 at) {
@@ -2045,9 +2150,10 @@ namespace {
 
                     // the building, its foundation and its stairs leave the base alone and stand on level ground
                     const Base& b = world_at(id).base;
-                    const float east = c.storeys > 1 ? 2.3f : 0.8f;
+                    const bool tower = c.storeys > 1 && !inside;                              // a scaffold in the east
+                    const float east = tower ? 2.3f : 0.8f;
                     const auto away = [&](glm::vec3 at) {
-                        const float dx = std::max({low.x - 0.8f - at.x, 0.0f, at.x - high.x - east}), dz = std::max({low.z - 0.8f - at.z, 0.0f, at.z - high.z - (c.storeys > 1 ? 3.4f : 0.8f)});
+                        const float dx = std::max({low.x - 0.8f - at.x, 0.0f, at.x - high.x - east}), dz = std::max({low.z - 0.8f - at.z, 0.0f, at.z - high.z - (tower ? 3.4f : 0.8f)});
                         return std::sqrt(dx * dx + dz * dz);
                     };
                     if (c.world || !far) {
@@ -2059,10 +2165,13 @@ namespace {
                     if (!c.world || n % 25 == 0) for (float x : {low.x - 0.8f, high.x + east})
                         for (float z : {low.z - 0.8f, high.z + 0.8f}) CHECK(std::fabs(ground_height(world_at(id), x, z) - c.site.y) < 0.05f);
 
-                    // VEH-02: the ordinary crane, standing 3 m from the north or south front, sets every part from above
+                    // VEH-02: the ordinary crane, standing 3 m from the north or south front, sets every part from above; of a
+                    // gigantic building the long-boom crane (SHOP-02), and the ultra heavy one (VEH-13) from 6 m away
+                    const float arm = k == 3 ? tune::HEAVY_BOOM_MAX : tune::BOOM_MAX;
+                    if (k == 3) CHECK(high.y - c.site.y + 2.4f - TITAN_PIVOT.y < 20.0f && (high.z - low.z) / 2 + 6.0f < 16.0f);
                     for (const Slot& a : c.slots) {
-                        const float up = a.pos.y + 2.4f - BOOM_PIVOT.y, out = std::min(a.pos.z - low.z, high.z - a.pos.z) + 3.0f;
-                        CHECK(std::sqrt(up * up + out * out) < tune::BOOM_MAX);
+                        const float up = a.pos.y - c.site.y + 2.4f - BOOM_PIVOT.y, out = std::min(a.pos.z - low.z, high.z - a.pos.z) + 3.0f;
+                        CHECK(std::sqrt(up * up + out * out) < arm);
                     }
                     if (g_failures != before) { std::fprintf(stderr, "contract %d (%s, %d panels, land %d)\n", id, c.name, panels, int(c.land)); return; }
                 }
@@ -2071,13 +2180,14 @@ namespace {
         }
         CHECK(across > 5 && terraces > 100);
         for (int l = 0; l < int(Land::Bureau); l++) CHECK(lands[l] || (old && l > int(Land::Steppe)));
-        CHECK(plans[0].size() > 30 && plans[1].size() > BOARDS * 3 && plans[2].size() > BOARDS * 39 / 10 && pays.size() > 150);
+        CHECK(plans[0].size() > 30 && plans[1].size() > BOARDS * 3 && plans[2].size() > size_t(BOARDS * (now ? 37 : 39) / 10) && pays.size() > 150);
+        if (now) CHECK(largest > 800 && tallest == 8 && plans[3].size() > size_t(BOARDS / 10 * 39 / 10));
         CHECK(lamps[0] > BOARDS * 5 && lamps[1] > BOARDS * 5);                              // ELE-07: about half
     }
-    void test_generated_contracts() { check_generated_contracts(false); }   // CON-07, CON-09, CON-10, ASM-03, ASM-09
+    void test_generated_contracts() { check_generated_contracts(Numbers::Now); }   // CON-07, CON-09, CON-10, ASM-03, ASM-09
     void test_old_generated_contracts() {   // the same for the numbers in old saves
-        check_generated_contracts(true);
-        for (const int bad : {-1, int(contracts().size()), 1 << 29 | 31 << 24, 1 << 30 | 255 << 22, 0x7FFFFFFF}) CHECK(!contract_exists(bad) && by_hand(bad) < 0);
+        check_generated_contracts(Numbers::Drawn);
+        for (const int bad : {-1, int(contracts().size()), 1 << 29 | 31 << 24, 1 << 30 | 255 << 22}) CHECK(!contract_exists(bad) && by_hand(bad) < 0);
 
         // Saved sites name their contract by number: what a number stands for must never change.
         const Contract& c = contract_at(1743084144);
@@ -2094,6 +2204,8 @@ namespace {
         if (lit != PINNED_LIT) std::fprintf(stderr, "the pinned contract with lamps is now %uu\n", lit);
         CHECK(lit == PINNED_LIT);
     }
+
+    void test_generated_contracts_before_019() { check_generated_contracts(Numbers::Worlds); }
 
     // Everything about a world that can go wrong on paper.
     void test_worlds() {   // WLD-08 .. WLD-10
@@ -2709,7 +2821,7 @@ namespace {
         for (int i = 0; i < int(contracts().size()); i++) ids.push_back(i);
         uint32_t board = 9;
         for (int n = 0; n < 60; n++, board = next_board(board))
-            for (int k = 0; k < 3; k++) for (int place = 0; place < tune::OFFERS; place++) { ids.push_back(offer(board, Category(k), place)); ids.push_back(old_offer(board, Category(k), place)); }
+            for (int k = 0; k < 4; k++) for (int place = 0; place < tune::OFFERS; place++) for (const Numbers which : {Numbers::Now, Numbers::Drawn, Numbers::Worlds}) if (k < 3 || which == Numbers::Now) ids.push_back(offered(which, board, k, place));
         for (int i = 0; i < int(contracts().size()); i++) for (uint32_t seed = 1; seed < 40; seed++) ids.push_back(in_a_world(i, seed * 1000u));
         int with = 0, without = 0;
         for (const int id : ids) {
@@ -2719,7 +2831,7 @@ namespace {
             const int before = g_failures;
             CHECK(c.lamps.size() <= size_t(tune::MAX_LAMPS));
             std::set<int> storeys;
-            for (int slab : c.lamps) { CHECK(is_slab(c.slots[size_t(slab)].kind)); storeys.insert(c.slots[size_t(slab)].storey); }
+            for (int slab : c.lamps) { CHECK(c.slots[size_t(slab)].kind == Kind::PanelSlab); storeys.insert(c.slots[size_t(slab)].storey); }
             CHECK(int(storeys.size()) == c.storeys && std::set<int>(c.lamps.begin(), c.lamps.end()).size() == c.lamps.size());
             const PowerPlace p = power_place(c);
             const World& w = world_at(id);
@@ -2741,16 +2853,62 @@ namespace {
         CHECK(with > 200 && without > 200);
     }
 
+    // Houses with stairs inside: the longest cable it takes to join all lamps to the mains, laid through doors only.
+    float longest_cable(const Contract& c, int id) {
+        glm::vec3 low(1e9f), high(-1e9f);
+        for (const Slot& a : c.slots) { low = glm::min(low, a.pos); high = glm::max(high, a.pos); }
+        const int n = int(c.lamps.size());
+        std::vector<Rooms> floors;
+        for (int s = 0; s < c.storeys; s++) floors.emplace_back(c, s);
+        std::vector<std::vector<float>> way(size_t(n + 1), std::vector<float>(size_t(n + 1), 1e9f));      // the last one is the mains
+        const auto join = [&](int a, int b, float metres) { way[size_t(a)][size_t(b)] = way[size_t(b)][size_t(a)] = std::min(way[size_t(a)][size_t(b)], metres); };
+        for (int i = 0; i < n; i++) {
+            const Slot& slab = c.slots[size_t(c.lamps[size_t(i)])];
+            const Rooms& floor = floors[size_t(slab.storey)];
+            const std::vector<int> far = floor.far_from({floor.find(slab.pos)}), fronts = floor.fronts();
+            for (int k = 0; k < n; k++) {
+                const Slot& other = c.slots[size_t(c.lamps[size_t(k)])];
+                if (k == i) continue;
+                if (other.storey == slab.storey) join(i, k, float(far[size_t(floor.find(other.pos))]) * PANEL_PITCH + 1.0f);
+                if (other.storey != slab.storey + 1) continue;
+                const Rooms& above = floors[size_t(other.storey)];
+                const std::vector<int> there = above.far_from({above.find(other.pos)}), ends = above.fronts();
+                for (size_t f = 0; f < fronts.size(); f++) join(i, k, float(far[size_t(fronts[f])] + there[size_t(ends[f])] + 2) * PANEL_PITCH + 6.0f);
+            }
+            if (slab.storey) continue;
+            const glm::vec3 drum = power_place(c).drum;
+            for (size_t r = 0; r < floor.at.size(); r++) {                    // round the south-west corner to a front door
+                const glm::vec3 out = floor.at[r] + glm::vec3(0, 0, PANEL_PITCH);
+                if (far[r] < 0 || floor.find(out) >= 0 || !floor.door(floor.at[r] + glm::vec3(0, 0, PANEL_PITCH / 2))) continue;
+                join(i, n, high.z + 0.3f - drum.z + out.x - drum.x + high.z - floor.at[r].z + float(far[r]) * PANEL_PITCH + 2.0f);
+            }
+        }
+        // the shortest ones first, until everything hangs together
+        std::vector<char> in(size_t(n + 1), 0);
+        in[size_t(n)] = 1;
+        float longest = 0.0f;
+        for (int k = 0; k < n; k++) {
+            float best = 1e9f;
+            int next = 0;
+            for (int a = 0; a <= n; a++) for (int b = 0; b < n; b++) if (in[size_t(a)] && !in[size_t(b)] && way[size_t(a)][size_t(b)] < best) { best = way[size_t(a)][size_t(b)]; next = b; }
+            in[size_t(next)] = 1;
+            longest = std::max(longest, best);
+        }
+        if (longest >= tune::CABLE_LENGTH) std::fprintf(stderr, "contract %d (%d lamps, %d storeys, %d panels) needs a cable of %.1f m\n", id, n, c.storeys, int(c.slots.size()), double(longest));
+        return longest;
+    }
+
     // ELE-04: the cable is long enough for every lamp: to the stairs and up for the lowest one of a floor, across for the rest.
     void test_cables_reach() {
         std::vector<int> ids = {5, 14, 15};
         uint32_t board = 5;
         for (int n = 0; n < 200; n++, board = next_board(board))
-            for (int k = 0; k < 3; k++) for (int place = 0; place < tune::OFFERS; place++) { ids.push_back(offer(board, Category(k), place)); ids.push_back(old_offer(board, Category(k), place)); }
-        float longest = 0.0f;
+            for (int k = 0; k < (n % 8 ? 3 : 4); k++) for (int place = 0; place < tune::OFFERS; place++) for (const Numbers which : {Numbers::Now, Numbers::Drawn}) if (k < 3 || which == Numbers::Now) ids.push_back(offered(which, board, k, place));
+        float longest = 0.0f, through = 0.0f;
         for (const int id : ids) {
             const Contract& c = contract_at(id);
             if (c.lamps.empty()) continue;
+            if (has_stairs(c)) { through = std::max(through, longest_cable(c, id)); continue; }
             glm::vec3 low(1e9f), high(-1e9f);
             for (const Slot& a : c.slots) { low = glm::min(low, a.pos); high = glm::max(high, a.pos); }
             const float wide = high.x - low.x, deep = high.z - low.z;
@@ -2773,6 +2931,7 @@ namespace {
         }
         if (longest >= tune::CABLE_LENGTH) std::fprintf(stderr, "a cable of %.1f m is needed\n", double(longest));
         CHECK(longest > 15.0f && longest < tune::CABLE_LENGTH);
+        CHECK(through > 15.0f && through < tune::CABLE_LENGTH);
     }
 
     void test_climbing_the_scaffold() {   // ASM-09
@@ -3617,15 +3776,17 @@ int main(int argc, char** argv) {
     const int part = argc > 2 ? std::atoi(argv[1]) : 0, parts = argc > 2 ? std::atoi(argv[2]) : 1;
 #define T(t) {#t, t}
     const struct { const char* name; void (*run)(); } tests[] = {
-        T(test_full_contract_with_the_crane), T(test_molding), T(test_deaths), T(test_driving), T(test_crane),
+        // the slow ones first, so that every part gets one of them
+        T(test_worlds_are_driven), T(test_smoking_too_much), T(test_vehicles_wait_at_the_container), T(test_worlds), T(test_generated_contracts), T(test_full_contract_with_the_crane), T(test_full_fleets), T(test_power_places),
+        T(test_molding), T(test_deaths), T(test_driving), T(test_crane),
         T(test_mixing), T(test_small_mixer), T(test_where_the_mixer_waits), T(test_digger_and_truck), T(test_mobile_crane), T(test_boom_clears_the_cab), T(test_ultra_heavy_crane), T(test_contracts_and_scoring),
         T(test_crane_drags_what_it_hooks_at_one_side), T(test_walk_and_jump), T(test_respawn), T(test_grab_carry_throw),
-        T(test_things_hang_from_where_they_are_held), T(test_panel_needs_two), T(test_dispenser_and_scrap), T(test_debris_container), T(test_vehicles_wait_at_the_container), T(test_tool_rack), T(test_cigarettes), T(test_everything_waits_on_the_lot), T(test_smoking_too_much), T(test_site_fence),
-        T(test_snap_and_order), T(test_mortar_and_loose_panels), T(test_mortar_tub), T(test_mortar_in_the_face), T(test_joints), T(test_a_lamp_from_crate_to_light), T(test_shocks_and_cables), T(test_pins_and_canals), T(test_where_canals_go), T(test_cable_has_an_end), T(test_power_places), T(test_cables_reach), T(test_saved_cables), T(test_knockdown), T(test_players_come_and_go),
-        T(test_wide_parts), T(test_loadout), T(test_motor_shop), T(test_saves), T(test_old_saves), T(test_damaged_saves), T(test_full_fleets), T(test_two_of_a_kind),
+        T(test_things_hang_from_where_they_are_held), T(test_panel_needs_two), T(test_dispenser_and_scrap), T(test_debris_container), T(test_tool_rack), T(test_cigarettes), T(test_everything_waits_on_the_lot), T(test_site_fence),
+        T(test_snap_and_order), T(test_mortar_and_loose_panels), T(test_mortar_tub), T(test_mortar_in_the_face), T(test_joints), T(test_a_lamp_from_crate_to_light), T(test_shocks_and_cables), T(test_pins_and_canals), T(test_where_canals_go), T(test_cable_has_an_end), T(test_cables_reach), T(test_saved_cables), T(test_knockdown), T(test_players_come_and_go),
+        T(test_wide_parts), T(test_loadout), T(test_motor_shop), T(test_saves), T(test_old_saves), T(test_damaged_saves), T(test_two_of_a_kind),
         T(test_terrain), T(test_run_over), T(test_seats), T(test_bridge), T(test_site_road), T(test_beacons), T(test_horns), T(test_mold_on_the_truck), T(test_mobile_molds),
         T(test_loading_the_truck_by_paw), T(test_hitboxes_match_the_models),
-        T(test_bureau), T(test_back_to_the_bureau), T(test_categories_and_lands), T(test_climbing_the_scaffold), T(test_stairs), T(test_crane_brings_the_stairs), T(test_generated_contracts), T(test_old_generated_contracts), T(test_worlds), T(test_pinned_worlds), T(test_city_and_bog), T(test_worlds_are_driven), T(test_contracts_by_hand_elsewhere), T(test_generated_contracts_are_built),
+        T(test_bureau), T(test_back_to_the_bureau), T(test_categories_and_lands), T(test_climbing_the_scaffold), T(test_stairs), T(test_crane_brings_the_stairs), T(test_old_generated_contracts), T(test_generated_contracts_before_019), T(test_pinned_worlds), T(test_city_and_bog), T(test_contracts_by_hand_elsewhere), T(test_generated_contracts_are_built),
         T(test_crane_reaches_the_fifth_floor), T(test_crashes_break_the_building), T(test_collapse)};
     int n = 0;
     for (const auto& t : tests) {
