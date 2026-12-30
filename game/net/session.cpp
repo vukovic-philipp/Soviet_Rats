@@ -141,6 +141,8 @@ namespace rats {
             if (VehicleKind(i) == VehicleKind::Truck) write_mixer(w, v.mixer);
             if (VehicleKind(i) == VehicleKind::Digger) { w.u8(uint8_t(v.load)); w.u8(v.loads); }
         }
+        w.u16(s.mixer.prop);
+        write_mixer(w, s.mixer.drum);
         w.u8(uint8_t(s.slots.size()));
         for (const SlotState& slot : s.slots) {
             w.u16(slot.prop);
@@ -288,6 +290,8 @@ namespace rats {
                 v.loads = r.u8();
             }
         }
+        s.mixer.prop = r.u16();
+        read_mixer(r, &s.mixer.drum);
         const int slots = r.u8();
         for (int i = 0; i < slots && r.ok(); i++) {
             SlotState slot;

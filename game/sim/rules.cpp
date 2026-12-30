@@ -103,6 +103,7 @@ namespace rats {
     glm::vec3 drawer_at(const Base& b, Brand brand) { return machine_at(b) + glm::vec3(brand == Brand::RoteFackel ? 0.225f : -0.225f, 0.34f, -0.25f); }
     const char* brand_name(Brand brand) { return brand == Brand::RoteFackel ? "Rote Fackel" : brand == Brand::DerStahlmann ? "Der Stahlmann" : ""; }
     glm::quat hook_pose() { return glm::angleAxis(-glm::half_pi<float>(), glm::vec3(1, 0, 0)); }
+    glm::vec3 mixer_mouth(const Prop& mixer) { return mixer.pos + mixer.rot * MIXER_MOUTH; }
     glm::vec3 tub_spot(const Base& b) { return rack_at(b) + glm::vec3(1.4f, TUB_HALF.y + 0.01f, -0.5f); }
     glm::vec3 bucket_spot(const Base& b, int i) { return rack_at(b) + glm::vec3(-0.675f + 0.45f * float(i), 0.41f, -0.3f); }
 
@@ -149,6 +150,8 @@ namespace rats {
             case Kind::Lamp: return {{{0, 0, 0}, {0.16f, 0.17f, 0.16f}}};
             case Kind::Plug: return {{{0, 0, 0}, {0.05f, 0.05f, 0.1f}}};
             case Kind::Drill: return {{{0, 0, -0.02f}, {0.06f, 0.14f, 0.22f}}};
+            case Kind::Mixer:                                  // chassis, drum, motor; origin on the ground
+                return {{{0, 0.28f, 0.05f}, {0.44f, 0.26f, 0.56f}}, {{0, 0.86f, 0.0f}, {0.34f, 0.32f, 0.3f}}, {{0, 0.72f, 0.42f}, {0.2f, 0.18f, 0.16f}}};
             case Kind::PanelWall: return {{{0, 0, 0}, {hw, hh, ht}}};
             case Kind::PanelDoor:                              // opening 1.0 x 1.55
                 return {{{-0.85f, 0, 0}, {0.35f, hh, ht}}, {{0.85f, 0, 0}, {0.35f, hh, ht}},
@@ -192,6 +195,7 @@ namespace rats {
             case Kind::Lamp: return 2.0f;
             case Kind::Plug: return 0.8f;
             case Kind::Drill: return 2.5f;
+            case Kind::Mixer: return MIXER_MASS;
             case Kind::Mold: return MOLD_MASS;
             case Kind::MoldWide: return MOLD_MASS * 2.0f;
             default: return is_wide(k) ? PANEL_MASS * 2.0f : PANEL_MASS;
@@ -207,7 +211,7 @@ namespace rats {
     const char* prop_model(Kind k) {
         static const char* names[] = {"sack", "sand", "gravel", "rebar", "bucket", "trowel",
                                       "panel_wall", "panel_window", "panel_door", "panel_slab",
-                                      "panel_wall2", "panel_window2", "panel_door2", "panel_slab2", "mold", "mold2", "mortar_tub", "site_lamp", "cable_plug", "drill"};
+                                      "panel_wall2", "panel_window2", "panel_door2", "panel_slab2", "mold", "mold2", "mortar_tub", "site_lamp", "cable_plug", "drill", "mixer"};
         return k < Kind::Count ? names[int(k)] : "sack";
     }
 
@@ -230,7 +234,8 @@ namespace rats {
         d.rot = prop.rot;
         d.type = type;
         d.mass = prop_mass(prop.kind, prop.content);
-        d.friction = is_mold(prop.kind) ? MOLD_BRAKED : is_panel(prop.kind) ? 0.6f : 0.8f;
+        if (prop.kind == Kind::Mixer) d.com_offset = {0.0f, -0.25f, 0.0f};     // the drum is thin sheet, the chassis is not
+        d.friction = rolls(prop.kind) ? MOLD_BRAKED : is_panel(prop.kind) ? 0.6f : 0.8f;
         d.continuous = type == physics::Dynamic;          // the ground is a thin mesh
         return physics::body_create(w, d);
     }
@@ -238,7 +243,7 @@ namespace rats {
     const char* kind_name(Kind k) {
         static const char* names[] = {"cement sack", "sand", "gravel", "rebar", "bucket", "trowel",
                                       "wall panel", "window panel", "door panel", "floor slab",
-                                      "wide wall", "double window", "double door", "wide slab", "mold", "wide mold", "mortar tub", "lamp", "cable plug", "drill"};
+                                      "wide wall", "double window", "double door", "wide slab", "mold", "wide mold", "mortar tub", "lamp", "cable plug", "drill", "small mixer"};
         return k < Kind::Count ? names[int(k)] : "thing";
     }
 
@@ -341,7 +346,6 @@ namespace rats {
 
     void clamp_loadout(Loadout* l, const Contract& c) {
         for (uint8_t& m : l->machine) m = std::min<uint8_t>(m, 2);
-        l->machine[int(VehicleKind::Truck)] = std::max<uint8_t>(1, l->machine[int(VehicleKind::Truck)]);
         const int places = glm::clamp(c.molds, 1, MOLDS);
         l->wide = uint8_t(std::min<int>(l->wide, std::min(WIDE_MOLDS, places - 1)));
         l->molds = uint8_t(glm::clamp<int>(l->molds, 1, places - l->wide));
@@ -353,7 +357,6 @@ namespace rats {
         if (machine >= int(machines().size()) || !owns(book, machine)) return false;
         const Machine& m = machines()[size_t(machine)];
         uint8_t& chosen = l->machine[int(m.kind)];
-        if (chosen == m.model && m.kind == VehicleKind::Truck) return false;      // LOAD-03
         chosen = chosen == m.model ? 0 : m.model;
         return true;
     }
@@ -474,6 +477,7 @@ namespace rats {
             const float z = is_wide(k) ? 2.72f : 1.4f;
             return {{0, 1.6f, 0}, {1.4f, 0.35f, 0}, {-1.4f, 0.35f, 0}, {0, 0.35f, z}, {0, 0.35f, -z}};
         }
+        if (k == Kind::Mixer) return {{0, 1.55f, 0}};
         const glm::vec3 h = prop_half_extents(k);
         if (is_slab(k)) return {{0, 0.7f, 0}, {h.x - 0.1f, 0, 0}, {-h.x + 0.1f, 0, 0}, {0, 0, h.z - 0.1f}, {0, 0, -h.z + 0.1f}};
         if (is_panel(k)) return {{0, h.y + 0.3f, 0}, {h.x - 0.1f, h.y - 0.1f, 0}, {-h.x + 0.1f, h.y - 0.1f, 0}};
@@ -578,12 +582,14 @@ namespace rats {
         const bool empty_bucket = held && held->kind == Kind::Bucket && held->content == Content::Empty;
         if (empty_bucket) consider(Act::FillWater, 0, base.tap, REACH);
 
+        const auto mixer = [&](const Mixer& m, int which, glm::vec3 in, glm::vec3 out) {
+            if (m.state == MixerState::Loading && m.count[IngCement] > 0 && !held) consider(Act::StartMixer, which, in, REACH);
+            if (m.state == MixerState::Ready && empty_bucket) consider(Act::FillConcrete, which, out, REACH);
+        };
         const Vehicle& lorry = s.vehicles[int(VehicleKind::Truck)];
-        if (lorry.model && glm::length(lorry.vel) < 1.0f) {
-            if (lorry.mixer.state == MixerState::Loading && lorry.mixer.count[IngCement] > 0 && !held)
-                consider(Act::StartMixer, 0, hopper(lorry), REACH);
-            if (lorry.mixer.state == MixerState::Ready && empty_bucket) consider(Act::FillConcrete, 0, chute_tip(lorry), REACH);
-        }
+        if (lorry.model && glm::length(lorry.vel) < 1.0f) mixer(lorry.mixer, int(VehicleKind::Truck), hopper(lorry), chute_tip(lorry));
+        if (const Prop* small = find_prop(s, s.mixer.prop); small && std::fabs(small->pos.y - p.pos.y) < 2.0f)
+            mixer(s.mixer.drum, HAND_MIXER, mixer_mouth(*small), mixer_mouth(*small));
         if (!held)
             for (int i = 0; i < VEHICLES; i++)
                 if (s.vehicles[i].model && s.vehicles[i].driver == NOBODY && std::fabs(s.vehicles[i].pos.y - p.pos.y) < 2.5f)

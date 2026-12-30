@@ -27,6 +27,7 @@ namespace rats::client {
             {{"lamp", "Lampe", "lampe", "лампа", "lampă"}},
             {{"cable plug", "Kabelstecker", "fiche de câble", "вилка кабеля", "ștecher de cablu"}},
             {{"drill", "Bohrmaschine", "perceuse", "дрель", "bormașină"}},
+            {{"small mixer", "Mischmaschine", "petite bétonnière", "малая мешалка", "betonieră mică"}},
             {{"mold", "Schalung", "moule", "форма", "cofraj"}},
             {{"mobile crane", "Autokran", "grue mobile", "автокран", "automacara"}},
             {{"cement truck", "Betonmischer", "camion toupie", "бетономешалка", "autobetonieră"}},
@@ -89,7 +90,7 @@ namespace rats::client {
             {{"[LMB] let go under a ceiling, at the blue ghost   [RMB] throw", "[LMT] unter der Decke loslassen, am blauen Umriss   [RMT] werfen", "[clic g.] lâcher sous le plafond, au fantôme bleu   [clic d.] lancer", "[ЛКМ] отпустить под потолком, у синего контура   [ПКМ] бросить", "[clic st.] dă drumul sub tavan, la conturul albastru   [clic dr.] aruncă"}},
             {{"smoke a %s", "eine %s rauchen", "fumer une %s", "закурить «%s»", "fumează o %s"}},
             {{"fill the bucket with water", "Eimer mit Wasser füllen", "remplir le seau d'eau", "набрать воды в ведро", "umple găleata cu apă"}},
-            {{"start the drum", "Trommel starten", "démarrer la toupie", "запустить барабан", "pornește toba"}},
+            {{"start the drum", "Trommel starten", "démarrer le tambour", "запустить барабан", "pornește toba"}},
             {{"fill the bucket with concrete", "Eimer mit Beton füllen", "remplir le seau de béton", "набрать бетона в ведро", "umple găleata cu beton"}},
             {{"change mold (now: %s)", "Schalung wechseln (jetzt: %s)", "changer de moule (actuel : %s)", "сменить форму (сейчас: %s)", "schimbă cofrajul (acum: %s)"}},
             {{"demold the %s", "%s ausschalen", "démouler : %s", "снять с формы: %s", "decofrează: %s"}},
@@ -233,7 +234,6 @@ namespace rats::client {
             {{"SIGN THE CONTRACT", "AUFTRAG UNTERSCHREIBEN", "SIGNER LE CONTRAT", "ПОДПИСАТЬ ЗАКАЗ", "SEMNEAZĂ CONTRACTUL"}},
             {{"machines", "Maschinen", "engins", "техника", "utilaje"}},
             {{"Only one of each kind: a tick here leaves the other one at home.", "Von jeder Art nur eine: Ein Haken hier lässt die andere zu Hause.", "Un seul de chaque type : cocher celui-ci laisse l'autre au dépôt.", "Только одна машина каждого вида: отметка здесь оставит другую дома.", "Doar unul de fiecare fel: bifa aici îl lasă pe celălalt acasă."}},
-            {{"Always comes along: nothing gets built without it.", "Kommt immer mit: Ohne ihn wird nichts gebaut.", "Vient toujours : sans lui, rien ne se construit.", "Едет всегда: без неё ничего не построить.", "Vine mereu: fără ea nu se construiește nimic."}},
             {{"[E] pack for it    [RMB] put it back", "[E] dafür packen    [RMT] zurücklegen", "[E] préparer le matériel    [clic d.] reposer", "[E] собрать технику    [ПКМ] положить назад", "[E] pregătește utilajele    [clic dr.] pune înapoi"}},
             {{"room for %s, hope", "Platz für %s, Hoffnung", "place pour %s, de l'espoir", "место под: %s, надежда", "loc pentru %s, speranță"}},
             {{"%d km/h", "%d km/h", "%d km/h", "%d км/ч", "%d km/h"}},
@@ -456,40 +456,40 @@ namespace rats::client {
               "CINCI ETAJE, CINCISPREZECE CAMERE. URȘII AU FOST ANUNȚAȚI. ISTORIA NE PRIVEȘTE. ADUCEȚI MĂNUȘI."}},
 
             // --- help ---
-            {{"1. Cement truck, hopper at the back: 1 cement, 2 sand, 2 gravel, 1 water\n"
-              "2. Start the drum, then pour from the chute or fill buckets there\n"
+            {{"1. Small mixer (or cement truck): 1 cement, 2 sand, 2 gravel, 1 water\n"
+              "2. Start the drum, then fill buckets there. A truck pours from its chute\n"
               "3. Mold: drop in rebar, then 2 buckets of concrete\n"
               "4. Jump on it, open the steam, demold\n"
               "5. Haul or crane it into a blue ghost. Molds roll, hang and ride along\n"
               "6. Scoop mortar with a trowel and fling it at the yellow marks\n"
               "Loads that crash into the building knock parts out, mortar or not.\n"
               "Heavy things kill. F1 hides this   F5 respawn   Esc menu",
-              "1. Betonmischer, Trichter hinten: 1 Zement, 2 Sand, 2 Kies, 1 Wasser\n"
-              "2. Trommel starten, dann über die Rutsche gießen oder Eimer füllen\n"
+              "1. Mischmaschine (oder Betonmischer): 1 Zement, 2 Sand, 2 Kies, 1 Wasser\n"
+              "2. Trommel starten, dann dort Eimer füllen. Der Betonmischer gießt über die Rutsche\n"
               "3. Schalung: Bewehrung hinein, dann 2 Eimer Beton\n"
               "4. Draufspringen, Dampf aufdrehen, ausschalen\n"
               "5. Mit Muskeln oder Kran in den blauen Umriss setzen. Schalungen rollen und fahren mit\n"
               "6. Mörtel mit der Kelle aufnehmen und auf die gelben Zeichen schleudern\n"
               "Lasten, die ins Gebäude krachen, schlagen Teile heraus, Mörtel hin oder her.\n"
               "Schweres tötet. F1 blendet dies aus   F5 neu starten   Esc Menü",
-              "1. Camion toupie, trémie à l'arrière : 1 ciment, 2 sable, 2 gravier, 1 eau\n"
-              "2. Démarrer la toupie, puis couler par la goulotte ou remplir des seaux\n"
+              "1. Petite bétonnière (ou camion toupie) : 1 ciment, 2 sable, 2 gravier, 1 eau\n"
+              "2. La démarrer, puis y remplir des seaux. Le camion coule par sa goulotte\n"
               "3. Moule : ferraillage d'abord, puis 2 seaux de béton\n"
               "4. Sauter dessus, ouvrir la vapeur, démouler\n"
               "5. Porter ou gruter dans un fantôme bleu. Les moules roulent et voyagent aussi\n"
               "6. Prendre du mortier avec une truelle et le lancer sur les marques jaunes\n"
               "Une charge qui percute le bâtiment en arrache des morceaux, mortier ou pas.\n"
               "Le lourd tue. F1 masque ceci   F5 réapparaître   Échap menu",
-              "1. Бетономешалка, воронка сзади: 1 цемент, 2 песка, 2 щебня, 1 вода\n"
-              "2. Запусти барабан, потом лей через лоток или наполняй вёдра\n"
+              "1. Малая мешалка (или бетономешалка): 1 цемент, 2 песка, 2 щебня, 1 вода\n"
+              "2. Запусти барабан, потом наполняй вёдра. Бетономешалка льёт через лоток\n"
               "3. Форма: сначала арматура, потом 2 ведра бетона\n"
               "4. Попрыгай сверху, открой пар, сними с формы\n"
               "5. Дотащи или подними краном в синий контур. Формы катаются и ездят на грузовике\n"
               "6. Зачерпни раствор кельмой и метни в жёлтые метки\n"
               "Груз, врезавшийся в здание, выбивает детали, с раствором или без.\n"
               "Тяжёлое убивает. F1 скрыть   F5 возродиться   Esc меню",
-              "1. Autobetonieră, pâlnia din spate: 1 ciment, 2 nisip, 2 pietriș, 1 apă\n"
-              "2. Pornește toba, apoi toarnă prin jgheab sau umple găleți\n"
+              "1. Betoniera mică (sau autobetoniera): 1 ciment, 2 nisip, 2 pietriș, 1 apă\n"
+              "2. Pornește toba, apoi umple găleți acolo. Autobetoniera toarnă prin jgheab\n"
               "3. Cofraj: întâi armătura, apoi 2 găleți de beton\n"
               "4. Sari pe el, deschide aburul, decofrează\n"
               "5. Cară-l sau ridică-l cu macaraua în conturul albastru. Cofrajele se rostogolesc\n"

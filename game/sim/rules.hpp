@@ -93,6 +93,11 @@ namespace rats {
     glm::vec3 drawer_at(const Base& b, Brand brand);
     const char* brand_name(Brand brand);              // a name: the same in every language
 
+    // PRD-17: the small mixer. Its mouth takes ingredients and gives concrete.
+    inline const glm::vec3 MIXER_MOUTH{0.0f, 1.08f, -0.34f};
+    glm::vec3 mixer_mouth(const Prop& mixer);
+    inline Mixer& drum_of(GameState& s, int which) { return which == HAND_MIXER ? s.mixer.drum : s.vehicles[which].mixer; }
+
     glm::vec3 tub_spot(const Base& b);                // ASM-11: beside the tool rack
 
     // --- mortar -----------------------------------------------------------------------------------
@@ -173,7 +178,7 @@ namespace rats {
     bool toggle_machine(Loadout* l, const Ledger& book, int machine);
     // LOAD-03: one step more or fewer of what a row of the packing list counts; false if there is nothing to change.
     bool change_loadout(Loadout* l, const Contract& c, int row, int step);
-    // Never more than fits, never less than it takes to finish: a cement truck, one ordinary mold, a bucket, a trowel.
+    // Never more than fits, never less than it takes to finish: one ordinary mold, a bucket, a trowel.
     void clamp_loadout(Loadout* l, const Contract& c);
 
     int mold_of(const GameState& s, uint16_t prop);              // index of the mold, or -1
@@ -268,7 +273,7 @@ namespace rats {
 
     struct Interaction {
         Act act = Act::None;
-        int index = 0;              // mold, slot, vehicle or brand; cables: MAINS or the lamp; Feed: canal
+        int index = 0;              // mold, slot, vehicle or brand; mixers: HAND_MIXER or the vehicle; cables: MAINS or the lamp; Feed: canal
     };
 
     Interaction find_interaction(const GameState& s, int player);

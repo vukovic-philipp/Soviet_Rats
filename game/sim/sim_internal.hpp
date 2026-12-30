@@ -51,6 +51,7 @@ namespace rats::detail {
     void power_tick(Sim* sim);
 
     bool mixer_add(Sim* sim, Mixer& m, int capacity, Kind kind, glm::vec3 at);       // one ingredient; false if refused
+    void mixer_place(Sim* sim);                          // PRD-17: a new small one, empty
     bool mixer_take(Sim* sim, Mixer& m, int capacity, Prop& prop, glm::vec3 at, bool* consumed);
     void mixer_turn(Sim* sim, Mixer& m, float speed, glm::vec3 at);
     void mixer_pour(Sim* sim, Mixer& m, glm::vec3 at);                               // one bucket's worth leaves

@@ -24,6 +24,11 @@ namespace {
     constexpr uint32_t PINNED_LIT = 1194884757u;                // the same, with lamps
     constexpr uint32_t PINNED_WORLDS[4] = {785388143u, 4168947127u, 1046353732u, 2128042488u};       // see test_pinned_worlds
 
+    int look_for_away() {          // a small contract whose site is away from the parking lot
+        for (uint32_t board = 1;; board++)
+            if (const int id = offer(board, Category::Small, 1); contract_at(id).world->away) return id;
+    }
+
     struct Yard {
         Sim sim;
         PlayerInput in[tune::MAX_PLAYERS];
@@ -603,6 +608,141 @@ namespace {
         bad.press(PressUse);
         bad.run(tune::MIX_SECONDS + 0.5f);
         CHECK(truck(bad.s()).mixer.quality < tune::MIX_MIN_QUALITY);
+    }
+
+    // PRD-17: on a site without a cement truck the small mixer does it all, by paw.
+    void test_small_mixer() {
+        Yard y;
+        sim_destroy(&y.sim);
+        CHECK(sim_create(&y.sim, 0, Loadout{{1, 0, 0, 0}, 1, 0, 2, 1}));
+        sim_add_player(&y.sim, "tester");
+        y.run(0.5f);
+        CHECK(!truck(y.s()).model);
+        const auto body = [&] { return find_prop(y.s(), y.s().mixer.prop); };
+        const Mixer& m = y.s().mixer.drum;
+        const auto mouth = [&] { return mixer_mouth(*body()); };
+        const glm::vec3 home = body()->pos;
+        const auto in_front = [&] {
+            const glm::vec3 at = body()->pos + body()->rot * glm::vec3(0, 0, -1.5f);
+            y.stand({at.x, 0, at.z}, glm::pi<float>());
+            y.look_at(mouth());
+        };
+        // a rat carries every solid ingredient there and gets it in
+        const struct { Kind kind; glm::vec3 from; int slot; } items[] = {
+            {Kind::Cement, yard::CEMENT, IngCement}, {Kind::Sand, yard::SAND, IngSand}, {Kind::Gravel, yard::GRAVEL, IngGravel}};
+        for (const auto& item : items) {
+            y.stand(item.from + glm::vec3(1.6f, 0, 0), WEST);
+            y.press(PressUse);
+            const uint16_t id = y.s().players[0].held;
+            CHECK(id && find_prop(y.s(), id)->kind == item.kind);
+            const glm::vec3 at = body()->pos + body()->rot * glm::vec3(0, 0, -2.2f);
+            y.in[0].yaw = glm::pi<float>();
+            sim_teleport_player(&y.sim, 0, {at.x, 0.5f, at.z}, glm::pi<float>());
+            sim_move_prop(&y.sim, id, y.s().players[0].pos + glm::vec3(0, 0.2f, 0.8f));
+            y.run(0.3f);
+            if (!y.s().players[0].held) y.grab(id);
+            y.look_at(mouth());
+            y.in[0].move_y = 0.6f;
+            for (int i = 0; i < 20 && !m.count[item.slot]; i++) y.run(0.1f);
+            y.in[0].move_y = 0.0f;
+            CHECK(m.count[item.slot] == 1 && y.s().players[0].held == 0);
+        }
+        CHECK(glm::distance(body()->pos, home) < 0.15f);                 // its wheels are braked
+        for (const Kind k : {Kind::Sand, Kind::Gravel}) y.drop(sim_spawn_prop(&y.sim, k, mouth()), mouth());
+        const uint16_t pail = y.bucket_with(Content::Empty);
+        rats::detail::set_content(&y.sim, *find_prop(y.s(), pail), Content::Water, 0.0f);
+        y.drop(pail, mouth());
+        CHECK(m.count[IngWater] == 1 && find_prop(y.s(), pail)->content == Content::Empty);
+        y.drop(pail, {-3, 0.3f, 1});
+        in_front();
+        CHECK(find_interaction(y.s(), 0).act == Act::StartMixer && find_interaction(y.s(), 0).index == HAND_MIXER);
+        y.press(PressUse);
+        CHECK(m.state == MixerState::Mixing);
+        y.run(tune::MIX_SECONDS + 0.3f);                                 // slower than the truck
+        CHECK(m.state == MixerState::Mixing);
+        y.run(tune::MIX_SECONDS / tune::MIXER_SPEED - tune::MIX_SECONDS);
+        CHECK(m.state == MixerState::Ready && m.quality > 0.99f && m.buckets_left == tune::BUCKETS_PER_BATCH);
+
+        // pushed to where the concrete is wanted, it keeps what is in it
+        const glm::vec3 bar = body()->pos + body()->rot * glm::vec3(0, 0, 1.6f);
+        y.stand({bar.x, 0, bar.z}, 0.0f);
+        y.look_at(body()->pos + glm::vec3(0, 0.4f, 0.4f));
+        y.press(PressGrab);
+        CHECK(y.s().players[0].held == body()->id);
+        const glm::vec3 from = body()->pos;
+        y.in[0].move_y = 1.0f;
+        y.run(2.5f);
+        y.in[0].move_y = 0.0f;
+        y.run(0.3f);
+        y.press(PressGrab);
+        CHECK(glm::distance(body()->pos, from) > 2.0f && (body()->rot * glm::vec3(0, 1, 0)).y > 0.95f);
+        CHECK(m.state == MixerState::Ready && y.s().players[0].dead <= 0.0f);
+
+        // buckets are filled at its mouth
+        in_front();
+        y.drop(pail, y.s().players[0].pos + glm::vec3(0, 0.1f, 0) + forward_of(y.in[0].yaw) * 0.5f);
+        y.grab(pail);
+        y.look_at(mouth());
+        y.press(PressUse);
+        CHECK(find_prop(y.s(), pail)->content == Content::Concrete && find_prop(y.s(), pail)->quality > 0.99f && m.buckets_left == tune::BUCKETS_PER_BATCH - 1);
+        y.press(PressGrab);
+
+        // knocked over it is empty, and it takes no more than fits
+        const glm::vec3 lies = home;                                     // away from the rebar rack
+        sim_move_prop(&y.sim, body()->id, lies + glm::vec3(0, 0.5f, 0), glm::angleAxis(1.5f, glm::vec3(0, 0, 1)));
+        y.run(0.2f);
+        CHECK(m.state == MixerState::Loading && m.buckets_left == 0);
+        sim_move_prop(&y.sim, body()->id, lies);
+        sim_teleport_player(&y.sim, 0, {0, 0.5f, 12}, 0.0f);
+        y.run(0.5f);
+        for (int i = 0; i < tune::MIXER_CAPACITY + 1; i++) {
+            const uint16_t id = sim_spawn_prop(&y.sim, Kind::Sand, mouth());
+            y.drop(id, mouth());
+            if (find_prop(y.s(), id)) sim_remove_prop(&y.sim, id);
+        }
+        CHECK(m.count[IngSand] == tune::MIXER_CAPACITY);
+
+        // the crane carries it, saved and loaded it is the same
+        y.s().mixer.drum.count[IngSand] = 2;
+        y.s().ledger.board = 3;
+        const uint16_t id = body()->id;
+        y.clearance = 6.0f;
+        y.take_crane({lies.x + 6.0f, 0.1f, lies.z}, 0.0f);
+        y.hook_up(id);
+        CHECK(body()->pos.y > 2.0f && m.count[IngSand] == 2);
+        const std::string text = save_write(y.sim, {"x", 1, 0.0});
+        Sim again;
+        Playthrough info;
+        CHECK(save_read(&again, text, &info));
+        CHECK(again.state.mixer.prop == id && again.state.mixer.drum.count[IngSand] == 2 && !truck(again.state).model);
+        CHECK(save_write(again, {"x", 1, 0.0}) == text);
+        sim_destroy(&again);
+        // a site from before there was one gets one, and its bureau keeps the cement truck
+        std::string old = text;
+        old.replace(0, old.find('\n'), "SovietRats 1");
+        const size_t line = old.find("\nmixer ") + 1, owned = old.find("\nowned ") + 1;
+        old.erase(line, old.find('\n', line) - line + 1);
+        old.erase(owned, old.find('\n', owned) - owned + 1);
+        CHECK(save_read(&again, old, &info));
+        int mixers = 0;
+        for (const Prop& p : again.state.props) mixers += p.kind == Kind::Mixer;
+        CHECK(mixers == 1 && find_prop(again.state, again.state.mixer.prop) && again.state.mixer.drum.count[IngSand] == 0);
+        CHECK(owns(again.state.ledger, machine_of(int(VehicleKind::Truck), 1)));
+        sim_destroy(&again);
+    }
+
+    // PRD-17: in every layout there is room around it, and it stays where it is.
+    void test_where_the_mixer_waits() {
+        for (const int id : {0, 11, 12, look_for_away()}) {
+            Yard y(id);
+            const glm::vec3 at = find_prop(y.s(), y.s().mixer.prop)->pos;
+            CHECK(glm::distance(at, base_of(y.s()).mixer) < 0.1f);
+            for (const Prop& p : y.s().props) if (p.kind != Kind::Mixer) CHECK(glm::distance(closest_point(p, at), at) > 0.8f);
+            for (int k = 0; k < tune::VEHICLES; k++) if (y.s().vehicles[k].model) CHECK(glm::distance(vehicle_closest(y.s().vehicles[k], k, at), at) > 0.9f);
+            for (int p = 0; p < tune::MAX_PLAYERS; p++) CHECK(glm::distance(spawn_point(y.s(), p), at) > 1.2f);
+            y.stand(at + glm::vec3(0, 0, -1.4f), glm::pi<float>());      // a rat can stand before its mouth
+            CHECK(glm::distance(y.s().players[0].pos * glm::vec3(1, 0, 1), (at + glm::vec3(0, 0, -1.4f)) * glm::vec3(1, 0, 1)) < 0.2f);
+        }
     }
 
     // VEH-03: a rat alone can carry every ingredient to the truck and get it into the hopper.
@@ -1560,9 +1700,6 @@ namespace {
         CHECK(y.s().desk.page == DeskPage::Machines);
         y.press(PressUse);
         CHECK(y.s().loadout.machine[0] == 0);
-        push(0, -1);
-        y.press(PressUse);                                                // the cement truck insists
-        CHECK(y.s().loadout.machine[1] == 1 && y.s().desk.page == DeskPage::Machines);
         y.press(PressThrow);
         CHECK(y.s().desk.page == DeskPage::Packing && y.s().desk.row == LoadMachines && y.s().loadout.machine[0] == 0);
         push(0, -1);
@@ -1576,7 +1713,7 @@ namespace {
         y.run(tune::SIGN_SECONDS + 0.2f);
         CHECK(!y.s().bureau && y.s().contract.id == giant[1]);
         CHECK(y.s().slots.size() == contract_at(giant[1]).slots.size());
-        CHECK(!y.s().vehicles[0].model && y.s().vehicles[1].model == 1);
+        for (const Vehicle& v : y.s().vehicles) CHECK(!v.model);          // no machines at all: there is the small mixer
         CHECK(y.s().event_seq >= heard && y.s().desk.user == NOBODY);
         for (int p = 0; p < 4; p++) CHECK(y.s().players[p].active && glm::distance(y.s().players[p].pos, spawn_point(y.s(), p)) < 0.6f);
 
@@ -2739,11 +2876,11 @@ namespace {
         const Contract& medium = contracts()[2];
         Ledger book;
         Loadout l = usual_loadout(book, medium);
-        CHECK(l.machine[0] == 1 && l.machine[1] == 1 && l.machine[2] == 0 && l.machine[3] == 0);
+        CHECK(l.machine[0] == 1 && l.machine[1] == 0 && l.machine[2] == 0 && l.machine[3] == 0);
         CHECK(l.molds == medium.molds && l.wide == 0 && l.buckets == tune::BUCKETS && l.trowels == tune::TROWELS);
         const int crane = machine_of(0, 1), big_crane = machine_of(0, 2);
         CHECK(!toggle_machine(&l, book, machine_of(2, 1)) && l.machine[2] == 0);       // not ours
-        CHECK(!toggle_machine(&l, book, machine_of(1, 1)) && l.machine[1] == 1);       // nothing gets built without it
+        CHECK(!toggle_machine(&l, book, machine_of(1, 1)) && l.machine[1] == 0);
         CHECK(toggle_machine(&l, book, crane) && l.machine[0] == 0);
         CHECK(toggle_machine(&l, book, crane) && l.machine[0] == 1);
         CHECK(!toggle_machine(&l, book, -1) && !toggle_machine(&l, book, int(machines().size())));
@@ -2803,7 +2940,7 @@ namespace {
         for (int k = 0; k < tune::VEHICLES; k++)
             for (uint8_t m : {1, 2}) CHECK(machine_of(k, m) >= 0);
         Yard y(BUREAU);
-        CHECK(pool_of(y.s().ledger).size() == 2 && shop_of(y.s().ledger).size() == machines().size() - 2);
+        CHECK(pool_of(y.s().ledger).size() == 1 && shop_of(y.s().ledger).size() == machines().size() - 1);
         y.stand({-1.1f, 0, 0}, WEST);
         y.press(PressUse);
         CHECK(y.s().desk.user == 0);
@@ -2823,7 +2960,7 @@ namespace {
         CHECK(!owns(y.s().ledger, first) && y.s().ledger.bulbles == price - 1);
         y.s().ledger.bulbles = price + 5;
         y.press(PressUse);
-        CHECK(owns(y.s().ledger, first) && y.s().ledger.bulbles == 5 && pool_of(y.s().ledger).size() == 3);
+        CHECK(owns(y.s().ledger, first) && y.s().ledger.bulbles == 5 && pool_of(y.s().ledger).size() == 2);
         y.s().ledger.bulbles = 1000000;                                   // buy the shop empty
         for (int i = 0; i < 9; i++) { down(); y.press(PressUse); }
         CHECK(shop_of(y.s().ledger).empty() && y.s().ledger.bulbles >= 0);
@@ -3082,7 +3219,7 @@ int main(int argc, char** argv) {
 #define T(t) {#t, t}
     const struct { const char* name; void (*run)(); } tests[] = {
         T(test_full_contract_with_the_crane), T(test_molding), T(test_deaths), T(test_driving), T(test_crane),
-        T(test_mixing), T(test_digger_and_truck), T(test_mobile_crane), T(test_boom_clears_the_cab), T(test_contracts_and_scoring),
+        T(test_mixing), T(test_small_mixer), T(test_where_the_mixer_waits), T(test_digger_and_truck), T(test_mobile_crane), T(test_boom_clears_the_cab), T(test_contracts_and_scoring),
         T(test_crane_drags_what_it_hooks_at_one_side), T(test_walk_and_jump), T(test_respawn), T(test_grab_carry_throw),
         T(test_things_hang_from_where_they_are_held), T(test_panel_needs_two), T(test_dispenser_and_scrap), T(test_debris_container), T(test_vehicles_wait_at_the_container), T(test_tool_rack), T(test_cigarettes), T(test_everything_waits_on_the_lot), T(test_smoking_too_much), T(test_site_fence),
         T(test_snap_and_order), T(test_mortar_and_loose_panels), T(test_mortar_tub), T(test_mortar_in_the_face), T(test_joints), T(test_a_lamp_from_crate_to_light), T(test_shocks_and_cables), T(test_pins_and_canals), T(test_where_canals_go), T(test_cable_has_an_end), T(test_power_places), T(test_cables_reach), T(test_saved_cables), T(test_knockdown), T(test_players_come_and_go),

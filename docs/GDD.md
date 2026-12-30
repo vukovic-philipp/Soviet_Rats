@@ -1,6 +1,6 @@
 # Soviet Rats - Game Design Document
 
-Version 0.17 · 2026-12-29
+Version 0.18 · 2026-12-30
 
 This document is the single source of truth for what the game is. It is written to be worked from by AI agents
 as well as people. `AGENTS.md` says how to build and test. This file says what to build.
@@ -101,11 +101,12 @@ a kind at a time. Buckets (up to `BUCKETS`) and trowels (up to `TROWELS`) are to
 
 | ID | Requirement | Pri | Check |
 |---|---|---|---|
-| PRD-01 | **Mixing** happens in the drum of the cement truck (VEH-03); there is no fixed mixer. Throwing or dropping an ingredient into the hopper adds it to the batch and removes the body. | MUST | H |
-| PRD-02 | The sign over the truck shows the current batch against the recipe `1 cement : 2 sand : 2 gravel : 1 water`. | MUST | P |
-| PRD-03 | Starting the drum (Use at the hopper, or Rotate at the wheel) mixes for `MIX_SECONDS`, faster while the truck drives. | MUST | H |
+| PRD-01 | **Mixing** happens in a drum: that of the small mixer (PRD-17) or of a cement truck (VEH-03). Throwing or dropping an ingredient into the hopper adds it to the batch and removes the body. | MUST | H |
+| PRD-02 | The sign over the mixer or truck shows the current batch against the recipe `1 cement : 2 sand : 2 gravel : 1 water`. | MUST | P |
+| PRD-03 | Starting the drum (Use at the hopper or mouth, or Rotate at the wheel) mixes for `MIX_SECONDS`, faster while the truck drives, slower in the small mixer. | MUST | H |
 | PRD-04 | Mix quality = 1 - 0.75 x error, clamped to [0, 1]. The error is the sum over the ingredients of the difference between their share of the batch and their share in the recipe. Below `MIX_MIN_QUALITY` the batch is slop: still usable, caps panel quality. | MUST | H |
-| PRD-05 | A finished batch gives `BUCKETS_PER_BATCH` buckets per `RECIPE_ITEMS` ingredients, at least 1. It leaves through the chute, into a mold (VEH-04) or into an empty bucket (Use at the chute). | MUST | H |
+| PRD-05 | A finished batch gives `BUCKETS_PER_BATCH` buckets per `RECIPE_ITEMS` ingredients, at least 1. It leaves through the chute of the truck, into a mold (VEH-04) or into an empty bucket (Use at the chute), or into buckets at the mouth of the small mixer. | MUST | H |
+| PRD-17 | **Small mixer.** The concrete a bureau starts with: one waits on every site, free of charge, without being packed. A thing on wheels like the molds: rats push it, its wheels brake when let go, cranes lift it, the cargo truck hauls it. Its mouth takes up to `MIXER_CAPACITY` ingredients within `MIXER_RADIUS`, from paws or excavator, mixes at `MIXER_SPEED` and fills buckets only; pouring straight into a mold takes a truck. Tipped past `MOLD_SPILL` it loses what is in it; lost in the river it returns empty. The drum turns while it mixes and leans forward when the concrete is ready. | MUST | H (rules), P (looks) |
 | PRD-06 | **Mold.** A thing on casters, not a station: rats push and turn it, its casters brake when let go, cranes lift it, the cargo truck hauls it. Its lever chooses the panel type while it is empty. | MUST | H |
 | PRD-07 | Drop a rebar bundle into an empty mold to reinforce it. Missing rebar costs `REBAR_PENALTY` quality. | MUST | H |
 | PRD-08 | Pouring: drop a full concrete bucket into the mold, or hold it over the mold. The fill level rises visibly. The empty bucket comes back. | MUST | H |
@@ -264,7 +265,7 @@ materials, tap, molds, vehicles, tools, debris container and the bureau's contai
 |---|---|---|---|
 | WLD-08 | **A world of its own for every contract.** Relief, river, yard, building site, roads and plants are a pure function of the contract's number, so no two look alike, and host, guests and saves agree without sending any of it. | MUST | H (same number, same world; no two alike), P (looks) |
 | WLD-09 | **The site can always be reached by vehicle.** Yard, site and quarry are thrown at random, then a path search joins them by a road: dry, no steeper than the vehicles like, wide, free of anything solid. A plan without such a road is thrown again. | MUST | H (every vehicle drives it in every land) |
-| WLD-10 | **Near or away.** If the site is right beside the container, everything is in one yard of `YARD_HALF`, as before. If it is further away (`FAR_CHANCE` % of the worlds; in the meadow it may be across the river), everything but the building place is on a fenced parking lot of `LOT_HALF`: rats, container with tool rack, mortar tub and cigarette machine, vehicles in painted bays, cement, sand, gravel, water, rebar, molds and debris container. The site has a yard of its own with nothing but the foundation, its scaffold and, if lamps are wanted, the switch post, drum and crate (ELE-01). What is needed there has to be driven there; the crane can do it without a cargo truck. A label shows the way to the site and, from there, back to the lot; computer and paper name the distance. | MUST | H (layout, crane brings a mold), P (does one find the way) |
+| WLD-10 | **Near or away.** If the site is right beside the container, everything is in one yard of `YARD_HALF`, as before. If it is further away (`FAR_CHANCE` % of the worlds; in the meadow it may be across the river), everything but the building place is on a fenced parking lot of `LOT_HALF`: rats, container with tool rack, mortar tub and cigarette machine, vehicles in painted bays, cement, sand, gravel, water, rebar, small mixer, molds and debris container. The site has a yard of its own with nothing but the foundation, its scaffold and, if lamps are wanted, the switch post, drum and crate (ELE-01). What is needed there has to be driven there; the crane can do it without a cargo truck. A label shows the way to the site and, from there, back to the lot; computer and paper name the distance. | MUST | H (layout, crane brings a mold), P (does one find the way) |
 | WLD-11 | **Onion City**: a grid of level streets, 40 m from one to the next, that ends at fences; between them towers, houses, shops, kiosks and parks, more of them on the horizon. | MUST | H (streets free, houses apart), P (looks) |
 | WLD-12 | **The Great Onion Bog**: pools down to `BOG_FLOOR`, which a rat wades through and does not drown in. Yards and roads are dry. | MUST | H |
 
@@ -299,7 +300,7 @@ hilly landscape of `WORLD_HALF` metres each way.
 |---|---|---|---|
 | VEH-01 | Wheeled or tracked physics vehicles, one driver each. **Third-person** camera circling the vehicle with the mouse; it turns along with the vehicle and its boom or arm, and moves in when something static is behind it. The driver sits still and faces the way the seat does; only the head follows the view. Throw switches between driving and the tool. | MUST | H (driving), P (camera) |
 | VEH-02 | **Mobile crane.** Boom swings, luffs and extends; same cable and hooking as ASM-04; the chassis feels the load. It reaches over a fifth storey; a long boom swings slower (`BOOM_TIP_SPEED`), and the camera rises with the hook. The boom passes over the cab at its lowest. It is drawn as a working machine: sections that slide out of each other evenly (3, the long boom 4), a lift cylinder, rope from the winch over the head to the hook block, and outriggers that stand on the ground while the boom is in use (looks only: they carry nothing). | MUST | H (function), P (looks) |
-| VEH-03 | **Cement truck.** The only mixer, `TRUCK_CAPACITY` ingredients; loaded through the hopper at the back by paw or excavator. | MUST | H |
+| VEH-03 | **Cement truck.** The large mixer, `TRUCK_CAPACITY` ingredients; loaded through the hopper at the back by paw or excavator. | MUST | H |
 | VEH-04 | Its chute swings and pours straight into a mold or bucket below. | MUST | H |
 | VEH-05 | **Excavator.** Digs `DIG_SCOOPS` scoops from a sand or gravel heap and dumps them into a drum or on the ground. Its bucket shoves things. Hydraulic cylinders at boom, stick and bucket extend with the arm (looks only). | MUST | H |
 | VEH-06 | A sunk or overturned vehicle returns to its parking spot; the driver can have it towed any time (Respawn). | MUST | H |
@@ -314,23 +315,23 @@ hilly landscape of `WORLD_HALF` metres each way.
 
 | ID | Requirement | Pri | Check |
 |---|---|---|---|
-| SHOP-01 | The bureau owns machines; they belong to the ledger. A new one has a mobile crane and a cement truck (`FIRST_FLEET`), the rest is bought. | MUST | H |
+| SHOP-01 | The bureau owns machines; they belong to the ledger. A new one has a mobile crane (`FIRST_FLEET`) and the small mixer (PRD-17), the rest is bought. Playthroughs from before 0.18 keep their cement truck. | MUST | H |
 | SHOP-02 | Of each vehicle there is an ordinary model and a heavy one in another colour that does its job better (`HEAVY_*`). At most one of each vehicle is on a site. | MUST | H (stats), P (looks) |
 | SHOP-03 | **Motor pool:** lists every machine the bureau owns, with what it can do. | MUST | H (list), P (readable) |
 | SHOP-04 | **Motor shop:** lists the machines it does not own with their prices. Use buys the selected one if the bulbles suffice. | MUST | H |
 | SHOP-05 | **Miniature:** the motor pool, the motor shop and the machines of the packing list (LOAD-05) show the selected machine turning beside the list: the real model in its own paint, parked. | SHOULD | P |
 | LOAD-01 | **Packing list.** Before signing, the rat at the computer chooses what comes along: machines (LOAD-05), and how many molds, wide molds, buckets and trowels. The last line signs; Use on a number goes there. Everybody sees it. | MUST | H |
 | LOAD-02 | Molds and wide molds share the mold places of the contract; at most `WIDE_MOLDS` wide ones. | MUST | H |
-| LOAD-03 | The cement truck, one ordinary mold, one bucket and one trowel always come along: without them nothing can be built. | MUST | H |
+| LOAD-03 | The small mixer, one ordinary mold, one bucket and one trowel always come along: without them nothing can be built. Machines are never needed. | MUST | H |
 | LOAD-04 | Only what was packed is on the site. The list starts with the best machines owned and as many molds and tools as fit. | MUST | H |
-| LOAD-05 | **Machines for the contract**, a page of the packing list: every machine the bureau owns with a box to tick. Use ticks or unticks; ticking one of a kind unticks the other. The tick of the cement truck can only move to the other model (LOAD-03). Throw goes back to the packing list. | MUST | H (rules), P (readable) |
+| LOAD-05 | **Machines for the contract**, a page of the packing list: every machine the bureau owns with a box to tick. Use ticks or unticks; ticking one of a kind unticks the other. Throw goes back to the packing list. | MUST | H (rules), P (readable) |
 
 Catalogue (`machines()` in `game/sim/rules.cpp`; append only, it is on the wire and in saves):
 
 | Machine | Price | |
 |---|---|---|
 | mobile crane / long-boom crane | owned / 90000 | boom 16 / 21 m, faster hook |
-| cement truck / jumbo cement truck | owned / 60000 | 24 / 36 ingredients, mixes faster |
+| cement truck / jumbo cement truck | 30000 / 60000 | 24 / 36 ingredients, mixes faster |
 | excavator / deep-scoop excavator | 18000 / 45000 | 4 / 8 scoops, faster |
 | cargo truck / express cargo truck | 12000 / 36000 | faster |
 
@@ -482,6 +483,8 @@ Invariants (do not break):
 | RECIPE_ITEMS | 6 | - |
 | BUCKETS_PER_BATCH | 4 | - |
 | BUCKETS_PER_PANEL | 2 | - |
+| MIXER_CAPACITY / MIXER_SPEED | 12 / 0.7 | ingredients / x speed |
+| MIXER_MASS / MIXER_RADIUS | 90 / 0.6 | kg / m |
 | AUTOSAVE_SECONDS | 60 | s |
 | BUCKETS / TROWELS / WIDE_MOLDS | 4 / 2 / 1 | at most on a site |
 | ITEMS_PER_KIND / MAX_PANELS (not in a slot) | 12 / 20 | - |
@@ -528,7 +531,7 @@ Invariants (do not break):
 | HEAVY_BOOM_MAX / HEAVY_LIFT_SPEED | 21 / 2.8 | m / m/s |
 | HEAVY_CAPACITY / HEAVY_SCOOPS | 36 / 8 | items |
 | HEAVY_MIX / HEAVY_DRIVE | 1.6 / 1.35 | x speed |
-| FIRST_FLEET | 0b0011 | bits of `machines()` |
+| FIRST_FLEET | 0b0001 | bits of `machines()` |
 | VEHICLE_LOST_SECONDS | 5 | s |
 | NET_PORT | 27015 | UDP |
 | SNAPSHOT_HZ | 30 | Hz |
@@ -559,7 +562,7 @@ Invariants (do not break):
 Voice chat, matchmaking, destructible concrete fracture, interior furnishing,
 plumbing, electricity beyond lamps and their cables, console ports.
 
-## 16. Status (2026-12-29)
+## 16. Status (2026-12-30)
 
 Implemented: every MUST and SHOULD requirement above. NET-07 and VEH-07 (LATER) are not.
 **H** checks live in `tests/sim_test.cpp`, `tests/net_test.cpp`, `tests/settings_test.cpp`, `tests/lang_test.cpp` and `tests/animation_test.cpp`. No **P** check has been done by a human.
@@ -580,6 +583,7 @@ Implemented: every MUST and SHOULD requirement above. NET-07 and VEH-07 (LATER) 
 - Can two rats steer a panel into its slot by paw, or does it need more help lining up?
 - Is building with only the mobile crane fun, and is the crane camera good enough to aim the hook?
 - Do loads stay on the cargo truck without straps, or should there be some?
+- Is the small mixer enough to start with, and is a cement truck worth its price after it?
 - Is the excavator worth driving compared to carrying sand by paw?
 - Is the crane fun for the operator, or should it move faster?
 - Is flinging mortar easy enough to aim, and does stirring the tub stay funny the third time?

@@ -21,6 +21,7 @@ namespace rats {
             m.spawn = yard::SPAWN;
             for (int i = 0; i < tune::MOLDS; i++) m.mold_home[i] = yard::MOLD_HOME[i];
             for (int i = 0; i < tune::VEHICLES; i++) { m.parking[i] = yard::PARKING[i]; m.parking_yaw[i] = yard::PARKING_YAW; }
+            m.mixer = {-8.0f, 0.0f, -0.6f};
             m.plots = {yard::DACHA};
             m.heaps = {{yard::SAND, Kind::Sand, 1.0f}, {yard::GRAVEL, Kind::Gravel, 1.0f},
                        {{78.0f, 0.0f, 6.0f}, Kind::Sand, QUARRY_HEAP}, {{78.0f, 0.0f, 18.0f}, Kind::Gravel, QUARRY_HEAP}};
@@ -42,6 +43,7 @@ namespace rats {
             t.spawn = {4, 0.5f, 10.5f};
             const glm::vec3 tp[tune::VEHICLES] = {{14.2f, 0, 14.6f}, {10.7f, 0, 14.0f}, {1.4f, 0, 15.6f}, {-6.2f, 0, 14.4f}};
             for (int i = 0; i < tune::VEHICLES; i++) { t.parking[i] = tp[i]; t.parking_yaw[i] = 0.0f; }
+            t.mixer = {8.0f, 0.0f, -0.6f};
             t.heaps = {{t.sand, Kind::Sand, 1.0f}, {t.gravel, Kind::Gravel, 1.0f}};
 
             // supplies in the north, building in the south
@@ -62,6 +64,7 @@ namespace rats {
             s.spawn = {9, 0.5f, 4};
             const glm::vec3 sp[tune::VEHICLES] = {{15, 0, 2.2f}, {14.4f, 0, 12.7f}, {15.5f, 0, -1.2f}, {14.6f, 0, 16.3f}};
             for (int i = 0; i < tune::VEHICLES; i++) { s.parking[i] = sp[i]; s.parking_yaw[i] = WEST; }
+            s.mixer = {0.0f, 0.0f, -8.0f};
             s.heaps = {{s.sand, Kind::Sand, 1.0f}, {s.gravel, Kind::Gravel, 1.0f}};
 
             LandInfo bureau{"The Bureau", false, 0.0f, {}};

@@ -129,7 +129,7 @@ namespace rats::client {
         // presentation
         Scene scene;
         RatAnim anim[tune::MAX_PLAYERS];
-        float drum_angle = 0.0f, truck_drum = 0.0f, steam_open[tune::MOLDS] = {};   // 0 shut, 1 full pressure
+        float mixer_drum = 0.0f, mixer_lean = 0.955f, truck_drum = 0.0f, steam_open[tune::MOLDS] = {};   // 0 shut, 1 full pressure
         float steam_due[tune::MOLDS] = {}, wisp_due[tune::MOLDS] = {}, jet_due[tune::MOLDS] = {}, smoke_due[tune::VEHICLES] = {};
         std::vector<Puff> puffs;
         uint32_t puff_dice = 1;

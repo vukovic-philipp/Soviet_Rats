@@ -18,6 +18,7 @@ namespace rats {
         glm::vec3 cement, sand, gravel, rebar, tap;
         float tap_yaw = 0.0f;               // its spout points into the yard, not at the fence
         glm::vec3 mold_home[tune::MOLDS];
+        glm::vec3 mixer{0.0f};              // PRD-17
         glm::vec3 scrap, office, spawn;     // office: the container of the bureau from outside, with the tool rack
         glm::vec3 parking[tune::VEHICLES];
         float parking_yaw[tune::VEHICLES];

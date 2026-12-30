@@ -232,6 +232,10 @@ namespace rats::client {
             }
             truck(sim.state).mixer.count[IngCement] = 1;
             truck(sim.state).mixer.count[IngSand] = 2;
+            sim.state.mixer.drum.count[IngCement] = 1;
+            sim.state.mixer.drum.count[IngSand] = sim.state.mixer.drum.count[IngGravel] = 2;
+            sim.state.mixer.drum.count[IngWater] = 1;
+            sim.state.mixer.drum.state = app->options.view == "mixing" ? MixerState::Mixing : MixerState::Loading;
             sim.state.molds[0].rebar = true;
             sim.state.molds[0].buckets = 2;
             sim.state.molds[0].mix = 0.9f;
@@ -631,6 +635,7 @@ namespace rats::client {
             const struct { const char* name; glm::vec3 eye, at; } shots[] = {
                 {"yard", {-9, 9, 19}, {-3, 0.3f, -2}}, {"site", {1.5f, 4.2f, 8.5f}, {3, 0.8f, 0}},
                 {"crane", {-20, 5, 6}, {-12.5f, 1.8f, 13}},
+                {"mixer", {-9.9f, 1.75f, -2.6f}, {-8.0f, 0.65f, -0.6f}}, {"mixing", {-6.4f, 1.5f, -2.5f}, {-8.0f, 0.65f, -0.6f}},
                 {"truck", {-7.0f, 2.2f, 8.6f}, {-10.5f, 1.2f, 14}}, {"cargo", {10.5f, 2.2f, 9.0f}, {5.8f, 1.1f, 14.4f}}, {"mold", {-5.2f, 1.7f, 2.0f}, {-1.4f, 0.3f, 4.6f}},
                 {"steam", {-5.4f, 2.0f, -6.6f}, {-1.7f, 0.8f, -4.6f}}, {"tap", {-10.1f, 1.35f, 5.3f}, {-8.9f, 0.6f, 7.0f}},
                 {"digger", {-4.6f, 2.3f, 11.0f}, {-1.5f, 1.4f, 14.6f}},
@@ -781,7 +786,12 @@ namespace rats::client {
         void loops(App* app, const GameState& s, float dt) {
             const auto near = [&](glm::vec3 p) { return glm::clamp(1.2f - glm::distance(p, app->camera) / 22.0f, 0.0f, 1.0f); };
             const Vehicle& lorry = s.vehicles[int(VehicleKind::Truck)];
-            loop(app, app->loop_mixer, VolMachines, lorry.mixer.state == MixerState::Mixing, 0.7f * near(lorry.pos));
+            float turning = lorry.mixer.state == MixerState::Mixing ? 0.7f * near(lorry.pos) : 0.0f, pitch = 1.0f;
+            if (const Prop* small = find_prop(s, s.mixer.prop); small && s.mixer.drum.state == MixerState::Mixing && 0.5f * near(small->pos) > turning) {
+                turning = 0.5f * near(small->pos);
+                pitch = 1.35f;                              // a small drum rattles higher
+            }
+            loop(app, app->loop_mixer, VolMachines, turning > 0.01f, turning, pitch);
             float hiss = 0.0f, pressure = 0.0f;
             for (int i = 0; i < tune::MOLDS; i++) {          // swells and dies away with the steam one sees
                 const Prop* body = find_prop(s, s.molds[i].prop);
@@ -846,6 +856,11 @@ namespace rats::client {
                     empty.props.push_back(mold);
                     empty.molds[i].prop = mold.id;
                 }
+                Prop mixer;
+                mixer.id = empty.mixer.prop = 3;
+                mixer.kind = Kind::Mixer;
+                mixer.pos = classic_world(Land::Meadow).base.mixer;
+                empty.props.push_back(mixer);
                 for (int i = 0; i < tune::VEHICLES; i++) {
                     Vehicle& v = empty.vehicles[i];
                     v.pos = yard::PARKING[i];

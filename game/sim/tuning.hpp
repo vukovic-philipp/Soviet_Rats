@@ -94,13 +94,16 @@ namespace rats::tune {
     constexpr float DIG_SPEED = 1.6f, DIG_SWING = 0.9f;
     constexpr int   DIG_SCOOPS = 4;
     constexpr int   TRUCK_CAPACITY = 24;
+    constexpr int   MIXER_CAPACITY = 12;              // PRD-17: the small mixer on wheels
+    constexpr float MIXER_SPEED = 0.7f, MIXER_MASS = 90.0f;
+    constexpr float MIXER_RADIUS = 0.6f;              // around its mouth, things fall in
     constexpr float HOPPER_RADIUS = 1.1f;             // around the hopper, things fall in
     constexpr float POUR_SECONDS = 1.2f;
     // SHOP-02: what the heavy models do better
     constexpr float HEAVY_BOOM_MAX = 21.0f, HEAVY_LIFT_SPEED = 2.8f;
     constexpr int   HEAVY_CAPACITY = 36, HEAVY_SCOOPS = 8;
     constexpr float HEAVY_MIX = 1.6f, HEAVY_DRIVE = 1.35f;
-    constexpr unsigned char FIRST_FLEET = 0b0011;     // a new bureau owns a crane and a cement truck
+    constexpr unsigned char FIRST_FLEET = 0b0001;     // a new bureau owns a crane; the small mixer is on every site
 
     constexpr float VEHICLE_LOST_SECONDS = 5.0f;      // sunk or overturned
 

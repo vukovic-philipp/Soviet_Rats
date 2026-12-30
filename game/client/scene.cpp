@@ -15,7 +15,7 @@ namespace rats::client {
             "panel_wall", "panel_door", "panel_window", "panel_slab", "panel_wall2", "panel_door2", "panel_window2", "panel_slab2", "mortar_post",
             "power_post", "power_lever", "cable_drum", "lamp_crate", "site_lamp", "lamp_bulb", "cable_plug", "cable_clip", "spark", "drill", "canal_ring", "cable_anchor",
             "mortar_tub", "mortar_dollop", "mortar_splat", "mortar_mark",
-            "lever", "truck_drum", "cargo_body", "axle",
+            "mixer", "mixer_drum", "mixer_fill", "lever", "truck_drum", "cargo_body", "axle",
             "pile_cement", "pile_sand", "pile_gravel", "rebar_rack", "tap", "tool_rack",
             "mold", "mold2", "rebar_grid", "concrete_fill", "valve_wheel", "steam_puff", "steam_pipes", "steam_pipes2", "steam_gauge", "steam_needle",
             "cigarette_machine", "cigarette_fackel", "cigarette_stahl", "cigarette_paper", "cigarette_ember",
@@ -671,7 +671,7 @@ namespace rats::client {
             if (t >= swell + FALL) ring((t - swell - FALL) / (every - swell - FALL), foot, 0.17f);
         }
 
-        void draw_molds(Painter& p, const GameState& s) {
+        void draw_molds(Painter& p, const GameState& s, float dt) {
             App& app = *p.app;
             for (int i = 0; i < tune::MOLDS; i++) {
                 const Mold& m = s.molds[i];
@@ -700,6 +700,28 @@ namespace rats::client {
                 const float tremble = 0.05f * open * (std::sin(float(app.clock) * 41.0f) + std::sin(float(app.clock) * 67.0f));
                 p.draw("steam_gauge", at(MOLD_VALVE + glm::vec3(0, 0.22f, -0.175f)), body->rot);
                 p.draw("steam_needle", at(MOLD_VALVE + glm::vec3(0, 0.22f, -0.2f)), body->rot * about(Z, -2.1f + 3.7f * open + tremble));
+            }
+
+            // PRD-17: the drum of the small mixer turns, and leans forward once there is concrete to take
+            if (const Prop* body = find_prop(s, s.mixer.prop)) {
+                const Mixer& m = s.mixer.drum;
+                const float lean = m.state == MixerState::Ready ? 1.35f : 0.955f;       // from upright
+                app.mixer_lean = app.options.staged() ? lean : app.mixer_lean + (lean - app.mixer_lean) * (1.0f - std::exp(-4.0f * dt));
+                if (m.state == MixerState::Mixing) app.mixer_drum = std::fmod(app.mixer_drum + dt * 3.2f, glm::two_pi<float>());
+                const glm::vec3 pivot = body->pos + body->rot * glm::vec3(0, 0.84f, 0);
+                const glm::quat axis = body->rot * about(X, -app.mixer_lean);
+                p.draw("mixer_drum", pivot, axis * about(Y, app.mixer_drum));
+                int inside = 0;
+                for (uint8_t n : m.count) inside += n;
+                const float full = m.state == MixerState::Ready ? float(m.buckets_left * tune::RECIPE_ITEMS) / float(tune::BUCKETS_PER_BATCH * tune::MIXER_CAPACITY)
+                                                                : float(inside) / float(tune::MIXER_CAPACITY);
+                if (inside || m.buckets_left) {
+                    const float up = glm::mix(0.11f, 0.3f, glm::clamp(full, 0.0f, 1.0f)), wide = 0.31f - 0.38f * (up - 0.09f);      // the neck gets narrower
+                    renderer::Renderable* fill = p.draw("mixer_fill", pivot + axis * glm::vec3(0, up, 0), axis);
+                    fill->stretch = {wide, 1.0f, wide};
+                    fill->outline = false;
+                    if (m.state == MixerState::Loading && !m.count[IngCement]) fill->tint = {1.5f, 1.3f, 0.9f, 1.0f};               // still only sand and gravel
+                }
             }
 
             // where the load would come down
@@ -1185,7 +1207,7 @@ namespace rats::client {
             enter_world(app, e, world_of(s));
             draw_backdrop(p, world_of(s));
             draw_things(p, level_of(s));
-            draw_molds(p, s);
+            draw_molds(p, s, dt);
             draw_vehicles(p, s, dt);
             draw_slots(p, s, app->local);
             draw_props(p, s, app->local);

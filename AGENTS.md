@@ -18,7 +18,7 @@ Read `docs/GDD.md` first: requirement IDs, constants and invariants live there.
 
 Automated checks without a visible window:
 
-    build\bin\SovietRats.exe --screenshot shot.bmp --view site         # menu | yard | site | crane | eyes | cab | seat | haul | truck | cargo | digger | mold | steam | tap | river | hill | dacha | grave | invite | beacon | road | rats | bureau | computer | contracts | paper | packing | machines | pool | shop | wide | tundra | steppe | giant | order | order2 | climb | crash | container | sound | rack | driver | exhaust | smoke | cigarettes | sick | mortar | mud | lamps | cables | plug | canal | drill | settings | game | picture | keys | language | controls | signed | inspection | obituary | play | new | load | slot | join
+    build\bin\SovietRats.exe --screenshot shot.bmp --view site         # menu | yard | site | mixer | mixing | crane | eyes | cab | seat | haul | truck | cargo | digger | mold | steam | tap | river | hill | dacha | grave | invite | beacon | road | rats | bureau | computer | contracts | paper | packing | machines | pool | shop | wide | tundra | steppe | giant | order | order2 | climb | crash | container | sound | rack | driver | exhaust | smoke | cigarettes | sick | mortar | mud | lamps | cables | plug | canal | drill | settings | game | picture | keys | language | controls | signed | inspection | obituary | play | new | load | slot | join
                                                                        # map | lot | away | on_the_road | around: a generated world; choose it with --land meadow|tundra|steppe|city|bog --seed n
                                                                        # --lang en|de|fr|ru|ro
     build\bin\SovietRats.exe --host 2 --seconds 10                      # on the site of contract 2; --host alone goes on with the newest playthrough
@@ -55,7 +55,7 @@ Look at a screenshot after any change to rendering, HUD or assets.
 | `game/client/userdata.cpp` | the `userData` folder: `settings.cfg` and `Playtroughs/*.sav` |
 | `engine/include/spaghetti/animation.hpp` | skeletons, clips, blending (no GPU; `animation_test`); the rat's rig and clips are made by `rat()` in `make_assets.py` |
 | `art/vehicles/*.blend` | the source of all vehicle models, one file per vehicle; `wheel.blend` is shared |
-| `art/site/*.blend` | parts of the building site |
+| `art/site/*.blend` | parts of the building site, the small mixer |
 | `tools/export_models.py` | `art/**/*.blend` to `assets/models/*.glb` |
 | `tools/make_assets.py`, `tools/make_sounds.py` | generate the models without a `.blend`, and all sounds |
 

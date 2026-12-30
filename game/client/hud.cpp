@@ -177,6 +177,11 @@ namespace rats::client {
                     sign += "\n" + format(tr("new batch: cement %d/%d  sand %d/%d  water %d/%d"), t.cement, tune::TUB_CEMENT, t.sand, tune::TUB_SAND, t.water, tune::TUB_WATER);
                 ui.world_label(tub->pos + glm::vec3(0, 0.75f, 0), 0.42f, t.dollops ? WHITE : MUSTARD, sign, ready ? t.stirred : -1.0f);
             }
+            if (const Prop* small = find_prop(s, s.mixer.prop); small && near(small->pos)) {   // PRD-02, PRD-17
+                const Mixer& m = s.mixer.drum;
+                ui.world_label(small->pos + glm::vec3(0, 1.75f, 0), 0.42f, m.state == MixerState::Ready ? LIME : WHITE, std::string(tr("small mixer")) + "\n" + drum_text(m),
+                               m.state == MixerState::Mixing ? m.progress : -1.0f);
+            }
             if (const Contract& c = contract_of(s); !c.lamps.empty()) {                    // ELE
                 const PowerPlace place = power_place(c);
                 if (near(place.post))
@@ -466,10 +471,9 @@ namespace rats::client {
                 const float x = end + 2 * u, y = tube.y0 + 22 * u, w = tube.right - x, h = 49 * u, edge = 0.4f * u;
                 ui.rect(x, y, w, h, DIM);
                 draw_miniature(e, x + edge, y + edge, w - 2 * edge, h - 2 * edge, list[s.desk.row]);
-                // LOAD-03, SHOP-02: why a tick cannot be taken away, or what it does to another one
+                // SHOP-02: what a tick does to another one
                 const bool pair = owns(s.ledger, machine_of(int(m.kind), 1)) && owns(s.ledger, machine_of(int(m.kind), 2));
-                const char* text = pick && m.kind == VehicleKind::Truck && s.loadout.machine[int(m.kind)] == m.model ? tr("Always comes along: nothing gets built without it.")
-                                 : pick && pair ? tr("Only one of each kind: a tick here leaves the other one at home.") : tr(m.text);
+                const char* text = pick && pair ? tr("Only one of each kind: a tick here leaves the other one at home.") : tr(m.text);
                 ui.rect(tube.left, tube.y0 + 74 * u, tube.width(), 0.4f * u, DIM);
                 ui.at(tube.left, tube.y0 + 78.5f * u, tube.width(), 0.5f * tube.t, PHOSPHOR, specs(m), Face::Poster);
                 ui.at(tube.left, tube.y0 + 85 * u, tube.width(), 0.5f * tube.t, DIM, text);
@@ -873,10 +877,10 @@ namespace rats::client {
             } else if (held && held->kind == Kind::Lamp) {
                 prompt += (prompt.empty() ? "" : "\n") + std::string(tr("[LMB] let go under a ceiling, at the blue ghost   [RMB] throw"));
             } else if (held) {
-                prompt += (prompt.empty() ? "" : "\n") + format(is_mold(held->kind) ? tr("[LMB] let go: the casters brake   [R] turn: %s") : tr("[LMB] put down   [RMB] throw   [R] turn: %s"), tr(kind_name(held->kind)));
+                prompt += (prompt.empty() ? "" : "\n") + format(rolls(held->kind) ? tr("[LMB] let go: the casters brake   [R] turn: %s") : tr("[LMB] put down   [RMB] throw   [R] turn: %s"), tr(kind_name(held->kind)));
                 if (is_panel(held->kind)) prompt += std::string("\n") + tr("heavy: alone you can only drag it by one side");
             } else if (near) {
-                prompt += (prompt.empty() ? "" : "\n") + format(is_mold(near->kind) ? tr("[LMB] push the %s") : tr("[LMB] grab the %s"), tr(kind_name(near->kind)));
+                prompt += (prompt.empty() ? "" : "\n") + format(rolls(near->kind) ? tr("[LMB] push the %s") : tr("[LMB] grab the %s"), tr(kind_name(near->kind)));
                 if (near->kind == Kind::Bucket)
                     prompt += std::string(" ") + (near->content == Content::Water ? tr("(water)") : near->content == Content::Concrete ? tr("(concrete)") : tr("(empty)"));
                 if (is_panel(near->kind)) prompt += " " + format(tr("(quality %d%%)"), int(near->quality * 100));
@@ -910,8 +914,8 @@ namespace rats::client {
         }
 
         if (app->show_help && !s.bureau) {
-            std::string help = tr("1. Cement truck, hopper at the back: 1 cement, 2 sand, 2 gravel, 1 water\n"
-                               "2. Start the drum, then pour from the chute or fill buckets there\n"
+            std::string help = tr("1. Small mixer (or cement truck): 1 cement, 2 sand, 2 gravel, 1 water\n"
+                               "2. Start the drum, then fill buckets there. A truck pours from its chute\n"
                                "3. Mold: drop in rebar, then 2 buckets of concrete\n"
                                "4. Jump on it, open the steam, demold\n"
                                "5. Haul or crane it into a blue ghost. Molds roll, hang and ride along\n"

@@ -228,10 +228,13 @@ namespace rats::detail {
                 return;
             }
             // straight into a drum if one is below, onto the ground otherwise
-            const auto over = [&](glm::vec3 p) { return glm::length(glm::vec2(at.x - p.x, at.z - p.z)) < 1.2f && at.y > p.y; };
+            const auto over = [&](glm::vec3 p, float near) { return glm::length(glm::vec2(at.x - p.x, at.z - p.z)) < near && at.y > p.y; };
             Vehicle& lorry = truck(s);
+            const Prop* small = find_prop(s, s.mixer.prop);
+            const bool into_small = small && over(mixer_mouth(*small), 0.8f);
             while (v.loads > 0) {
-                const bool taken = lorry.model && over(hopper(lorry) - glm::vec3(0, 0.6f, 0)) && mixer_add(sim, lorry.mixer, drum_capacity(lorry), v.load, at);
+                const bool taken = (lorry.model && over(hopper(lorry) - glm::vec3(0, 0.6f, 0), 1.2f) && mixer_add(sim, lorry.mixer, drum_capacity(lorry), v.load, at))
+                                || (into_small && mixer_add(sim, s.mixer.drum, MIXER_CAPACITY, v.load, at));
                 if (!taken) {
                     if (count_kind(sim, v.load) >= ITEMS_PER_KIND) { emit(sim, Sound::Buzzer, at); return; }
                     const float a = float(v.loads) * 1.7f;

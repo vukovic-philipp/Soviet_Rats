@@ -16,7 +16,7 @@ namespace rats {
     using namespace detail;
 
     namespace {
-        constexpr int SAVE_VERSION = 1;
+        constexpr int SAVE_VERSION = 2;                         // 2: the small mixer; a cement truck is no longer a matter of course
         constexpr int MAX_SAVED_PROPS = 1000;
 
         struct SavedProp {
@@ -50,6 +50,7 @@ namespace rats {
             SavedVehicle vehicles[VEHICLES];
             std::vector<int> resting, parked;               // things and vehicles that lay or stood still
             Mixer mixer;
+            HandMixer small;
             int loads = 0;
             Kind load = Kind::Sand;
             float rope = 1.5f;
@@ -113,7 +114,15 @@ namespace rats {
                 std::istringstream head(row);
                 if (!(head >> word >> version) || word != "SovietRats" || version < 1 || version > SAVE_VERSION) return false;
             }
+            if (version < 2) out->top.ledger.owned = 0b11;         // every bureau had a cement truck then
             const int contracts_known = int(contracts().size());
+            const auto drum = [](Line& l, Mixer& m) {
+                m.state = MixerState(l.number(0, int(MixerState::Ready)));
+                for (uint8_t& n : m.count) n = uint8_t(l.number(0, HEAVY_CAPACITY));
+                m.progress = l.real(0.0f, 1.0f);
+                m.quality = l.real(0.0f, 1.0f);
+                m.buckets_left = uint8_t(l.number(0, 255));
+            };
             while (std::getline(file, row)) {
                 if (!row.empty() && row.back() == '\r') row.pop_back();
                 Line l(row);
@@ -229,12 +238,10 @@ namespace rats {
                     std::vector<int>& list = word == "parked" ? out->parked : out->resting;
                     while (!(l.in >> std::ws).eof() && l.good && list.size() < MAX_SAVED_PROPS) list.push_back(l.number(0, 65535));
                 } else if (word == "drum") {
-                    Mixer& m = out->mixer;
-                    m.state = MixerState(l.number(0, int(MixerState::Ready)));
-                    for (uint8_t& n : m.count) n = uint8_t(l.number(0, HEAVY_CAPACITY));
-                    m.progress = l.real(0.0f, 1.0f);
-                    m.quality = l.real(0.0f, 1.0f);
-                    m.buckets_left = uint8_t(l.number(0, 255));
+                    drum(l, out->mixer);
+                } else if (word == "mixer") {
+                    out->small.prop = uint16_t(l.number(1, 65535));
+                    drum(l, out->small.drum);
                 } else if (word == "scoop") {
                     out->load = l.kind();
                     out->loads = l.number(0, HEAVY_SCOOPS);
@@ -329,10 +336,15 @@ namespace rats {
         for (int i = 0; i < VEHICLES; i++)
             if (s.vehicles[i].model && !physics::body_awake(world, sim.vehicles[i].body.body)) out << ' ' << i;
         out << '\n';
-        const Mixer& drum = s.vehicles[int(VehicleKind::Truck)].mixer;
-        out << "drum " << int(drum.state);
-        for (uint8_t n : drum.count) out << ' ' << int(n);
-        out << ' ' << drum.progress << ' ' << drum.quality << ' ' << int(drum.buckets_left) << '\n';
+        const auto drum = [&](const Mixer& m) {
+            out << int(m.state);
+            for (uint8_t n : m.count) out << ' ' << int(n);
+            out << ' ' << m.progress << ' ' << m.quality << ' ' << int(m.buckets_left) << '\n';
+        };
+        out << "drum ";
+        drum(s.vehicles[int(VehicleKind::Truck)].mixer);
+        out << "mixer " << s.mixer.prop << ' ';
+        drum(s.mixer.drum);
         const Vehicle& digger = s.vehicles[int(VehicleKind::Digger)];
         out << "scoop " << prop_model(digger.load) << ' ' << int(digger.loads) << '\n';
         const Hoist& h = s.vehicles[int(VehicleKind::Crane)].hoist;
@@ -404,6 +416,17 @@ namespace rats {
             for (uint16_t id : strays) sim_remove_prop(sim, id);
             tub_fill(sim);
         }
+
+        s.mixer = in.small;
+        if (const Prop* small = find_prop(s, s.mixer.prop); !small || small->kind != Kind::Mixer) {      // the same
+            std::vector<uint16_t> strays;
+            for (const Prop& p : s.props) if (p.kind == Kind::Mixer) strays.push_back(p.id);
+            for (uint16_t id : strays) sim_remove_prop(sim, id);
+            mixer_place(sim);
+        }
+        int inside = 0;
+        for (uint8_t n : s.mixer.drum.count) inside += n;
+        if (inside > MIXER_CAPACITY) s.mixer.drum = Mixer{};
 
         // cables whose ends are not there are left out, and so are plugs without a cable
         const int lamps = int(contract_of(s).lamps.size());

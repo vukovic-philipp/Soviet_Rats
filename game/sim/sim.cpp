@@ -60,7 +60,7 @@ namespace rats {
             Body& b = sim->bodies[prop->id];
             if (holders(sim, prop->id) == 0) {
                 prop->flags &= uint8_t(~PropHeld);
-                if (is_mold(prop->kind)) physics::body_set_friction(&sim->world, b.handle, MOLD_BRAKED);
+                if (rolls(prop->kind)) physics::body_set_friction(&sim->world, b.handle, MOLD_BRAKED);
             }
             if (thrown) {
                 const glm::vec3 dir = look_dir(p.yaw, std::min(1.4f, p.pitch + 0.2f));
@@ -81,7 +81,7 @@ namespace rats {
                 want = {axis.x, 0.0f, axis.z};
                 if (glm::length(want) < 0.2f) return rot;
                 want = glm::normalize(want);
-            } else if (axis.y < 0.0f && (!is_panel(kind) || is_slab(kind))) {
+            } else if (axis.y < 0.0f && kind != Kind::Mixer && (!is_panel(kind) || is_slab(kind))) {
                 want = -Y_AXIS;
             }
             const float c = glm::dot(axis, want);
@@ -173,7 +173,7 @@ namespace rats {
                 const Body& b = sim->bodies[prop.id];
                 const int n = holders(sim, prop.id);
                 if (n == 0) prop.flags &= uint8_t(~PropHeld);
-                if (is_mold(prop.kind))                           // casters roll while somebody pushes, then brake
+                if (rolls(prop.kind))                             // casters roll while somebody pushes, then brake
                     physics::body_set_friction(&sim->world, b.handle, n ? MOLD_ROLLING : MOLD_BRAKED);
 
                 Pull pulls[MAX_PLAYERS + 2];
@@ -197,7 +197,7 @@ namespace rats {
                     rt.slip = gap > GRIP_BREAK ? rt.slip + DT : 0.0f;
                     if (rt.slip > 0.5f || gap > GRIP_BREAK * 2.0f) { release(sim, i, false); continue; }
 
-                    const float share = b.mass / float(n) * ((prop.flags & PropOnCrane) ? 0.3f : is_mold(prop.kind) ? 0.4f : 1.0f);
+                    const float share = b.mass / float(n) * ((prop.flags & PropOnCrane) ? 0.3f : rolls(prop.kind) ? 0.4f : 1.0f);
                     const float drag = glm::clamp(share / 150.0f + std::max(0.0f, gap - 0.45f) * 0.6f, 0.0f, 1.0f);
                     p.drag += (drag - p.drag) * 0.15f;
                     // the heavier, the lazier it follows
@@ -369,6 +369,11 @@ namespace rats {
             emit(sim, Sound::Ding, at);
         }
 
+        void mixer_place(Sim* sim) {
+            sim->state.mixer = HandMixer{};
+            sim->state.mixer.prop = sim_spawn_prop(sim, Kind::Mixer, base_of(sim->state).mixer + glm::vec3(0, 0.02f, 0));
+        }
+
         void mixer_pour(Sim* sim, Mixer& m, glm::vec3 at) {
             emit(sim, Sound::Pour, at);
             if (--m.buckets_left == 0) m = Mixer{};
@@ -443,14 +448,14 @@ namespace rats {
                     emit(sim, Sound::Splash, base_of(sim->state).tap);
                     break;
                 case Act::StartMixer: {
-                    Mixer& m = truck(sim->state).mixer;
+                    Mixer& m = drum_of(sim->state, it.index);
                     m.state = MixerState::Mixing;
                     m.progress = 0.0f;
-                    emit(sim, Sound::Clunk, truck(sim->state).pos);
+                    emit(sim, Sound::Clunk, p.pos);
                     break;
                 }
                 case Act::FillConcrete:
-                    fill_concrete(sim, *find_prop(sim->state, p.held), truck(sim->state).mixer, chute_tip(truck(sim->state)));
+                    fill_concrete(sim, *find_prop(sim->state, p.held), drum_of(sim->state, it.index), p.pos);
                     break;
                 case Act::Drive: vehicle_enter(sim, player, it.index); break;
                 case Act::MoldType: {
@@ -490,7 +495,7 @@ namespace rats {
             return d.x > -1.5f && d.x < 1.05f + 0.56f * d.y && std::fabs(d.z) < 0.82f && d.y > 0.0f && d.y < 1.3f;
         }
 
-        bool comes_home(Kind k) { return is_tool(k) || is_mold(k); }
+        bool comes_home(Kind k) { return is_tool(k) || rolls(k); }
 
         // Things that end up in a drum, a mold or the scrap bin, or that leave the yard.
         void zones(Sim* sim) {
@@ -506,11 +511,12 @@ namespace rats {
                 const float ground = ground_at(sim, prop.pos.x, prop.pos.z);
                 const bool sunk = prop.pos.y < WATER_LEVEL - 0.4f && ground < WATER_LEVEL;
                 if (std::fabs(prop.pos.x) > WORLD_HALF || std::fabs(prop.pos.z) > WORLD_HALF || prop.pos.y < ground - 1.0f || (sunk && !held)) {
+                    if (prop.kind == Kind::Mixer) sim->state.mixer.drum = Mixer{};
                     if (comes_home(prop.kind)) { if (!hang(sim, prop, 1e9f)) sim_move_prop(sim, prop.id, b.home); }
                     else gone.push_back(prop.id);
                     continue;
                 }
-                if (!held && !is_mold(prop.kind) && in_container(prop, scrap)) {
+                if (!held && !rolls(prop.kind) && in_container(prop, scrap)) {
                     emit(sim, Sound::Clunk, scrap);
                     if (is_tool(prop.kind)) {
                         if (prop.content != Content::Empty) set_content(sim, prop, Content::Empty, 0.0f);
@@ -525,6 +531,11 @@ namespace rats {
                 bool consumed = false;
                 Vehicle& lorry = truck(sim->state);
                 if (lorry.model && glm::distance(prop.pos, hopper(lorry)) < HOPPER_RADIUS && mixer_take(sim, lorry.mixer, drum_capacity(lorry), prop, hopper(lorry), &consumed)) {
+                    if (consumed) gone.push_back(prop.id);
+                    continue;
+                }
+                const Prop* small = find_prop(sim->state, sim->state.mixer.prop);       // PRD-17
+                if (small && glm::distance(prop.pos, mixer_mouth(*small)) < MIXER_RADIUS && mixer_take(sim, sim->state.mixer.drum, MIXER_CAPACITY, prop, mixer_mouth(*small), &consumed)) {
                     if (consumed) gone.push_back(prop.id);
                     continue;
                 }
@@ -625,6 +636,16 @@ namespace rats {
                 if (it.act == Act::Drill && drill_run(sim, i)) p.flags |= PlayerUsing;
             }
 
+            if (const Prop* small = find_prop(s, s.mixer.prop)) {
+                Mixer& drum = s.mixer.drum;
+                int inside = drum.buckets_left;
+                for (uint8_t n : drum.count) inside += n;
+                if (inside && (small->rot * Y_AXIS).y < MOLD_SPILL) {          // knocked over: it all runs out
+                    drum = Mixer{};
+                    emit(sim, Sound::Splash, small->pos);
+                }
+                mixer_turn(sim, drum, MIXER_SPEED, small->pos);
+            }
             for (int m = 0; m < MOLDS; m++) {
                 Mold& mold = s.molds[m];
                 const Prop* tray = find_prop(s, mold.prop);
@@ -757,6 +778,7 @@ namespace rats {
                 m.prop = sim_spawn_prop(sim, Kind::MoldWide, base.mold_home[WIDE_PLACE] + glm::vec3(0, 0.02f, 0));
             }
             vehicles_create(sim);
+            mixer_place(sim);
             for (int i = 0; i < s.loadout.buckets; i++)
                 sim_spawn_prop(sim, Kind::Bucket, bucket_spot(base, i));
             for (int i = 0; i < s.loadout.trowels; i++)

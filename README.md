@@ -53,8 +53,8 @@ You start in the bureau, a locked container with a desk and an old computer. Pre
 - **Contracts:** choose with **W/S** and **A/D**, press **E** to take out the paper, and once more for the packing list.
   Its first line opens your machines: tick the ones that should come along. Below it you set the number of molds and tools.
   The last line signs, and everybody is on the site.
-- **Motor pool:** the machines you own. You start with a crane and a cement truck.
-- **Motor shop:** excavators, cargo trucks and heavier models, for bulbles.
+- **Motor pool:** the machines you own. You start with a crane. A small mixer is on every site.
+- **Motor shop:** cement trucks, excavators, cargo trucks and heavier models, for bulbles.
 
 - **Small:** a bus stop or a single room.
 - **Medium:** one or two floors.
@@ -72,11 +72,12 @@ continues, starts, loads or deletes playthroughs. They lie in the folder `userDa
 
 ## How to build a wall
 
-1. Take cement, sand and gravel from the piles and drop them into the hopper at the back of the **cement truck**:
-   **1 : 2 : 2**, plus **1** bucket of water from the tap. Lift things before you walk up to it. The excavator can
+1. Take cement, sand and gravel from the piles and drop them into the mouth of the **small mixer**, or into the hopper at the
+   back of a **cement truck** if you own one: **1 : 2 : 2**, plus **1** bucket of water from the tap. Lift things before you walk up to it. The excavator can
    shovel sand and gravel in, four at a time.
-2. Press **E** at the hopper to start the drum.
-3. Pour straight from the truck's chute into a mold, or press **E** at the chute to fill empty buckets.
+2. Press **E** there to start the drum.
+3. Press **E** with an empty bucket at the mixer to fill it. A truck also pours straight from its chute into a mold.
+   The small mixer has wheels: grab it to push it to your molds, and do not knock it over.
 4. At a mold, pick the panel type with its lever. Drop in rebar, then two buckets of concrete.
 5. Jump on the wet concrete. Hold **E** at the steam valve to cure faster.
    Molds have casters: grab one to push it, or put it on a truck and cast where you build.

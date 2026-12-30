@@ -19,6 +19,7 @@ namespace rats {
         Tub,                                                  // ASM-11: mortar
         Lamp, Plug,                                           // ELE: Plug is the loose end of a cable
         Drill,
+        Mixer,                                                // PRD-17: the small one on wheels
         Count
     };
     inline bool is_panel(Kind k) { return k >= Kind::PanelWall && k <= Kind::PanelSlab2; }
@@ -29,7 +30,8 @@ namespace rats {
     // The panel a slot asks for, and the wide one that fills two such slots.
     inline Kind narrow(Kind k) { return is_panel(k) && is_wide(k) ? Kind(int(k) - PANEL_KINDS) : k; }
     inline Kind widened(Kind k) { return is_panel(k) && !is_wide(k) ? Kind(int(k) + PANEL_KINDS) : k; }
-    inline bool is_heavy(Kind k) { return is_panel(k) || is_mold(k); }
+    inline bool rolls(Kind k) { return is_mold(k) || k == Kind::Mixer; }      // pushed around, brakes when let go
+    inline bool is_heavy(Kind k) { return is_panel(k) || rolls(k); }
     inline bool is_tool(Kind k) { return k == Kind::Bucket || k == Kind::Trowel || k == Kind::Tub || k == Kind::Drill; }
 
     enum class Content : uint8_t { Empty, Water, Concrete, Mortar };   // bucket; Mortar: trowel
@@ -93,6 +95,13 @@ namespace rats {
         float quality = 0.0f;
         uint8_t buckets_left = 0;
     };
+
+    // PRD-17: the small mixer every site has. Like a mold it is a thing on wheels: the prop it points to.
+    struct HandMixer {
+        uint16_t prop = 0;
+        Mixer drum;
+    };
+    constexpr int HAND_MIXER = -1;     // where a mixer is meant: this one instead of a vehicle
 
     // A cable with a hook. The load hangs freely from the point it was hooked at.
     struct Hoist {
@@ -222,6 +231,7 @@ namespace rats {
         Mold molds[tune::MOLDS];
         bool steam[tune::MOLDS] = {};
         Vehicle vehicles[tune::VEHICLES];
+        HandMixer mixer;
         std::vector<SlotState> slots;
         Tub tub;
         std::vector<Blob> blobs;
