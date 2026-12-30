@@ -23,7 +23,7 @@ namespace {
 
     constexpr uint32_t PINNED = 2755608318u;                  // of a generated contract, see test_generated_contracts
     constexpr uint32_t PINNED_LIT = 1194884757u;                // the same, with lamps
-    constexpr uint32_t PINNED_WORLDS[4] = {785388143u, 4168947127u, 1046353732u, 2128042488u};       // see test_pinned_worlds
+    constexpr uint32_t PINNED_WORLDS[7] = {785388143u, 4168947127u, 1046353732u, 2128042488u, 2304558866u, 3318326256u, 339405453u};       // see test_pinned_worlds
 
     int look_for_away() {          // a small contract whose site is away from the parking lot
         for (uint32_t board = 1;; board++)
@@ -2169,10 +2169,7 @@ namespace {
                     // gigantic building the long-boom crane (SHOP-02), and the ultra heavy one (VEH-13) from 6 m away
                     const float arm = k == 3 ? tune::HEAVY_BOOM_MAX : tune::BOOM_MAX;
                     if (k == 3) CHECK(high.y - c.site.y + 2.4f - TITAN_PIVOT.y < 20.0f && (high.z - low.z) / 2 + 6.0f < 16.0f);
-                    for (const Slot& a : c.slots) {
-                        const float up = a.pos.y - c.site.y + 2.4f - BOOM_PIVOT.y, out = std::min(a.pos.z - low.z, high.z - a.pos.z) + 3.0f;
-                        CHECK(std::sqrt(up * up + out * out) < arm);
-                    }
+                    CHECK(arm_needed(c) < arm);
                     if (g_failures != before) { std::fprintf(stderr, "contract %d (%s, %d panels, land %d)\n", id, c.name, panels, int(c.land)); return; }
                 }
                 CHECK(names.size() == size_t(tune::OFFERS));                                // no board offers the same thing twice
@@ -2292,8 +2289,9 @@ namespace {
             add(c.site.x); add(c.site.z);
             return sum;
         };
-        const uint32_t now[4] = {sum_of(2045074032), sum_of(1992935079), sum_of(1890955563), sum_of(2140494448)};    // the last one with lamps
-        for (int i = 0; i < 4; i++) {
+        const uint32_t now[7] = {sum_of(2045074032), sum_of(1992935079), sum_of(1890955563), sum_of(2140494448),      // the last one with lamps
+                                 sum_of(2144833325), sum_of(2145706549), sum_of(2147392720)};   // since 0.19
+        for (int i = 0; i < 7; i++) {
             if (now[i] != PINNED_WORLDS[i]) std::fprintf(stderr, "pinned world %d is now %uu\n", i, now[i]);
             CHECK(now[i] == PINNED_WORLDS[i]);
         }
@@ -2458,6 +2456,55 @@ namespace {
             const std::vector<int> list = offers_in(y.s().ledger, c.category);
             CHECK(std::find(list.begin(), list.end(), id) == list.end() && y.s().desk.contract == list[0]);      // something new
         }
+    }
+
+    bool climb(Yard& y, const Slot& stairs, bool up);
+
+    int largest_house() {                              // among the first boards
+        int best = 0;
+        for (uint32_t board = 1; board <= 40; board++)
+            if (const int id = offer(board, Category::Gigantic, 3); !best || contract_at(id).slots.size() > contract_at(best).slots.size()) best = id;
+        return best;
+    }
+
+    void test_a_gigantic_house() {   // CON-07, ASM-14, SAV-01: all of it on a real site
+        const int id = largest_house();
+        const Contract& c = contract_at(id);
+        const int all = int(c.slots.size());
+        CHECK(all > 800 && c.storeys >= 7);
+        Yard y(id);
+        build(y, 0, all - 1, true);
+        // from the ground to the highest floor on the inside
+        std::vector<const Slot*> flights;
+        for (const Slot& a : c.slots) if (a.kind == Kind::PanelStairs && int(flights.size()) == a.storey) flights.push_back(&a);
+        CHECK(int(flights.size()) == c.storeys - 1);
+        const glm::vec3 foot = flights[0]->pos + yaw_quat(flights[0]->yaw) * glm::vec3(-0.6f, -STAIRS_MIDDLE, 0.86f);
+        y.stand(foot, 0.0f);
+        for (const Slot* flight : flights) CHECK(climb(y, *flight, true));
+        CHECK(y.s().players[0].pos.y > c.site.y + float(c.storeys - 1) * STOREY);
+
+        Sim again;
+        Playthrough info;
+        CHECK(save_read(&again, save_write(y.sim, {"x", 1, 0.0}), &info) && info.name == "x");
+        CHECK(again.state.contract.id == id && again.state.slots.size() == c.slots.size());
+        for (int i = 0; i < all - 1; i++) CHECK(again.state.slots[size_t(i)].prop && again.state.slots[size_t(i)].mortared);
+        sim_destroy(&again);
+
+        // hours go by, and the clock still counts every second
+        y.s().contract.time = 50000.0f;
+        y.run(5.0f);
+        CHECK(std::fabs(y.s().contract.time - 50005.0f) < 0.3f);
+        const int before = y.s().ledger.bulbles;
+        build(y, all - 1, all, true);
+        light_up(y);
+        y.run(0.1f);
+        CHECK(y.s().contract.done && y.s().ledger.bulbles > before + 100000);
+        // CON-03: a day of work is not lost for ten minutes
+        ContractState late;
+        late.quality = 0.9f;
+        late.time = c.deadline + 600.0f;
+        score(c, &late);
+        CHECK(late.stars == 2 && late.pay > c.base_pay / 2 && late.pay < c.base_pay * 14 / 10);
     }
 
     // --- electricity (ELE) ------------------------------------------------------------------------
@@ -3778,7 +3825,7 @@ int main(int argc, char** argv) {
     const struct { const char* name; void (*run)(); } tests[] = {
         // the slow ones first, so that every part gets one of them
         T(test_worlds_are_driven), T(test_smoking_too_much), T(test_vehicles_wait_at_the_container), T(test_worlds), T(test_generated_contracts), T(test_full_contract_with_the_crane), T(test_full_fleets), T(test_power_places),
-        T(test_molding), T(test_deaths), T(test_driving), T(test_crane),
+        T(test_a_gigantic_house), T(test_molding), T(test_deaths), T(test_driving), T(test_crane),
         T(test_mixing), T(test_small_mixer), T(test_where_the_mixer_waits), T(test_digger_and_truck), T(test_mobile_crane), T(test_boom_clears_the_cab), T(test_ultra_heavy_crane), T(test_contracts_and_scoring),
         T(test_crane_drags_what_it_hooks_at_one_side), T(test_walk_and_jump), T(test_respawn), T(test_grab_carry_throw),
         T(test_things_hang_from_where_they_are_held), T(test_panel_needs_two), T(test_dispenser_and_scrap), T(test_debris_container), T(test_tool_rack), T(test_cigarettes), T(test_everything_waits_on_the_lot), T(test_site_fence),

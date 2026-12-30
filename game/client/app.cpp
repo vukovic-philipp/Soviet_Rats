@@ -56,7 +56,7 @@ namespace rats::client {
                     if (shot != name) continue;
                     sim.state.desk.user = 0;
                     sim.state.desk.page = page;
-                    sim.state.desk.contract = page == DeskPage::Contracts ? offer(book.board, Category::Medium, 1) : page == DeskPage::Paper ? 15 : 11;
+                    sim.state.desk.contract = page == DeskPage::Contracts ? offer(5, Category::Gigantic, 3) : page == DeskPage::Paper ? offer(5, Category::Gigantic, 2) : 11;
                 }
                 book.owned = {2, 1, 1, 0, 1};
                 if (shot == "packing" || shot == "machines") {

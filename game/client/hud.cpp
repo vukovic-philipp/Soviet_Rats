@@ -23,7 +23,17 @@ namespace rats::client {
 
         std::string clock_text(float seconds) {
             const int s = int(std::fabs(seconds));
-            return format("%d:%02d", s / 60, s % 60);
+            return s < 3600 ? format("%d:%02d", s / 60, s % 60) : format("%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60);
+        }
+
+        // A deadline: nobody wants to read 1254 minutes.
+        std::string deadline_text(const Contract& c) {
+            const int minutes = int(c.deadline / 60);
+            return minutes < 120 ? trn(minutes, "%d minute", "%d minutes") : format(tr("%d h %d min"), minutes / 60, minutes % 60);
+        }
+
+        std::string floors_text(const Contract& c) {
+            return trn(c.storeys, "%d floor", "%d floors") + (arm_needed(c) > tune::BOOM_MAX ? std::string(" (") + tr("an ordinary crane does not reach the top") + ")" : "");
         }
 
         // "2 walls, 1 door", counted by kind of panel
@@ -333,9 +343,9 @@ namespace rats::client {
 
         const glm::vec4 PHOSPHOR{0.45f, 1.0f, 0.55f, 1}, DIM{0.25f, 0.62f, 0.33f, 1}, TUBE{0.02f, 0.09f, 0.04f, 1};
 
-        std::string plan_text(const Contract& c) {
+        std::string plan_text(const Contract& c, int from = 0, int to = PART_KINDS) {
             int n[PART_KINDS] = {};
-            for (const Slot& slot : c.slots) n[part_index(slot.kind)]++;
+            for (const Slot& slot : c.slots) if (const int i = part_index(slot.kind); i >= from && i < to) n[i]++;
             return parts_text(n);
         }
 
@@ -430,13 +440,14 @@ namespace rats::client {
             const auto fact = [&](const char* key, const std::string& value) {
                 ui.text_in(tube.left, line_y, 15 * tube.u, 0.5f * tube.t, DIM, key);
                 ui.text_in(tube.left + 16 * tube.u, line_y, tube.right - tube.left - 16 * tube.u, 0.5f * tube.t, PHOSPHOR, value);
-                line_y += 6 * tube.u;
+                line_y += (arm_needed(c) > tune::BOOM_MAX ? 5.0f : 6.0f) * tube.u;
             };
             fact(tr("Place"), place_of(c));
             fact(tr("Building"), trn(c.storeys, "%d floor", "%d floors") + ", " + trn(int(c.slots.size()), "%d panel", "%d panels") + ": " + plan_text(c));
-            fact(tr("Pay"), c.deadline > 0 ? format(tr("%s in %s"), trn(c.base_pay, "%d bulble", "%d bulbles").c_str(), trn(int(c.deadline / 60), "%d minute", "%d minutes").c_str())
+            fact(tr("Pay"), c.deadline > 0 ? format(tr("%s in %s"), trn(c.base_pay, "%d bulble", "%d bulbles").c_str(), deadline_text(c).c_str())
                                         : std::string(tr("none, but no deadline either")));
             fact(tr("Supplied"), format(tr("room for %s, hope"), trn(c.molds, "%d mold", "%d molds").c_str()));
+            if (arm_needed(c) > tune::BOOM_MAX) fact(tr("Note"), tr("an ordinary crane does not reach the top"));
             tube.keys(tr("W/S contract   A/D category   [E] take the paper   [RMB] back"));
         }
 
@@ -669,7 +680,8 @@ namespace rats::client {
             ui.at(ui.w / 2, y + 54 * k, w - 2 * m, 0.48f, FADED, format(tr("CONTRACT No. %d   -   category: %s"), c.number ? c.number : by_hand(s.desk.contract) + 1, tr(category_name(c.category))), Face::Body, Side::Middle);
             ui.at(ui.w / 2, y + 86 * k, w - 2 * m, 0.88f, RED, title_of(c), Face::Poster, Side::Middle);
             ui.paragraph(x + m, y + 114 * k, w - 2 * m, 3, 0.5f, INK, telegram_of(c));
-            const float step = (c.lamps.empty() ? 34 : 30) * k;
+            const bool stairs = has_stairs(c);
+            const float step = (stairs ? c.lamps.empty() ? 30 : 27 : c.lamps.empty() ? 34 : 30) * k;
             float line = y + 188 * k;
             const auto row = [&](const char* key, const std::string& value) {
                 ui.at(x + m, line, 122 * k, 0.5f, FADED, key);
@@ -678,11 +690,12 @@ namespace rats::client {
                 ui.rect(x + m, line - step / 2, w - 2 * m, k, faded(INK, 0.16f));
             };
             row(tr("Place"), place_of(c));
-            row(tr("Building"), trn(c.storeys, "%d floor", "%d floors"));
-            row(tr("Panels"), plan_text(c));
+            row(tr("Building"), floors_text(c));
+            row(tr("Panels"), plan_text(c, 0, stairs ? 3 : PART_KINDS));
+            if (stairs) row("", plan_text(c, 3));                    // too much for one line
             row(tr("Concrete"), trn(int(c.slots.size()) * tune::BUCKETS_PER_PANEL, "%d bucket", "%d buckets"));
             if (!c.lamps.empty()) row(tr("Light"), trn(int(c.lamps.size()), "%d lamp", "%d lamps"));
-            row(tr("Deadline"), c.deadline > 0 ? format(tr("%s minutes"), clock_text(c.deadline).c_str()) : std::string(tr("none")));
+            row(tr("Deadline"), c.deadline > 0 ? deadline_text(c) : std::string(tr("none")));
             row(tr("Quality"), c.deadline > 0 ? format(tr("at least %d%%"), int(std::lround(c.min_quality * 100))) : std::string(tr("as you like")));
             row(tr("Pay"), c.deadline > 0 ? trn(c.base_pay, "%d bulble", "%d bulbles") : std::string(tr("fresh air")));
             const float foot = y + h - 92 * k, sign_x = x + w - m - 200 * k;

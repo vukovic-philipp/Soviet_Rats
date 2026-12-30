@@ -702,7 +702,8 @@ namespace rats {
             ContractState& st = sim->state.contract;
             const Contract& c = contract_of(sim->state);
             if (st.done) { st.home = std::max(0.0f, st.home - DT); return; }
-            st.time += DT;
+            if (st.time < 4096.0f) st.time += DT;
+            else if ((sim->clock += DT) >= 0.25f) { st.time += 0.25f; sim->clock -= 0.25f; }      // hours later a float has no room for a sixtieth of a second
             int placed = 0;
             bool complete = !c.slots.empty();
             float quality = 0.0f;

@@ -53,6 +53,7 @@ namespace rats {
         PlayerRuntime players[tune::MAX_PLAYERS];
         VehicleRuntime vehicles[tune::VEHICLES];
         uint16_t next_id = 1;
+        float clock = 0.0f;                     // part of a second a long contract has not counted yet
     };
 
     bool sim_create(Sim* sim, int level, const Loadout& loadout = Loadout{});      // a contract's site, or BUREAU

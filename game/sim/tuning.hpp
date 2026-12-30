@@ -72,7 +72,7 @@ namespace rats::tune {
 
     constexpr float SNAP_DIST = 0.6f, SNAP_ANGLE_DEG = 20.0f;
     constexpr float STAIRS_DROP = 2.1f;               // ASM-14: stairs find their slot from this much higher up as well: the top of the walls around it
-    constexpr float LATE_PENALTY_PER_MIN = 0.1f;
+    constexpr float LATE_PENALTY_PER_MIN = 0.1f, LATE_SHARE = 0.01f;     // or per this share of the deadline, if that is longer
 
     // ASM-07: energy (J) of a blow that shakes a standing part out of its slot. A panel at 1.35 / 2.4 / 3.2 m/s.
     constexpr float BREAK_LOOSE = 110.0f, BREAK_LOADED = 350.0f, BREAK_MORTARED = 600.0f;

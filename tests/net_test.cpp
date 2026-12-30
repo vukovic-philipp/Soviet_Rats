@@ -272,6 +272,31 @@ namespace {
         }
     }
 
+    void test_a_gigantic_house_travels() {   // NET-12, NET-10, CON-07
+        int id = 0;
+        for (uint32_t board = 1; board <= 20; board++)
+            if (const int next = offer(board, Category::Gigantic, 3); !id || contract_at(next).slots.size() > contract_at(id).slots.size()) id = next;
+        const Contract& plan = contract_at(id);
+        Game g;
+        CHECK(sim_load(&g.sim, id));
+        for (size_t i = 0; i < plan.slots.size(); i++) CHECK(sim_place_panel(&g.sim, sim_spawn_prop(&g.sim, plan.slots[i].kind, plan.slots[i].pos), int(i)));
+        CHECK(g.join(0));
+        g.run(40);
+        const Client& c = g.clients[0];
+        CHECK(plan.slots.size() > 700 && c.state.contract.id == id && c.state.slots.size() == plan.slots.size() && c.state.props.size() == g.sim.state.props.size());
+        std::vector<uint8_t> packet;
+        write_state(&packet, g.sim.state, 1, 1);
+        CHECK(packet.size() < 8000);                                        // 1064 panels take 4 bytes each
+        write_state(&packet, g.sim.state, 1, 1, c.building.revision);
+        CHECK(packet.size() < 2000);
+        Predictor p;
+        CHECK(predictor_create(&p, c.state.players[1].pos, id));
+        predictor_sync(&p, c.state);
+        for (int i = 0; i < 20; i++) { g.run(1); predictor_sync(&p, c.state); predictor_step(&p, c.state, 1, g.input[0], g.seq); }
+        CHECK(glm::distance(p.position, g.sim.state.players[1].pos) < 0.3f);
+        predictor_destroy(&p);
+    }
+
     void test_prediction_follows_the_host() {   // NET-05
         Game g;
         CHECK(g.join(0));
@@ -542,6 +567,7 @@ int main() {
     test_guests_follow_to_the_site();
     test_wire_rejects_damage();
     test_buildings_travel_once();
+    test_a_gigantic_house_travels();
     test_prediction_follows_the_host();
     test_addresses();
     test_big_snapshots_arrive_in_parts();

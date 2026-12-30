@@ -277,6 +277,7 @@ namespace rats {
     // ASM-09: one module per storey rats have to climb, at the east end of the building. None if it has stairs of its own.
     std::vector<glm::vec3> scaffold_modules(const Contract& c);
     bool has_stairs(const Contract& c);         // ASM-14
+    float arm_needed(const Contract& c);        // how long a boom sets every part from above, 3 m from the north or south front
     bool slot_open(const Contract& c, const std::vector<SlotState>& slots, int index);
     int next_slot(const Contract& c, int index, glm::vec3 along);   // the same kind of slot one step further, or -1
     std::vector<int> carriers(const Contract& c, int index);   // the slots this one physically rests on

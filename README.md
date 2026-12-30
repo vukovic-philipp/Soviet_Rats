@@ -59,7 +59,10 @@ You start in the bureau, a locked container with a desk and an old computer. Pre
 
 - **Small:** a bus stop or a single room.
 - **Medium:** one or two floors.
-- **Large:** four or five floors, 36 to 65 panels. Bring friends.
+- **Large:** three to five floors, 34 to 135 panels. Bring friends.
+- **Gigantic:** five to eight floors, up to 8 x 5 rooms on each. Hundreds of panels, many evenings, and a crane with a long arm.
+
+Houses with several floors have their stairs inside. Cast a flight of stairs and put it in first, then the walls around it, then the stairwell slab on top.
 
 Contracts take you to the Onion Meadows, the Far North or the Dry Steppe, each with a small base to work from.
 Sometimes the building site is somewhere else: then the container, materials and molds are on the parking lot where you start, and

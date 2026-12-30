@@ -256,6 +256,16 @@ namespace rats {
         return std::any_of(c.slots.begin(), c.slots.end(), [](const Slot& slot) { return slot.kind == Kind::PanelStairs; });
     }
 
+    float arm_needed(const Contract& c) {
+        float north = 1e9f, south = -1e9f, most = 0.0f;
+        for (const Slot& a : c.slots) { north = std::min(north, a.pos.z); south = std::max(south, a.pos.z); }
+        for (const Slot& a : c.slots) {
+            const float up = a.pos.y - c.site.y + 2.4f - BOOM_PIVOT.y, out = std::min(a.pos.z - north, south - a.pos.z) + 3.0f;
+            most = std::max(most, std::sqrt(up * up + out * out));
+        }
+        return most;
+    }
+
     std::vector<glm::vec3> scaffold_modules(const Contract& c) {
         std::vector<glm::vec3> out;
         if (has_stairs(c)) return out;

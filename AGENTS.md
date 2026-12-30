@@ -79,7 +79,7 @@ Look at a screenshot after any change to rendering, HUD or assets.
 - The index of a vehicle is its parking place, not its kind: ask `Vehicle::kind`, and expect several of a kind.
 - A vehicle may be absent (`Vehicle::model == 0`): skip it. Its abilities come from `boom_max(v)`, `drum_capacity(v)`, ..., not from `tune::`.
 - Move held or hanging things only through `apply_pulls`; do not set their velocity (only `damage.cpp` does, for a load that broke through).
-- Panel openings are defined twice and must match: `prop_shape` (rules.cpp) and `panels()` (make_assets.py).
+- Panel openings are defined twice and must match: `prop_shape` (rules.cpp) and `panels()` (make_assets.py); the same goes for the stairs and the stairwell (`art/site/stairs.blend`).
 - Blender is the main source of models (ART-05). If Blender is available, on the command line or through its MCP server, make new
   and reworked models there and save them under `art/`; take a model's code out of `make_assets.py` when it moves. Never edit a `.glb`.
 - In a `.blend`, each empty without a parent is one model: its name is the `.glb`, its origin and axes are the model's (forward is Blender's +Y),

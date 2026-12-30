@@ -635,7 +635,8 @@ namespace rats {
         int stars = 0;
         if (good) stars = 1 + (st->quality >= std::min(0.95f, c.min_quality + 0.25f) ? 1 : 0) + (on_time ? 1 : 0);
         st->stars = uint8_t(stars);
-        const float late_minutes = on_time ? 0.0f : std::ceil((st->time - c.deadline) / 60.0f);
+        // a minute, or a hundredth of a deadline that is hours away
+        const float late_minutes = on_time ? 0.0f : std::ceil((st->time - c.deadline) / std::max(60.0f, c.deadline * LATE_SHARE));
         const float funerals = std::min(FUNERAL_MAX, float(st->deaths) * FUNERAL_COST);
         const float factor = (1.0f - funerals) * std::max(0.0f, 1.0f - late_minutes * LATE_PENALTY_PER_MIN) * (0.5f + st->quality);
         st->pay = int32_t(std::lround(float(c.base_pay) * factor * (good ? 1.0f : 0.5f)));
