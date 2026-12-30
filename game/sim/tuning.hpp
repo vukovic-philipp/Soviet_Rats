@@ -71,6 +71,7 @@ namespace rats::tune {
     constexpr int   MAX_CANALS = 32;
 
     constexpr float SNAP_DIST = 0.6f, SNAP_ANGLE_DEG = 20.0f;
+    constexpr float STAIRS_DROP = 2.1f;               // ASM-14: stairs find their slot from this much higher up as well: the top of the walls around it
     constexpr float LATE_PENALTY_PER_MIN = 0.1f;
 
     // ASM-07: energy (J) of a blow that shakes a standing part out of its slot. A panel at 1.35 / 2.4 / 3.2 m/s.

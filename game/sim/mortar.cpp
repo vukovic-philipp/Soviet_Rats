@@ -15,6 +15,11 @@ namespace rats {
             for (int wall : carriers(c, slot)) out.push_back({c.slots[size_t(wall)].pos.x, at.pos.y, c.slots[size_t(wall)].pos.z});
             return out;
         }
+        if (at.kind == Kind::PanelStairs) {                             // the first step, and the half landing at the walls
+            for (const glm::vec3& p : {glm::vec3(-0.6f, 0.1f - STAIRS_MIDDLE, 0.56f), glm::vec3(-1.12f, LANDING - STAIRS_MIDDLE, -1.1f), glm::vec3(1.12f, LANDING - STAIRS_MIDDLE, -1.1f)})
+                out.push_back(at.pos + yaw_quat(at.yaw) * p);
+            return out;
+        }
         // the end where a wide wall goes on into its other half has no joint
         const Prop* panel = find_prop(s, s.slots[size_t(slot)].prop);
         const glm::quat rot = yaw_quat(at.yaw);

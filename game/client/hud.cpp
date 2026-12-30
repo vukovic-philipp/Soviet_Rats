@@ -27,11 +27,12 @@ namespace rats::client {
         }
 
         // "2 walls, 1 door", counted by kind of panel
-        std::string parts_text(const int (&n)[4]) {
-            const std::string parts[4] = {trn(n[0], "%d wall", "%d walls"), trn(n[1], "%d window", "%d windows"),
-                                          trn(n[2], "%d door", "%d doors"), trn(n[3], "%d slab", "%d slabs")};
+        std::string parts_text(const int (&n)[PART_KINDS]) {
+            const std::string parts[PART_KINDS] = {trn(n[0], "%d wall", "%d walls"), trn(n[1], "%d window", "%d windows"),
+                                          trn(n[2], "%d door", "%d doors"), trn(n[3], "%d slab", "%d slabs"),
+                                                   trn(n[4], "%d flight of stairs", "%d flights of stairs"), trn(n[5], "%d stairwell", "%d stairwells")};
             std::string out;
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < PART_KINDS; i++)
                 if (n[i]) out += (out.empty() ? "" : ", ") + parts[i];
             return out;
         }
@@ -65,6 +66,16 @@ namespace rats::client {
                 lozenge(edge, size * 0.14f, INK);
                 lozenge(edge, 0, INK);
                 lozenge(0, 0, c);
+                if (kind == Kind::PanelWell) {                          // the hole
+                    const float hx = x - size * 0.06f, hy = y - size * 0.05f;
+                    ui.poly({{hx, hy - size * 0.17f}, {hx + size * 0.3f, hy}, {hx, hy + size * 0.17f}, {hx - size * 0.3f, hy}}, INK);
+                }
+                return;
+            }
+            if (kind == Kind::PanelStairs) {                            // three steps, from the side
+                const float s = size / 3, low = y + size / 2, left = x - size / 2;
+                for (int i = 0; i < 3; i++) ui.box(left + s * float(i) - edge, low - s * float(i + 1) - edge, s + 2 * edge, s * float(i + 1) + 2 * edge, 2 * ui.k, INK);
+                for (int i = 0; i < 3; i++) ui.rect(left + s * float(i), low - s * float(i + 1), s + 0.5f * ui.k, s * float(i + 1), c);
                 return;
             }
             const float half = size / 2;
@@ -86,9 +97,9 @@ namespace rats::client {
         void order_slip(Ui& ui, const GameState& s) {
             const Contract& c = contract_of(s);
             const float k = ui.k, x = 18 * k, y = 18 * k, w = 340 * k, m = 14 * k;
-            int left[4] = {}, all[4] = {}, loose = 0, missing = 0, kinds = 0;
+            int left[PART_KINDS] = {}, all[PART_KINDS] = {}, loose = 0, missing = 0, kinds = 0;
             for (size_t i = 0; i < c.slots.size() && i < s.slots.size(); i++) {
-                const int kind = int(c.slots[i].kind) - int(Kind::PanelWall);
+                const int kind = part_index(c.slots[i].kind);
                 all[kind]++;
                 if (!s.slots[i].prop) { left[kind]++; missing++; }
                 else if (!s.slots[i].mortared) loose++;
@@ -96,7 +107,8 @@ namespace rats::client {
             for (int n : all) kinds += n > 0;
             const std::string telegram = ui.wrap(telegram_of(c), 0.44f, w - 2 * m);
             const float lines = 1.0f + float(std::count(telegram.begin(), telegram.end(), '\n'));
-            const float chips = y + (44 + lines * 14.1f + 12) * k;
+            const int across = kinds > 4 ? (kinds + 1) / 2 : std::max(kinds, 1);          // two rows if there are stairs as well
+            const float first = y + (44 + lines * 14.1f + 12) * k, chips = first + (kinds > across ? 52 * k : 0.0f);
             const int lamps = int(c.lamps.size()), lit = lamps_lit(s);
             const bool note = loose || !missing;
             const float bulbs = chips + (note ? 82 : 62) * k, below = chips + ((note ? 80 : 58) + (lamps ? 20 : 0)) * k, height = below + 44 * k - y;
@@ -111,16 +123,17 @@ namespace rats::client {
             ui.text(x + m, y + 44 * k, 0.44f, FADED, telegram);
 
             // what is up and what is planned, one chip for every kind of panel
-            const float chip = (w - 2 * m - float(kinds - 1) * 6 * k) / float(std::max(kinds, 1));
-            float cx = x + m;
-            for (int i = 0; i < 4; i++) {
+            const float chip = (w - 2 * m - float(across - 1) * 6 * k) / float(across);
+            float cx = x + m, cy = first;
+            for (int i = 0, n = 0; i < PART_KINDS; i++) {
                 if (!all[i]) continue;
+                if (n++ == across) { cx = x + m; cy = chips; }
                 const bool ready = left[i] == 0;
-                ui.box(cx, chips, chip, 46 * k, 5 * k, ready ? faded(GREEN, 0.28f) : faded(INK, 0.08f));
+                ui.box(cx, cy, chip, 46 * k, 5 * k, ready ? faded(GREEN, 0.28f) : faded(INK, 0.08f));
                 const float middle = cx + chip / 2;
-                panel_icon(ui, Kind(int(Kind::PanelWall) + i), middle - 17 * k, chips + 23 * k, 24 * k, ready ? glm::vec4(0.66f, 0.8f, 0.58f, 1) : glm::vec4(0.76f, 0.73f, 0.67f, 1));
-                if (ready) ui.tick(middle + 18 * k, chips + 23 * k, 18 * k, GREEN);
-                else ui.at(middle + 2 * k, chips + 23 * k, chip / 2 - 5 * k, 0.55f, INK, format("%d/%d", all[i] - left[i], all[i]), Face::Poster);
+                panel_icon(ui, part_kind(i), middle - 17 * k, cy + 23 * k, 24 * k, ready ? glm::vec4(0.66f, 0.8f, 0.58f, 1) : glm::vec4(0.76f, 0.73f, 0.67f, 1));
+                if (ready) ui.tick(middle + 18 * k, cy + 23 * k, 18 * k, GREEN);
+                else ui.at(middle + 2 * k, cy + 23 * k, chip / 2 - 5 * k, 0.55f, INK, format("%d/%d", all[i] - left[i], all[i]), Face::Poster);
                 cx += chip + 6 * k;
             }
             if (loose) ui.at(x + m, chips + 62 * k, w - 2 * m, 0.5f, RED, format(tr("Loose panels to mortar: %d"), loose), Face::Poster);
@@ -321,8 +334,8 @@ namespace rats::client {
         const glm::vec4 PHOSPHOR{0.45f, 1.0f, 0.55f, 1}, DIM{0.25f, 0.62f, 0.33f, 1}, TUBE{0.02f, 0.09f, 0.04f, 1};
 
         std::string plan_text(const Contract& c) {
-            int n[4] = {};
-            for (const Slot& slot : c.slots) n[int(slot.kind) - int(Kind::PanelWall)]++;
+            int n[PART_KINDS] = {};
+            for (const Slot& slot : c.slots) n[part_index(slot.kind)]++;
             return parts_text(n);
         }
 

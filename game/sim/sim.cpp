@@ -410,9 +410,10 @@ namespace rats {
             const Kind kind = m.type;
             const float quality = glm::clamp(m.mix * 0.8f + m.tamp - (m.rebar ? 0.0f : REBAR_PENALTY), 0.0f, 1.0f);
             // The tipping table stands walls up beside the mold. Slabs, and walls that have no room there
-            // (the mold is on a truck, or something is in the way), come out lying flat above it.
+            // (the mold is on a truck, or something is in the way), come out lying flat above it. Stairs always stand.
             const Prop base = *find_prop(sim->state, m.prop);
-            const glm::vec3 beside = base.pos + base.rot * glm::vec3(1.75f, 0.0f, 0.0f);
+            const bool stairs = kind == Kind::PanelStairs;
+            const glm::vec3 beside = base.pos + base.rot * glm::vec3(stairs ? 2.75f : 1.75f, 0.0f, 0.0f);
             const float ground = ground_at(sim, beside.x, beside.z);
             const glm::vec3 along = base.rot * glm::vec3(0, 0, is_wide(kind) ? PANEL_PITCH / 2 : 0.0f);
             bool room = !is_slab(kind) && std::fabs(base.pos.y - ground) < 0.4f && (base.rot * Y_AXIS).y > 0.95f;
@@ -421,14 +422,14 @@ namespace rats {
                 for (int k = 0; k < VEHICLES; k++) {
                     if (!sim->state.vehicles[k].model) continue;
                     const glm::vec3 near = vehicle_closest(sim->state.vehicles[k], at + glm::vec3(0, 1, 0));
-                    room = room && glm::length(glm::vec2(near.x - at.x, near.z - at.z)) > 1.3f;
+                    room = room && glm::length(glm::vec2(near.x - at.x, near.z - at.z)) > (stairs ? 1.8f : 1.3f);
                 }
                 for (const Prop& p : sim->state.props)
-                    if (is_heavy(p.kind) && p.id != base.id) room = room && glm::distance(p.pos, at) > (is_wide(p.kind) ? 3.0f : 1.8f);
+                    if (is_heavy(p.kind) && p.id != base.id) room = room && glm::distance(p.pos, at) > (is_wide(p.kind) ? 3.0f : 1.8f) + (stairs ? 0.8f : 0.0f);
             }
             const float yaw = std::atan2((base.rot * glm::vec3(0, 0, 1)).z, (base.rot * glm::vec3(0, 0, 1)).x);
             const glm::vec3 pos = room ? glm::vec3(beside.x, ground + PANEL_H / 2 + 0.03f, beside.z)
-                                       : base.pos + base.rot * glm::vec3(0, 0.62f, 0);
+                                       : base.pos + base.rot * glm::vec3(0, stairs ? 0.45f + STAIRS_MIDDLE : 0.62f, 0);
             const uint16_t id = sim_spawn_prop(sim, kind, pos, room ? yaw_quat(yaw) : base.rot * cast_pose(kind));
             find_prop(sim->state, id)->quality = quality;
             const Kind type = m.type;
@@ -463,7 +464,7 @@ namespace rats {
                 case Act::Drive: vehicle_enter(sim, player, it.index); break;
                 case Act::MoldType: {
                     Mold& m = sim->state.molds[it.index];
-                    m.type = m.type == Kind::PanelSlab ? Kind::PanelWall : m.type == Kind::PanelSlab2 ? Kind::PanelWall2 : Kind(int(m.type) + 1);
+                    m.type = next_cast(m.type);
                     emit(sim, Sound::Click, mold_at(sim, it.index));
                     break;
                 }

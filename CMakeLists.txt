@@ -217,8 +217,8 @@ if (BUILD_TESTING)
         add_executable(sim_test tests/sim_test.cpp)
         target_link_libraries(sim_test PRIVATE rats_sim)
         target_compile_definitions(sim_test PRIVATE RATS_ASSETS="${CMAKE_SOURCE_DIR}/assets")
-        foreach (part RANGE 3)   # side by side with ctest -j
-            add_test(NAME sim_test_${part} COMMAND sim_test ${part} 4)
+        foreach (part RANGE 7)   # side by side with ctest -j
+            add_test(NAME sim_test_${part} COMMAND sim_test ${part} 8)
         endforeach ()
         add_executable(lang_test tests/lang_test.cpp)
         target_link_libraries(lang_test PRIVATE rats_sim rats_text)

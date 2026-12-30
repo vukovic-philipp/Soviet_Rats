@@ -35,7 +35,7 @@ namespace rats::client {
         bool upnp = true;              // ask the router to let friends in
         std::string screenshot;        // render a staged scene to this BMP and quit
         std::string view = "yard";     // menu | yard | site | crane | eyes | cab | seat | haul | truck | cargo | mold | river | hill | dacha | grave | invite | beacon | road
-                                       // rats | bureau | computer | paper | tundra | steppe | large | climb | crash | container | sound | rack | settings | game | picture | keys | language | controls
+                                       // rats | bureau | computer | paper | stairs | tundra | steppe | large | climb | crash | container | sound | rack | settings | game | picture | keys | language | controls
                                        // signed | inspection | obituary | play | new | load | slot | join | contracts | packing | machines | pool | shop | wide
                                        // map | lot | away | on_the_road | around (a generated world, see land and seed)
         Land land = Land::Count;       // --land, --seed: a site in a generated world, for a look around

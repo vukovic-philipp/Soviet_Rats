@@ -166,6 +166,24 @@ namespace rats {
                         {{0, 0.31f, -1.37f}, {1.32f, 0.09f, 0.05f}}, {{0, 0.31f, 1.37f}, {1.32f, 0.09f, 0.05f}},
                         {{-1.6f, 0.15f, 0}, {0.18f, 0.15f, 0.8f}}, {{-1.6f, 0.55f, 0.45f}, {0.15f, 0.25f, 0.15f}}};
             case Kind::PanelSlab: return {{{0, 0, 0}, {SLAB_W / 2, SLAB_T / 2, SLAB_W / 2}}};
+            case Kind::PanelStairs: {                          // up on the left, half landing on two posts, back on the right
+                std::vector<BoxPart> out;
+                const auto step = [&](float x, float z, float top) {
+                    const float low = std::max(0.0f, top - 0.42f);
+                    out.push_back({{x, (top + low) / 2 - STAIRS_MIDDLE, z}, {0.56f, (top - low) / 2, 0.14f}});
+                };
+                for (int i = 1; i <= 4; i++) {
+                    step(-0.61f, 0.55f - STAIR_RUN * (float(i) - 0.5f), STAIR_RISE * float(i));
+                    step(0.61f, -0.55f + STAIR_RUN * (float(i) - 0.5f), LANDING + STAIR_RISE * float(i));
+                }
+                out.push_back({{0, LANDING - 0.125f - STAIRS_MIDDLE, -0.855f}, {1.17f, 0.125f, 0.345f}});
+                for (float x : {-1.09f, 1.09f}) out.push_back({{x, 0.44f - STAIRS_MIDDLE, -1.11f}, {0.08f, 0.44f, 0.08f}});
+                return out;
+            }
+            case Kind::PanelWell:                              // the strip in front of the stairs, thin rims, a pad in both back corners
+                return {{{0, 0, 0.91f}, {SLAB_W / 2, SLAB_T / 2, 0.41f}}, {{0, 0, -1.26f}, {SLAB_W / 2, SLAB_T / 2, 0.06f}},
+                        {{-1.26f, 0, -0.35f}, {0.06f, SLAB_T / 2, 0.87f}}, {{1.26f, 0, -0.35f}, {0.06f, SLAB_T / 2, 0.87f}},
+                        {{-1.11f, 0, -1.11f}, {0.1f, SLAB_T / 2, 0.1f}}, {{1.11f, 0, -1.11f}, {0.1f, SLAB_T / 2, 0.1f}}};
             case Kind::PanelSlab2: return {{{0, 0, 0}, {SLAB_W, SLAB_T / 2, SLAB_W / 2}}};
             case Kind::PanelWall2: return {{{0, 0, 0}, {WIDE_W / 2, hh, ht}}};
             case Kind::PanelDoor2:                             // two ordinary ones and the pillar between them
@@ -204,6 +222,8 @@ namespace rats {
     }
 
     glm::vec3 prop_half_extents(Kind k) {
+        if (k == Kind::PanelStairs) return {1.17f, STAIRS_MIDDLE, 1.2f};
+        if (k == Kind::PanelWell) return prop_half_extents(Kind::PanelSlab);
         if (is_panel(k) && !is_slab(k)) return {(is_wide(k) ? WIDE_W : PANEL_W) / 2, PANEL_H / 2, PANEL_T / 2};
         const BoxPart p = prop_shape(k)[0];
         return p.half + glm::abs(p.center);
@@ -212,7 +232,7 @@ namespace rats {
     const char* prop_model(Kind k) {
         static const char* names[] = {"sack", "sand", "gravel", "rebar", "bucket", "trowel",
                                       "panel_wall", "panel_window", "panel_door", "panel_slab",
-                                      "panel_wall2", "panel_window2", "panel_door2", "panel_slab2", "mold", "mold2", "mortar_tub", "site_lamp", "cable_plug", "drill", "mixer"};
+                                      "panel_wall2", "panel_window2", "panel_door2", "panel_slab2", "panel_stairs", "panel_well", "mold", "mold2", "mortar_tub", "site_lamp", "cable_plug", "drill", "mixer"};
         return k < Kind::Count ? names[int(k)] : "sack";
     }
 
@@ -244,7 +264,7 @@ namespace rats {
     const char* kind_name(Kind k) {
         static const char* names[] = {"cement sack", "sand", "gravel", "rebar", "bucket", "trowel",
                                       "wall panel", "window panel", "door panel", "floor slab",
-                                      "wide wall", "double window", "double door", "wide slab", "mold", "wide mold", "mortar tub", "lamp", "cable plug", "drill", "small mixer"};
+                                      "wide wall", "double window", "double door", "wide slab", "stairs", "stairwell", "mold", "wide mold", "mortar tub", "lamp", "cable plug", "drill", "small mixer"};
         return k < Kind::Count ? names[int(k)] : "thing";
     }
 
@@ -538,6 +558,7 @@ namespace rats {
     }
 
     glm::quat cast_pose(Kind panel) {
+        if (panel == Kind::PanelStairs) return glm::quat(1, 0, 0, 0);      // cast standing up
         const glm::quat along = is_wide(panel) ? yaw_quat(glm::half_pi<float>()) : glm::quat(1, 0, 0, 0);
         return is_slab(panel) ? along : along * glm::angleAxis(-glm::half_pi<float>(), glm::vec3(1, 0, 0));
     }
@@ -548,6 +569,8 @@ namespace rats {
             return {{0, 1.6f, 0}, {1.4f, 0.35f, 0}, {-1.4f, 0.35f, 0}, {0, 0.35f, z}, {0, 0.35f, -z}};
         }
         if (k == Kind::Mixer) return {{0, 1.55f, 0}};
+        if (k == Kind::PanelStairs) return {{0.03f, 1.45f, -0.3f}};              // above its centre of mass
+        if (k == Kind::PanelWell) return {{0, 0.7f, 0.33f}};
         const glm::vec3 h = prop_half_extents(k);
         if (is_slab(k)) return {{0, 0.7f, 0}, {h.x - 0.1f, 0, 0}, {-h.x + 0.1f, 0, 0}, {0, 0, h.z - 0.1f}, {0, 0, -h.z + 0.1f}};
         if (is_panel(k)) return {{0, h.y + 0.3f, 0}, {h.x - 0.1f, h.y - 0.1f, 0}, {-h.x + 0.1f, h.y - 0.1f, 0}};
@@ -584,10 +607,16 @@ namespace rats {
                 }
                 continue;
             }
-            const float d = glm::distance(panel.pos, slot.pos);
+            glm::vec3 off = panel.pos - slot.pos;
+            if (slot.kind == Kind::PanelStairs && off.y > 0.0f) off.y = std::max(0.0f, off.y - STAIRS_DROP);      // a tight shaft: they slide down between the walls
+            const float d = glm::length(off);
             if (d > best_dist) continue;
             const glm::vec3 axis = yaw_quat(slot.yaw) * glm::vec3(1, 0, 0);
-            if (slot.kind == Kind::PanelSlab) {
+            if (has_front(slot.kind)) {
+                // the front has to face the right way; the slab may still lie either face up
+                if ((is_slab(slot.kind) ? std::fabs(up.y) : up.y) < cos_limit) continue;
+                if (glm::dot(panel.rot * glm::vec3(0, 0, 1), yaw_quat(slot.yaw) * glm::vec3(0, 0, 1)) < cos_limit) continue;
+            } else if (slot.kind == Kind::PanelSlab) {
                 // flat, either face up, any quarter turn
                 if (std::fabs(up.y) < cos_limit) continue;
                 if (std::max(std::fabs(side.x), std::fabs(side.z)) < cos_limit) continue;

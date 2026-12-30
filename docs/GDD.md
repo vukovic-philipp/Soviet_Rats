@@ -107,12 +107,12 @@ a kind at a time. Buckets (up to `BUCKETS`) and trowels (up to `TROWELS`) are to
 | PRD-04 | Mix quality = 1 - 0.75 x error, clamped to [0, 1]. The error is the sum over the ingredients of the difference between their share of the batch and their share in the recipe. Below `MIX_MIN_QUALITY` the batch is slop: still usable, caps panel quality. | MUST | H |
 | PRD-05 | A finished batch gives `BUCKETS_PER_BATCH` buckets per `RECIPE_ITEMS` ingredients, at least 1. It leaves through the chute of the truck, into a mold (VEH-04) or into an empty bucket (Use at the chute), or into buckets at the mouth of the small mixer. | MUST | H |
 | PRD-17 | **Small mixer.** The concrete a bureau starts with: one waits on every site, free of charge, without being packed. A thing on wheels like the molds: rats push it, its wheels brake when let go, cranes lift it, the cargo truck hauls it. Its mouth takes up to `MIXER_CAPACITY` ingredients within `MIXER_RADIUS`, from paws or excavator, mixes at `MIXER_SPEED` and fills buckets only; pouring straight into a mold takes a truck. Tipped past `MOLD_SPILL` it loses what is in it; lost in the river it returns empty. The drum turns while it mixes and leans forward when the concrete is ready. | MUST | H (rules), P (looks) |
-| PRD-06 | **Mold.** A thing on casters, not a station: rats push and turn it, its casters brake when let go, cranes lift it, the cargo truck hauls it. Its lever chooses the panel type while it is empty. | MUST | H |
+| PRD-06 | **Mold.** A thing on casters, not a station: rats push and turn it, its casters brake when let go, cranes lift it, the cargo truck hauls it. Its lever chooses the panel type while it is empty: wall, window, door, slab, stairs, stairwell (5.3). | MUST | H |
 | PRD-07 | Drop a rebar bundle into an empty mold to reinforce it. Missing rebar costs `REBAR_PENALTY` quality. | MUST | H |
 | PRD-08 | Pouring: drop a full concrete bucket into the mold, or hold it over the mold. The fill level rises visibly. The empty bucket comes back. | MUST | H |
 | PRD-09 | **Tamping.** While the concrete is wet, rats jumping on it remove air bubbles: `TAMP_PER_JUMP` quality each, up to `TAMP_MAX`. Slop (below `MIX_MIN_QUALITY`) cannot be tamped. Panel quality = 0.8 x mix + tamping - rebar penalty. | MUST | H |
 | PRD-10 | **Curing** takes `CURE_SECONDS` after the mold is full, wherever the mold is. The steam valve on the mold speeds it up while held. | MUST | H |
-| PRD-11 | **Demold.** Using the lever of a cured mold ejects the panel as a heavy dynamic body and empties the mold. Walls stand up beside it; without room there (on a truck, or something in the way) they come out lying flat. | MUST | H |
+| PRD-11 | **Demold.** Using the lever of a cured mold ejects the panel as a heavy dynamic body and empties the mold. Walls stand up beside it; without room there (on a truck, or something in the way) they come out lying flat. Stairs always come out standing: beside it, or on top of it. | MUST | H |
 | PRD-15 | Steam looks like steam: while the valve is open it blows out of nozzles around the mold and from a relief pipe on the boiler, rises, spreads, drifts and fades; it builds up and dies away with the hiss, the valve wheel and the pressure gauge. Curing concrete gives off thin wisps by itself. Steam close to the camera is thinner, so nobody works blind. | SHOULD | P |
 | PRD-16 | The water tap is a standpipe with a brass tap over a basin. It drips, and runs for a moment when a bucket is filled. Its spout points into the yard, never at the fence. | SHOULD | H (direction), P |
 | PRD-12 | Drop a panel or item that is stuck or wrong into the debris container to destroy it (a panel may also lean on it); tools go back to their place instead. Tools and molds lost in the river or off the world return too. Guarantees P3. | MUST | H |
@@ -129,6 +129,8 @@ Module size: width `PANEL_W`, height `PANEL_H`, thickness `PANEL_T`.
 | Window wall | `WINDOW` | 2 | hole for a window |
 | Door wall | `DOOR` | 2 | rats can walk through |
 | Floor / roof slab | `SLAB` | 2 | `SLAB_W` x `SLAB_W` x `SLAB_T`, lies flat, reaches the middle of the walls below |
+| Stairs | `STAIRS` | 2 | 2.34 x 2.0 x 2.4 m, fills a room; ten steps of 0.22 m to the next floor, turning on a half landing (ASM-14) |
+| Stairwell | `STAIRWELL` | 2 | a floor slab with a hole over the stairs (ASM-14) |
 | Wide wall, double window, double door, wide slab | `...2` | 4 | two of the above and the corner between them in one piece, `WIDE_W` long, twice the mass (ASM-10) |
 
 ### 5.4 Assembly
@@ -137,14 +139,15 @@ Module size: width `PANEL_W`, height `PANEL_H`, thickness `PANEL_T`.
 |---|---|---|---|
 | ASM-01 | The building plan is a list of slots (type, position, yaw, storey). Unfilled slots show a translucent ghost. | MUST | H |
 | ASM-02 | A panel of the right type, released within `SNAP_DIST` and `SNAP_ANGLE_DEG` of its slot, snaps in and becomes static. | MUST | H |
-| ASM-03 | A slot is only open when the slots supporting it are filled (slab needs the walls below; upper walls need the slab: in generated buildings the slabs they stand on, in the others the whole floor). | MUST | H |
+| ASM-03 | A slot is only open when the slots supporting it are filled (slab needs the walls below, a stairwell also the stairs under it; upper walls need the slab: in generated buildings the slabs they stand on, in the others the whole floor). | MUST | H |
 | ASM-04 | **Cable and hook** of the cranes (VEH-02, VEH-13). Grab hooks or releases, Rotate steers the load by quarter turns. Loads swing. Everything but hand tools has lifting points: the middle one carries it level, the ones at the edges lift only that side. Rats can guide a hanging load by paw. | MUST | H |
 | ASM-05 | A placed panel is **loose** until mortared: every joint of it needs mortar (ASM-12). | SHOULD | H |
 | ASM-06 | Mortared panels hold unless ASM-07 breaks them. The contract completes when every slot is filled and mortared and every lamp burns (ELE-06); the free yard never does. | MUST | H |
 | ASM-07 | **Crash damage.** Anything not held by paws, above all a load on the crane, that runs into a placed part knocks it out if the energy of the blow, 1/2 m v2 of the speed towards the part, reaches its strength: `BREAK_LOOSE`, `BREAK_LOADED` (loose, but another part rests on it) or `BREAK_MORTARED`. Speed from above counts only `BREAK_FROM_ABOVE`, so that setting a load down is safe. The part becomes an ordinary physical thing again, is pushed over in the direction of the blow, and its mortar is gone. | MUST | H |
 | ASM-08 | **Collapse.** Parts that lose their footing come down too, mortared or not, storey by storey: a slab needs more than half of the walls it lies on, an upper wall needs a slab under it. A fallen part fits into a slot again once somebody has held or hoisted it. | MUST | H |
 | ASM-10 | **Wide parts** replace two separate parts of the same type that stand or lie next to each other in a row. Both slots must be open and empty. The part fills both, holds once the joints of both have mortar (there is none where it goes on in the middle), and knocked out it leaves both. | MUST | H |
-| ASM-09 | Buildings of more than one storey have a scaffold with stairs at the east end, one landing per upper floor, so that rats reach every joint with a trowel. The walls in line with it have doors. In buildings several rooms deep it stands at one of the rows, and doors lead from there into every room. | MUST | H |
+| ASM-14 | **Stairs inside.** A flight of stairs fills one room of a storey: up one side, round a half landing, up the other. The stairwell above it is a slab with a hole; the strip in front of the hole is where one storey's stairs end and the next one's begin. Both have a front and fit their slot only with it the right way round, so Rotate and the tag line of a crane go by it. Stairs stand on the stairwell below, need no walls, and find their slot from up to `STAIRS_DROP` above it: they slide down between walls that stand already. They have joints at the first step and at both ends of the half landing. Without its stairs a stairwell falls like without walls (ASM-08), because new ones could not get in under it. | MUST | H (rules), P (feel) |
+| ASM-09 | Buildings of more than one storey without stairs of their own (ASM-14) have a scaffold with stairs at the east end, one landing per upper floor, so that rats reach every joint with a trowel. The walls in line with it have doors. In buildings several rooms deep it stands at one of the rows, and doors lead from there into every room. | MUST | H |
 
 ### 5.5 Mortar
 
@@ -233,6 +236,7 @@ The ones written by hand. The number is the contract's place in `contracts()` (`
 | 14 | Onion Depot No. 3 | medium | meadow | 2 rooms, no windows: walls and doors in pairs, 2 slabs. Made for the wide mold | 18 min | 0.45 | 3400 |
 | 15 | Reading Room for the Night Shift | small | meadow | 1 room, 1 lamp | 17 min | 0.40 | 1900 |
 | 16 | Substation "Eternal Onion" | medium | steppe | 2 storeys, 2 rooms each, 4 lamps | 36 min | 0.50 | 7200 |
+| 17 | Communal Stairwell Block B | medium | meadow | 2 storeys, a room and a stairwell each (ASM-14), no scaffold | 34 min | 0.50 | 6800 |
 
 ### Playthroughs
 
@@ -510,6 +514,7 @@ Invariants (do not break):
 | DRILL_SECONDS | 1.5 | s |
 | PAY_LAMP / LAMP_SECONDS | 200 / 75 | bulbles / s, per lamp |
 | SNAP_DIST / SNAP_ANGLE_DEG | 0.6 / 20 | m / deg |
+| STAIRS_DROP | 2.1 | m |
 | BREAK_LOOSE / BREAK_LOADED / BREAK_MORTARED | 110 / 350 / 600 | J |
 | BREAK_FROM_ABOVE | 0.35 | of the speed |
 | BREAK_MIN_SPEED | 0.8 | m/s |

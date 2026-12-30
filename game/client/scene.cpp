@@ -12,7 +12,7 @@ namespace rats::client {
         const char* const MODELS[] = {
             "rat", "rat_hat", "rat_arm",
             "sack", "sand", "gravel", "bucket", "bucket_water", "bucket_concrete", "rebar", "trowel",
-            "panel_wall", "panel_door", "panel_window", "panel_slab", "panel_wall2", "panel_door2", "panel_window2", "panel_slab2", "mortar_post",
+            "panel_wall", "panel_door", "panel_window", "panel_slab", "panel_wall2", "panel_door2", "panel_window2", "panel_slab2", "panel_stairs", "panel_well", "mortar_post",
             "power_post", "power_lever", "cable_drum", "lamp_crate", "site_lamp", "lamp_bulb", "cable_plug", "cable_clip", "spark", "drill", "canal_ring", "cable_anchor",
             "mortar_tub", "mortar_dollop", "mortar_splat", "mortar_mark",
             "mixer", "mixer_drum", "mixer_fill", "lever", "truck_drum", "cargo_body", "axle",
@@ -428,6 +428,11 @@ namespace rats::client {
             const Prop* load = find_prop(s, h.attached);
             if (!load || glm::distance(load->pos + load->rot * lift_points(load->kind)[0], h.hook) > 0.25f) return;
             const glm::vec3 half = prop_half_extents(load->kind);
+            if (load->kind == Kind::PanelStairs) {                       // from the eyes on the half landing and the edge of the top step
+                for (const glm::vec3& eye : {glm::vec3(-1.0f, 0.1f, -1.05f), glm::vec3(1.0f, 0.1f, -1.05f), glm::vec3(0.61f, 0.98f, 0.5f), glm::vec3(-0.61f, -0.78f, 0.5f)})
+                    draw_rope(p, h.hook, load->pos + load->rot * eye, 0.8f);
+                return;
+            }
             const float z = is_slab(load->kind) ? half.z * 0.75f : 0.0f;
             for (float a : {-1.0f, 1.0f})
                 for (float b : {-1.0f, 1.0f}) {
@@ -741,7 +746,7 @@ namespace rats::client {
                     fill->tint = {dry, dry, dry, 1.0f};
                 } else {
                     // a faint preview of what the mold is set to
-                    renderer::Renderable* ghost = p.draw(prop_model(m.type), at({0, floor + 0.13f, 0}), body->rot * cast_pose(m.type));
+                    renderer::Renderable* ghost = p.draw(prop_model(m.type), at({0, floor + (m.type == Kind::PanelStairs ? STAIRS_MIDDLE : 0.13f), 0}), body->rot * cast_pose(m.type));
                     ghost->tint = {1.0f, 0.85f, 0.45f, 0.28f};
                 }
                 p.draw("lever", at(MOLD_LEVER + glm::vec3(0, 0.03f, 0)), body->rot * about(Z, m.cure >= 1.0f ? -0.5f : 0.5f));
@@ -808,7 +813,7 @@ namespace rats::client {
             for (size_t a = 0; a < c.slots.size(); a++) {
                 for (size_t b = a + 1; b < c.slots.size(); b++) {
                     const Slot &u = c.slots[a], &v = c.slots[b];
-                    if (u.kind == Kind::PanelSlab || v.kind == Kind::PanelSlab || u.storey != v.storey) continue;
+                    if (is_slab(u.kind) || is_slab(v.kind) || u.kind == Kind::PanelStairs || v.kind == Kind::PanelStairs || u.storey != v.storey) continue;
                     if (std::fabs(u.yaw - v.yaw) < 0.1f || !s.slots[a].mortared || !s.slots[b].mortared) continue;
                     const Slot& along_x = u.yaw == 0.0f ? u : v;
                     const Slot& along_z = u.yaw == 0.0f ? v : u;

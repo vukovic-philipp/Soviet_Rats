@@ -257,7 +257,7 @@ namespace rats {
         for (Mold& m : s.molds) {
             m.prop = r.u16();
             const uint8_t type = r.u8();
-            if (type < uint8_t(Kind::PanelWall) || type > uint8_t(Kind::PanelSlab2)) return false;
+            if (type < uint8_t(Kind::PanelWall) || type > uint8_t(Kind::PanelWell)) return false;
             m.type = Kind(type);
             m.rebar = r.u8() != 0;
             m.buckets = r.u8();

@@ -79,11 +79,12 @@ continues, starts, loads or deletes playthroughs. They lie in the folder `userDa
 2. Press **E** there to start the drum.
 3. Press **E** with an empty bucket at the mixer to fill it. A truck also pours straight from its chute into a mold.
    The small mixer has wheels: grab it to push it to your molds, and do not knock it over.
-4. At a mold, pick the panel type with its lever. Drop in rebar, then two buckets of concrete.
+4. At a mold, pick the panel type with its lever: walls, windows, doors, slabs, stairs and the stairwell slab above them. Drop in rebar, then two buckets of concrete.
 5. Jump on the wet concrete. Hold **E** at the steam valve to cure faster.
    Molds have casters: grab one to push it, or put it on a truck and cast where you build.
    The **wide mold** (2x1) takes four buckets and casts two neighbouring panels in one piece.
 6. Pull the mold lever to demold. Drag the panel together, or lift it with the mobile crane, into a blue ghost.
+   Stairs and stairwells only fit the right way round: turn them with **R**. Let go of the stairs above the walls and they slide down between them.
 7. Take a trowel from the rack on the blue container (the buckets are there too), press **E** at the mortar tub beside it and fling
    the mortar at the yellow marks with the **right mouse button**: a panel holds once all its joints are full. When the tub runs low, throw in
    1 cement, 2 sand and a bucket of water and swirl the trowel around in it. Mortar also sticks to faces.

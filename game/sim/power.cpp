@@ -146,7 +146,7 @@ namespace rats {
             const float d = ray_boxes(prop_shape(q.kind), inv * (eye - q.pos), inv * dir, best);
             if (d >= 0.0f) { best = d; panel = &q; }
         }
-        if (!panel) return false;
+        if (!panel || panel->kind == Kind::PanelStairs) return false;
         out->panel = panel->id;
         out->at = glm::inverse(panel->rot) * (eye + dir * best - panel->pos);
         const int axis = thin(*panel);

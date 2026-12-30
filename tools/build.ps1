@@ -17,6 +17,6 @@ if ($LASTEXITCODE -ne 0) { throw 'configure failed' }
 & $cmake --build $build
 if ($LASTEXITCODE -ne 0) { throw 'build failed' }
 if (-not $NoTests) {
-    & "$deps\pytools\cmake\data\bin\ctest.exe" --test-dir $build --output-on-failure -j 4
+    & "$deps\pytools\cmake\data\bin\ctest.exe" --test-dir $build --output-on-failure -j 8
     if ($LASTEXITCODE -ne 0) { throw 'tests failed' }
 }

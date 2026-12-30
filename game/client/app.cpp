@@ -207,6 +207,29 @@ namespace rats::client {
                 app->previous = app->current = sim.state;
                 return;
             }
+            if (shot == "stairs") {               // ASM-14: a doll's house, open to the south
+                const Contract& plan = contract_of(sim.state);
+                for (const char* name : {"Boris", "Olga", "Pavel"}) sim_add_player(&sim, name);
+                glm::vec3 flight(0.0f);
+                for (size_t i = 0; i < plan.slots.size(); i++) {
+                    const Slot& slot = plan.slots[i];
+                    if (slot.kind == Kind::PanelStairs) flight = slot.pos;
+                    if (slot.pos.z > plan.site.z + 1.0f || (slot.storey && is_slab(slot.kind) && slot.pos.x > plan.site.x)) continue;
+                    const uint16_t id = sim_spawn_prop(&sim, slot.kind, slot.pos, yaw_quat(slot.yaw));
+                    find_prop(sim.state, id)->quality = 0.9f;
+                    sim_place_panel(&sim, id, int(i));
+                    sim.state.slots[i].mortared = true;
+                }
+                sim.state.molds[0].type = Kind::PanelStairs;
+                sim.state.molds[1].type = Kind::PanelWell;
+                sim_spawn_prop(&sim, Kind::PanelStairs, {1.3f, 1.05f, -4.6f}, yaw_quat(-0.5f));
+                sim_teleport_player(&sim, 0, flight + glm::vec3(0.8f, 0.6f, 0.3f), 0.0f);
+                sim_teleport_player(&sim, 1, plan.site + glm::vec3(-1.0f, 0.7f, 0.3f), 1.8f);
+                sim_teleport_player(&sim, 2, plan.site + glm::vec3(-1.2f, 2.9f, 0.4f), 1.4f);
+                for (int i = 0; i < 40; i++) sim_step(&sim);
+                app->previous = app->current = sim.state;
+                return;
+            }
             if (shot == "wide") {                 // ASM-10
                 const Contract& plan = contract_of(sim.state);
                 const auto cast = [&](Kind kind, int slot) {
@@ -667,7 +690,7 @@ namespace rats::client {
                 {"large", {17, 10, 27}, {-3, 5.5f, 0}}, {"order", {21, 13, 25}, {4, 3, 0}}, {"order2", {21, 13, 25}, {4, 3, 0}}, {"climb", {17.5f, 7.5f, 8.5f}, {10, 4.5f, 1}}, {"crash", {17, 9, 19}, {5, 5, 0}},
                 {"cables", {-9.5f, 3.2f, 14.6f}, {-2.6f, 0.8f, 9.2f}}, {"lamps", {-2.3f, 1.35f, 9.1f}, {-0.2f, 1.35f, 6.4f}},
                 {"container", {-1.5f, 2.3f, 7.0f}, {4.0f, 0.4f, 13.5f}},
-                {"wide", {-1.0f, 5.2f, 13.5f}, {2.6f, 0.9f, 2.0f}}, {"rats", {5.0f, 1.25f, 11.0f}, {5.5f, 0.45f, 8.0f}}, {"rack", {-4.3f, 1.5f, 11.6f}, {-5.6f, 0.95f, 14.4f}},
+                {"stairs", {4.6f, 5.2f, 7.4f}, {5.7f, 1.9f, 0.0f}}, {"wide", {-1.0f, 5.2f, 13.5f}, {2.6f, 0.9f, 2.0f}}, {"rats", {5.0f, 1.25f, 11.0f}, {5.5f, 0.45f, 8.0f}}, {"rack", {-4.3f, 1.5f, 11.6f}, {-5.6f, 0.95f, 14.4f}},
                 {"smoke", {-7.0f, 1.25f, 10.4f}, {-7.0f, 0.7f, 13.0f}}, {"exhaust", {-20.0f, 3.6f, 10.0f}, {-11.5f, 2.2f, 14.2f}}, {"driver", {-12.1f, 2.4f, 8.6f}, {-12.1f, 1.7f, 12.4f}}};
             const World& w = world_of(app->current);
             if (!w.yards.empty()) {

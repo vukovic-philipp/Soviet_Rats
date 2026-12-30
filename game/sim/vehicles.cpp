@@ -91,9 +91,9 @@ namespace rats::detail {
         const glm::vec3 side = load->rot * glm::vec3(1, 0, 0);
         const bool guided = load->flags & PropHeld;      // rats steer it by paw
         if (std::fabs(side.y) < 0.5f && !guided) {
-            const float half = glm::pi<float>();
+            const float same = has_front(load->kind) ? glm::two_pi<float>() : glm::pi<float>();    // the others fit a slot either way round
             float error = float(h.turn) * glm::half_pi<float>() - std::atan2(side.z, side.x);
-            error -= half * std::round(error / half);     // either way round fits a slot
+            error -= same * std::round(error / same);
             const float wanted = glm::clamp(-error * 1.5f, -0.9f, 0.9f);
             w.y += glm::clamp(wanted - w.y, -2.0f * DT, 2.0f * DT);
         }

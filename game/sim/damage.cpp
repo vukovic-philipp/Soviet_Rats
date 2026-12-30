@@ -47,7 +47,7 @@ namespace rats::detail {
             if (speed < 0.05f) return;
             glm::vec3 dir = glm::normalize(flat);
             speed = glm::clamp(speed, 0.8f, 4.0f);
-            if (!is_slab(panel.kind)) {
+            if (!is_slab(panel.kind) && panel.kind != Kind::PanelStairs) {
                 // a wall tips over its long bottom edge, whichever way it was hit
                 glm::vec3 face = panel.rot * glm::vec3(0, 0, 1);
                 if (glm::dot(face, dir) < 0.0f) face = -face;

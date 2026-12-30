@@ -215,12 +215,15 @@ namespace rats {
     struct Slot {
         Kind kind;
         glm::vec3 pos;
-        float yaw;                  // radians: 0 or half pi
+        float yaw;                  // radians: 0 or half pi; parts with a front any quarter turn
         int storey;
         std::vector<int> supports;  // slots that must be filled first
     };
 
     constexpr float STOREY = tune::PANEL_H + tune::SLAB_T;
+    // ASM-14: the stairs of a storey, in the space of their slot (its origin is STAIRS_MIDDLE above the floor, the front is +Z).
+    // They match art/site/stairs.blend.
+    constexpr float STAIRS_MIDDLE = 1.0f, STAIR_RISE = 0.22f, STAIR_RUN = 0.275f, LANDING = 1.1f;
     constexpr float SCAFFOLD_GAP = 0.2f;        // between the wall and the scaffold
 
     enum class Category : uint8_t { Small, Medium, Large, Holiday, Count };   // CON-07
@@ -271,8 +274,9 @@ namespace rats {
     std::vector<const char*> order_texts();           // all names and telegrams, for the translations
     const char* category_name(Category c);
     const char* foundation_model(const Contract& c);
-    // ASM-09: one module per storey rats have to climb, at the east end of the building.
+    // ASM-09: one module per storey rats have to climb, at the east end of the building. None if it has stairs of its own.
     std::vector<glm::vec3> scaffold_modules(const Contract& c);
+    bool has_stairs(const Contract& c);         // ASM-14
     bool slot_open(const Contract& c, const std::vector<SlotState>& slots, int index);
     int next_slot(const Contract& c, int index, glm::vec3 along);   // the same kind of slot one step further, or -1
     std::vector<int> carriers(const Contract& c, int index);   // the slots this one physically rests on

@@ -35,5 +35,5 @@ esac
 cmake -S "$root" -B "$build" -G Ninja "-DCMAKE_BUILD_TYPE=$config"
 cmake --build "$build"
 if [ "$tests" -eq 1 ]; then
-    ctest --test-dir "$build" --output-on-failure -j 4
+    ctest --test-dir "$build" --output-on-failure -j 8
 fi

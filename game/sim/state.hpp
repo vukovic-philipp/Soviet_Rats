@@ -16,6 +16,7 @@ namespace rats {
         Cement, Sand, Gravel, Rebar, Bucket, Trowel,
         PanelWall, PanelWindow, PanelDoor, PanelSlab,
         PanelWall2, PanelWindow2, PanelDoor2, PanelSlab2,     // ASM-10: twice as wide, same order
+        PanelStairs, PanelWell,                               // ASM-14: a flight of stairs, and the slab with the hole above it
         Mold, MoldWide,
         Tub,                                                  // ASM-11: mortar
         Lamp, Plug,                                           // ELE: Plug is the loose end of a cable
@@ -23,14 +24,24 @@ namespace rats {
         Mixer,                                                // PRD-17: the small one on wheels
         Count
     };
-    inline bool is_panel(Kind k) { return k >= Kind::PanelWall && k <= Kind::PanelSlab2; }
+    inline bool is_panel(Kind k) { return k >= Kind::PanelWall && k <= Kind::PanelWell; }
     inline bool is_wide(Kind k) { return (k >= Kind::PanelWall2 && k <= Kind::PanelSlab2) || k == Kind::MoldWide; }
-    inline bool is_slab(Kind k) { return k == Kind::PanelSlab || k == Kind::PanelSlab2; }
+    inline bool is_slab(Kind k) { return k == Kind::PanelSlab || k == Kind::PanelSlab2 || k == Kind::PanelWell; }
     inline bool is_mold(Kind k) { return k == Kind::Mold || k == Kind::MoldWide; }
     constexpr int PANEL_KINDS = 4;
     // The panel a slot asks for, and the wide one that fills two such slots.
     inline Kind narrow(Kind k) { return is_panel(k) && is_wide(k) ? Kind(int(k) - PANEL_KINDS) : k; }
-    inline Kind widened(Kind k) { return is_panel(k) && !is_wide(k) ? Kind(int(k) + PANEL_KINDS) : k; }
+    inline Kind widened(Kind k) { return k >= Kind::PanelWall && k <= Kind::PanelSlab ? Kind(int(k) + PANEL_KINDS) : k; }
+    // ASM-14: these have a front (+Z), where rats step on and off: they fit their slot in one direction only.
+    inline bool has_front(Kind k) { return k == Kind::PanelStairs || k == Kind::PanelWell; }
+    // Everything a plan can ask for, for counting: walls, windows, doors, slabs, stairs, stairwells.
+    constexpr int PART_KINDS = PANEL_KINDS + 2;
+    inline Kind part_kind(int i) { return Kind(i < PANEL_KINDS ? int(Kind::PanelWall) + i : int(Kind::PanelStairs) + i - PANEL_KINDS); }
+    inline int part_index(Kind k) { return has_front(k) ? PANEL_KINDS + int(k) - int(Kind::PanelStairs) : int(narrow(k)) - int(Kind::PanelWall); }
+    // PRD-06: what the lever of a mold sets next.
+    inline Kind next_cast(Kind k) {
+        return k == Kind::PanelSlab ? Kind::PanelStairs : k == Kind::PanelWell ? Kind::PanelWall : k == Kind::PanelSlab2 ? Kind::PanelWall2 : Kind(int(k) + 1);
+    }
     inline bool rolls(Kind k) { return is_mold(k) || k == Kind::Mixer; }      // pushed around, brakes when let go
     inline bool is_heavy(Kind k) { return is_panel(k) || rolls(k); }
     inline bool is_tool(Kind k) { return k == Kind::Bucket || k == Kind::Trowel || k == Kind::Tub || k == Kind::Drill; }

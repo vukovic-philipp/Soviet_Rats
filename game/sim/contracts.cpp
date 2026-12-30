@@ -46,7 +46,7 @@ namespace rats {
 
         // One under every ceiling.
         void add_lamps(Contract& c) {
-            for (int i = 0; i < int(c.slots.size()); i++) if (is_slab(c.slots[size_t(i)].kind)) add_lamp(c, i);
+            for (int i = 0; i < int(c.slots.size()); i++) if (c.slots[size_t(i)].kind == Kind::PanelSlab) add_lamp(c, i);
         }
 
         Contract order(const char* name, const char* telegram, Category category, Land land, float minutes, float quality, int pay, glm::vec3 site) {
@@ -191,6 +191,30 @@ namespace rats {
             add_block(station, 2, 2);
             add_lamps(station);
             list.push_back(station);
+
+            Contract indoors = order("Communal Stairwell Block B",
+                "STAIRS APPROVED AT LAST. BUILD THEM INSIDE. SCAFFOLD HAS ALREADY BEEN SOLD.",
+                Category::Medium, Land::Meadow, 34, 0.50f, 6800, meadow);
+            {
+                std::vector<int> below;                              // a room in the west, the stairwell (ASM-14) in the east
+                for (int s = 0; s < 2; s++) {
+                    const int n0 = add_slot(indoors, Kind::PanelWindow, -h, -h, 0, s, below), n1 = add_slot(indoors, Kind::PanelWall, h, -h, 0, s, below);
+                    const int s0 = add_slot(indoors, s ? Kind::PanelWindow : Kind::PanelDoor, -h, h, 0, s, below), s1 = add_slot(indoors, Kind::PanelWall, h, h, 0, s, below);
+                    const int w = add_slot(indoors, Kind::PanelWall, -PITCH, 0, SIDE, s, below);
+                    const int m = add_slot(indoors, Kind::PanelDoor, 0, 0, SIDE, s, below);
+                    const int e = add_slot(indoors, Kind::PanelWindow, PITCH, 0, SIDE, s, below);
+                    if (s) {
+                        add_slot(indoors, Kind::PanelSlab, -h, 0, 0, s, {n0, s0, w, m});
+                        add_slot(indoors, Kind::PanelSlab, h, 0, 0, s, {n1, s1, m, e});
+                        break;
+                    }
+                    const int stairs = add_slot(indoors, Kind::PanelStairs, h, 0, SIDE, s);       // its front faces the room
+                    below = {add_slot(indoors, Kind::PanelSlab, -h, 0, 0, s, {n0, s0, w, m})};
+                    below.push_back(add_slot(indoors, Kind::PanelWell, h, 0, SIDE, s, {n1, s1, m, e, stairs}));
+                }
+                indoors.rooms = 2;
+            }
+            list.push_back(indoors);
             return list;
         }
     }
@@ -201,7 +225,7 @@ namespace rats {
 
     int add_slot(Contract& c, Kind kind, float x, float z, float yaw, int storey, std::vector<int> supports) {
         const float base = c.site.y + yard::FOUNDATION_TOP + float(storey) * STOREY;
-        const float y = kind == Kind::PanelSlab ? base + PANEL_H + SLAB_T / 2 : base + PANEL_H / 2;
+        const float y = is_slab(kind) ? base + PANEL_H + SLAB_T / 2 : base + (kind == Kind::PanelStairs ? STAIRS_MIDDLE : PANEL_H / 2);
         c.slots.push_back({kind, {c.site.x + x, y, c.site.z + z}, yaw, storey, std::move(supports)});
         c.storeys = std::max(c.storeys, storey + 1);
         return int(c.slots.size()) - 1;
@@ -228,8 +252,13 @@ namespace rats {
 
     const char* foundation_model(const Contract& c) { return c.rooms > 2 ? "foundation_long" : "foundation"; }
 
+    bool has_stairs(const Contract& c) {
+        return std::any_of(c.slots.begin(), c.slots.end(), [](const Slot& slot) { return slot.kind == Kind::PanelStairs; });
+    }
+
     std::vector<glm::vec3> scaffold_modules(const Contract& c) {
         std::vector<glm::vec3> out;
+        if (has_stairs(c)) return out;
         const float x = c.site.x + float(c.rooms) * PITCH / 2 + PANEL_T / 2 + SCAFFOLD_GAP;
         for (int s = 0; s + 1 < c.storeys; s++) out.push_back({x, c.site.y + yard::FOUNDATION_TOP + float(s) * STOREY, c.site.z + c.stairs});
         return out;
@@ -255,6 +284,7 @@ namespace rats {
         const Slot& slot = c.slots[size_t(index)];
         std::vector<int> out;
         for (int s : slot.supports) {
+            if (slot.kind == Kind::PanelWell && c.slots[size_t(s)].kind == Kind::PanelStairs) continue;      // they stand below it, but carry nothing
             const glm::vec3 d = glm::abs(c.slots[size_t(s)].pos - slot.pos);
             if (std::max(d.x, d.z) < PITCH * 0.75f) out.push_back(s);      // walls wait for the whole floor, but stand on one or two slabs
         }
@@ -262,6 +292,10 @@ namespace rats {
     }
 
     bool slot_stands(const Contract& c, const std::vector<SlotState>& slots, int index) {
+        // stairs cannot be put in from above any more once a stairwell is there: without them it has to go as well
+        if (c.slots[size_t(index)].kind == Kind::PanelWell)
+            for (int s : c.slots[size_t(index)].supports)
+                if (c.slots[size_t(s)].kind == Kind::PanelStairs && !slots[size_t(s)].prop) return false;
         std::vector<int> on = carriers(c, index);
         // a wide part stands on whatever is below either half
         for (int i = 0; i < int(c.slots.size()); i++)
@@ -271,6 +305,6 @@ namespace rats {
         size_t left = 0;
         for (int s : on) left += slots[size_t(s)].prop != 0;
         // a slab needs more than half of its walls, a wall any slab at all
-        return on.empty() || (c.slots[size_t(index)].kind == Kind::PanelSlab ? left * 2 > on.size() : left > 0);
+        return on.empty() || (is_slab(c.slots[size_t(index)].kind) ? left * 2 > on.size() : left > 0);
     }
 }

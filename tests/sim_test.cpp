@@ -1923,7 +1923,7 @@ namespace {
             if (c.category == Category::Small) CHECK(c.storeys == 1 && n <= 8);
             if (c.category == Category::Medium) CHECK(c.storeys <= 2 && n >= 9 && n <= 20);
             if (c.category == Category::Large) CHECK(c.storeys >= 4 && c.storeys <= 5 && n >= 36);
-            CHECK(int(scaffold_modules(c).size()) == c.storeys - 1);
+            CHECK(int(scaffold_modules(c).size()) == (has_stairs(c) ? 0 : c.storeys - 1));
         }
         CHECK(lands[int(Land::Meadow)] && lands[int(Land::Tundra)] && lands[int(Land::Steppe)]);
 
@@ -2811,6 +2811,166 @@ namespace {
         CHECK(y.s().players[0].dead <= 0.0f);
     }
 
+    // Walks a rat in a straight line; false if it does not get there. `floor`: how high its feet have to end up.
+    bool walk_onto(Yard& y, glm::vec3 to, float tolerance = 0.12f) {
+        for (int i = 0; i < 300; i++) {
+            const glm::vec3 d = to - y.s().players[0].pos;
+            if (glm::length(glm::vec2(d.x, d.z)) < 0.1f) break;
+            y.in[0].yaw = std::atan2(d.x, -d.z);
+            y.in[0].move_y = 0.8f;
+            y.run(1.0f / 60.0f);
+        }
+        y.in[0].move_y = 0.0f;
+        y.run(0.15f);
+        const glm::vec3 d = to - (y.s().players[0].pos - glm::vec3(0, tune::RAT_FEET, 0));
+        const bool there = glm::length(glm::vec2(d.x, d.z)) < 0.3f && std::fabs(d.y) < tolerance;
+        if (!there) std::printf("  stuck at (%.2f %.2f %.2f) from the target\n", -d.x, -d.y, -d.z);
+        return there;
+    }
+
+    // ASM-14: from the strip in front of the stairs of a slot up to the strip one storey higher; and back down.
+    bool climb(Yard& y, const Slot& stairs, bool up) {
+        const auto at = [&](float x, float height, float z) { return stairs.pos + yaw_quat(stairs.yaw) * glm::vec3(x, height - STAIRS_MIDDLE, z); };
+        const glm::vec3 way[] = {at(-0.6f, 0, 0.86f), at(-0.6f, LANDING, -0.86f), at(0.6f, LANDING, -0.86f), at(0.6f, STOREY, 0.86f), at(-0.6f, STOREY, 0.86f)};
+        for (int i = 0; i < 5; i++) if (!walk_onto(y, way[up ? i : 4 - i])) return false;
+        return true;
+    }
+
+    void test_stairs() {   // ASM-14, PRD-06
+        // the lever goes through all six kinds, the one of a wide mold through its four
+        Kind k = Kind::PanelWall;
+        std::set<int> seen;
+        for (int i = 0; i < PART_KINDS; i++, k = next_cast(k)) { seen.insert(part_index(k)); CHECK(part_kind(part_index(k)) == k && !is_wide(k)); }
+        CHECK(k == Kind::PanelWall && int(seen.size()) == PART_KINDS);
+        for (int i = 0; i < PANEL_KINDS; i++) CHECK(is_wide(k = next_cast(i ? k : Kind::PanelSlab2)));
+        CHECK(k == Kind::PanelSlab2 && widened(Kind::PanelStairs) == Kind::PanelStairs && narrow(Kind::PanelWell) == Kind::PanelWell);
+
+        // the boxes they are pushed around as are the shape of the models
+        for (const Kind kind : {Kind::PanelStairs, Kind::PanelWell}) {
+            Yard y(16);
+            const Contract& c = contract_of(y.s());
+            for (int i = 0; i < int(c.slots.size()); i++) {
+                if (c.slots[size_t(i)].kind != kind) continue;
+                CHECK(sim_place_panel(&y.sim, spawn_panel(y, kind, {0, 3, 0}, 0), i));
+                const Slot& slot = c.slots[size_t(i)];
+                int off = 0;
+                for (float x = -1.28f; x < 1.3f; x += 0.085f)
+                    for (float z = -1.28f; z < 1.3f; z += 0.085f) {
+                        const glm::vec3 from(x, 1.5f, z);
+                        const float box = ray_boxes(prop_shape(kind), from, {0, -1, 0}, 2.4f);
+                        physics::RayHit hit{};
+                        const bool mesh = physics::world_raycast(&y.sim.world, slot.pos + yaw_quat(slot.yaw) * from, {0, -1, 0}, 2.4f, &hit);
+                        off += mesh != (box >= 0.0f) || (mesh && std::fabs(hit.distance - box) > 0.06f);
+                    }
+                CHECK(off < 45);                                         // of 961: chamfered edges and lifting eyes
+            }
+        }
+
+        // out of the mold: standing beside it, or on top of it if there is no room; either way it stays on its feet
+        for (const bool room : {true, false}) {
+            Yard y;
+            Mold& m = y.s().molds[0];
+            const glm::vec3 tray = find_prop(y.s(), m.prop)->pos;
+            if (!room) spawn_panel(y, Kind::PanelSlab, tray + glm::vec3(3.2f, 0.15f, 0), 0.0f);
+            m.type = Kind::PanelStairs;
+            m.buckets = uint8_t(buckets_for(m));
+            m.mix = m.cure = 1.0f;
+            y.at_mold(0, MOLD_LEVER);
+            y.press(PressUse);
+            const uint16_t id = y.first(Kind::PanelStairs);
+            CHECK(id && y.s().molds[0].type == Kind::PanelStairs && y.s().molds[0].buckets == 0);
+            y.run(3.0f);
+            const Prop& p = *find_prop(y.s(), id);
+            CHECK((p.rot * glm::vec3(0, 1, 0)).y > 0.99f);
+            CHECK(room == (p.pos.y < 1.2f) && room == (glm::length(glm::vec2(p.pos.x - tray.x, p.pos.z - tray.z)) > 2.0f));
+        }
+
+        // they only fit the right way round
+        for (const Kind kind : {Kind::PanelStairs, Kind::PanelWell}) {
+            Yard y(16);
+            const Contract& c = contract_of(y.s());
+            int at = 0;
+            while (c.slots[size_t(at)].kind != kind) at++;
+            const Slot& slot = c.slots[size_t(at)];
+            if (kind == Kind::PanelWell) {
+                for (int i = 0; i < at; i++) {
+                    if (c.slots[size_t(i)].kind != Kind::PanelStairs) build(y, i, i + 1, true);
+                }
+                CHECK(!slot_open(c, y.s().slots, at));                      // the stairs have to be in first
+                for (int i = 0; i < at; i++) if (c.slots[size_t(i)].kind == Kind::PanelStairs) build(y, i, i + 1, true);
+                CHECK(slot_open(c, y.s().slots, at));
+            }
+            const uint16_t id = spawn_panel(y, kind, slot.pos + glm::vec3(0.1f, 0.1f, 0.1f), slot.yaw);
+            Prop high = *find_prop(y.s(), id);                              // let go on top of the walls around it
+            high.pos.y = slot.pos.y + 2.2f;
+            CHECK((snap_slot(y.s(), high) == at) == (kind == Kind::PanelStairs));
+            high.pos.y = slot.pos.y - 0.7f;
+            CHECK(snap_slot(y.s(), high) == -1);
+            for (int turn = 0; turn < 4; turn++) {
+                Prop p = *find_prop(y.s(), id);
+                p.rot = yaw_quat(slot.yaw + float(turn) * glm::half_pi<float>() + 0.1f);
+                CHECK((snap_slot(y.s(), p) == at) == (turn == 0));
+                p.rot = p.rot * glm::angleAxis(glm::pi<float>(), glm::vec3(0, 0, 1));          // upside down, the front still in front
+                CHECK((snap_slot(y.s(), p) == at) == (turn == 0 && kind == Kind::PanelWell));
+            }
+        }
+
+        // the whole house: every joint can be filled by a rat standing in it, and rats walk up and down inside
+        Yard y(16);
+        const Contract& c = contract_of(y.s());
+        CHECK(has_stairs(c) && scaffold_modules(c).empty());
+        const int last = int(c.slots.size()) - 1;
+        build(y, 0, last, true);
+        int stairs = 0, well = 0;
+        for (int i = 0; i < last; i++) {
+            if (c.slots[size_t(i)].kind == Kind::PanelStairs) stairs = i;
+            if (c.slots[size_t(i)].kind == Kind::PanelWell) well = i;
+        }
+        const Slot& flight = c.slots[size_t(stairs)];
+        const glm::vec3 door = c.site + glm::vec3(-PANEL_PITCH / 2, yard::FOUNDATION_TOP, PANEL_PITCH / 2);
+        y.stand(door + glm::vec3(0, 0, 1.0f), 0.0f);
+        CHECK(walk_onto(y, door + glm::vec3(0, 0, -PANEL_PITCH / 2)));
+        CHECK(climb(y, flight, true));
+        CHECK(walk_onto(y, door + glm::vec3(0, STOREY, -PANEL_PITCH / 2)));      // through the door upstairs
+        CHECK(climb(y, flight, false));
+        y.s().slots[size_t(stairs)] = {y.s().slots[size_t(stairs)].prop, false};
+        y.stand(flight.pos + glm::vec3(-0.9f, -STAIRS_MIDDLE, 0.0f), EAST);
+        const uint16_t trowel = y.first(Kind::Trowel);
+        y.drop(trowel, eye_of(y.s().players[0]) + glm::vec3(0.6f, -0.2f, 0));
+        y.grab(trowel);
+        y.mortar(joint_points(y.s(), stairs)[0]);
+        CHECK(y.s().slots[size_t(stairs)].joints == 1);
+        const auto on = [&](float x, float z) { return flight.pos + yaw_quat(flight.yaw) * glm::vec3(x, LANDING - STAIRS_MIDDLE, z); };
+        y.stand(on(0.0f, -0.8f), EAST);
+        for (int i = 1; i < 3; i++) y.mortar(joint_points(y.s(), stairs)[size_t(i)]);
+        CHECK(y.s().slots[size_t(stairs)].mortared);
+
+        // without its stairs a stairwell comes down as well: new ones could not get in under it
+        CHECK(slot_stands(c, y.s().slots, well));
+        sim_remove_prop(&y.sim, y.s().slots[size_t(stairs)].prop);
+        CHECK(!slot_stands(c, y.s().slots, well));
+    }
+
+    void test_crane_brings_the_stairs() {   // ASM-14, ASM-04, VEH-02
+        Yard y(16);
+        const Contract& c = contract_of(y.s());
+        int stairs = 0;
+        while (c.slots[size_t(stairs)].kind != Kind::PanelStairs) stairs++;
+        build(y, 0, stairs, true);
+        const Slot& slot = c.slots[size_t(stairs)];
+        const uint16_t id = spawn_panel(y, Kind::PanelStairs, {2.5f, 1.05f, -7.0f}, 0.0f);
+        y.run(1.0f);
+        y.take_crane({7.0f, 0.1f, -8.0f}, EAST);
+        y.hook_up(id);
+        CHECK((find_prop(y.s(), id)->rot * glm::vec3(0, 1, 0)).y > 0.98f);
+        for (int i = 0; i < 4 && glm::dot(glm::angleAxis(-float(mobile_crane(y.s()).hoist.turn) * glm::half_pi<float>(), glm::vec3(0, 1, 0)) * glm::vec3(0, 0, 1), yaw_quat(slot.yaw) * glm::vec3(0, 0, 1)) < 0.9f; i++) y.press(PressRotate);
+        const bool quarter = mobile_crane(y.s()).hoist.turn & 1;
+        const glm::vec3 hung = yaw_quat(slot.yaw) * lift_points(Kind::PanelStairs)[0];
+        y.set_down(slot.pos + glm::vec3(hung.x, 2.1f, hung.z), quarter);      // let go above the walls: they slide down between them
+        CHECK(y.s().slots[size_t(stairs)].prop == id);
+        CHECK(standing(y) == stairs + 1);
+    }
+
     void test_crane_reaches_the_fifth_floor() {   // VEH-02, ASM-04
         Yard y(11);
         const Contract& c = contract_of(y.s());
@@ -3465,7 +3625,7 @@ int main(int argc, char** argv) {
         T(test_wide_parts), T(test_loadout), T(test_motor_shop), T(test_saves), T(test_old_saves), T(test_damaged_saves), T(test_full_fleets), T(test_two_of_a_kind),
         T(test_terrain), T(test_run_over), T(test_seats), T(test_bridge), T(test_site_road), T(test_beacons), T(test_horns), T(test_mold_on_the_truck), T(test_mobile_molds),
         T(test_loading_the_truck_by_paw), T(test_hitboxes_match_the_models),
-        T(test_bureau), T(test_back_to_the_bureau), T(test_categories_and_lands), T(test_climbing_the_scaffold), T(test_generated_contracts), T(test_old_generated_contracts), T(test_worlds), T(test_pinned_worlds), T(test_city_and_bog), T(test_worlds_are_driven), T(test_contracts_by_hand_elsewhere), T(test_generated_contracts_are_built),
+        T(test_bureau), T(test_back_to_the_bureau), T(test_categories_and_lands), T(test_climbing_the_scaffold), T(test_stairs), T(test_crane_brings_the_stairs), T(test_generated_contracts), T(test_old_generated_contracts), T(test_worlds), T(test_pinned_worlds), T(test_city_and_bog), T(test_worlds_are_driven), T(test_contracts_by_hand_elsewhere), T(test_generated_contracts_are_built),
         T(test_crane_reaches_the_fifth_floor), T(test_crashes_break_the_building), T(test_collapse)};
     int n = 0;
     for (const auto& t : tests) {
