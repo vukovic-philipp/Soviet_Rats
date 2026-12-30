@@ -147,19 +147,19 @@ namespace rats {
 
             Contract block = order("Microdistrict Block K-4",
                 "FOUR FLOORS. EIGHT FLATS. EIGHTY FAMILIES ALREADY HAVE THE KEYS. HURRY.",
-                Category::Giant, Land::Meadow, 60, 0.50f, 16000, meadow);
+                Category::Large, Land::Meadow, 60, 0.50f, 16000, meadow);
             add_block(block, 4, 2);
             list.push_back(block);
 
             Contract thousand = order("House of a Thousand Onions",
                 "FIVE FLOORS IN THE STEPPE. VISIBLE FROM SPACE IF SPACE LOOKS CLOSELY.",
-                Category::Giant, Land::Steppe, 75, 0.55f, 22000, steppe);
+                Category::Large, Land::Steppe, 75, 0.55f, 22000, steppe);
             add_block(thousand, 5, 2);
             list.push_back(thousand);
 
             Contract colossus = order("The Northern Colossus",
                 "FIVE FLOORS, FIFTEEN ROOMS. BEARS HAVE BEEN INFORMED. HISTORY IS WATCHING. BRING GLOVES.",
-                Category::Giant, Land::Tundra, 100, 0.55f, 34000, tundra);
+                Category::Large, Land::Tundra, 100, 0.55f, 34000, tundra);
             add_block(colossus, 5, 3);
             list.push_back(colossus);
 
@@ -222,7 +222,7 @@ namespace rats {
     }
 
     const char* category_name(Category c) {
-        static const char* const names[] = {"small", "medium", "giant", "holiday"};
+        static const char* const names[] = {"small", "medium", "large", "holiday"};
         return names[int(c)];
     }
 

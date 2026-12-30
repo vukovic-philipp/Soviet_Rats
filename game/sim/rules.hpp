@@ -223,7 +223,7 @@ namespace rats {
     constexpr float STOREY = tune::PANEL_H + tune::SLAB_T;
     constexpr float SCAFFOLD_GAP = 0.2f;        // between the wall and the scaffold
 
-    enum class Category : uint8_t { Small, Medium, Giant, Holiday, Count };   // CON-07
+    enum class Category : uint8_t { Small, Medium, Large, Holiday, Count };   // CON-07
 
     struct Contract {
         const char* name = "";

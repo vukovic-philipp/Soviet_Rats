@@ -371,7 +371,7 @@ namespace rats::client {
             Ui& ui = tube.ui;
             // CON-07: categories
             const Contract& c = contract_at(s.desk.contract);
-            const char* tabs[] = {tr("1 SMALL"), tr("2 MEDIUM"), tr("3 GIANT"), tr("HOLIDAY")};
+            const char* tabs[] = {tr("1 SMALL"), tr("2 MEDIUM"), tr("3 LARGE"), tr("HOLIDAY")};
             const float tab = (tube.right - tube.left) / 4;
             for (int i = 0; i < 4; i++) {
                 const bool on = int(c.category) == i;

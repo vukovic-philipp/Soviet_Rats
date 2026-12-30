@@ -59,7 +59,7 @@ You start in the bureau, a locked container with a desk and an old computer. Pre
 
 - **Small:** a bus stop or a single room.
 - **Medium:** one or two floors.
-- **Giant:** four or five floors, 36 to 65 panels. Bring friends.
+- **Large:** four or five floors, 36 to 65 panels. Bring friends.
 
 Contracts take you to the Onion Meadows, the Far North or the Dry Steppe, each with a small base to work from.
 Sometimes the building site is somewhere else: then the container, materials and molds are on the parking lot where you start, and

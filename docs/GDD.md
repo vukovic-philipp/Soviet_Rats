@@ -1,6 +1,6 @@
 # Soviet Rats - Game Design Document
 
-Version 0.18 · 2026-12-30
+Version 0.19 · 2026-12-30
 
 This document is the single source of truth for what the game is. It is written to be worked from by AI agents
 as well as people. `AGENTS.md` says how to build and test. This file says what to build.
@@ -28,7 +28,7 @@ yard and set it into place. Everything is physical, so everything can go wrong.
 - Players: 2-4 online (host + join by address, or pick a yard on the same network). Solo is allowed for practice and testing.
 - Platform: Windows 10/11 first. Linux keeps building.
 - View: first person, from the rat's eyes, on foot; third person at the wheel.
-- Session: one contract: 10-30 minutes for small and medium ones, an hour or more for a giant.
+- Session: one contract: 10-30 minutes for small and medium ones, an hour or more for a large one.
 
 **The Soviet Onion is not the USSR.** It is an invented cartoon state. Its emblem is an onion with a
 wrench and a trowel. No real flags, emblems, parties, leaders, people or historical events appear anywhere.
@@ -169,7 +169,7 @@ drum and a crate of lamps stand west of the building.
 | ELE-04 | **Laying.** A cable goes round corners: it bends where the plug was last in sight and straightens on the way back; behind the last pin (ELE-09) it pulls itself tight. It is `CABLE_LENGTH` long along its bends; at its end it holds the plug back and tears it from the paws of whoever goes on. A plug or lamp caught behind something is drawn in to the rat instead of slipping away. | MUST | H |
 | ELE-05 | **Shocks.** Whoever holds the plug of a cable with power on it, also when a friend throws the switch meanwhile, is knocked down and drops it. Nobody dies of it. So switch off first: the switch does not answer to whoever holds a plug, but a friend may throw it. A live plug sparks and has a sign. | MUST | H (rules), P (looks) |
 | ELE-06 | **Main switch.** Use toggles it. The contract completes only while every lamp burns. If a ceiling comes down its lamp falls too, the cables that ended there have loose ends again, and what hung on it goes dark. | MUST | H |
-| ELE-07 | About half of the generated contracts want lamps, never those across the river, on whichever map: one per storey and up to 1 / 2 / 3 more (small / medium / giant). Each adds `PAY_LAMP` and `LAMP_SECONDS`, rounded up to minutes. Numbers from before there were lamps mean what they always did. | MUST | H |
+| ELE-07 | About half of the generated contracts want lamps, never those across the river, on whichever map: one per storey and up to 1 / 2 / 3 more (small / medium / large). Each adds `PAY_LAMP` and `LAMP_SECONDS`, rounded up to minutes. Numbers from before there were lamps mean what they always did. | MUST | H |
 | ELE-08 | Burning lamps light up the rooms around them (the three nearest to the camera). | SHOULD | P |
 | ELE-09 | **Pins.** Throw with a plug in the paws fixes the cable to the wall, ceiling or ground under the crosshair, within `PIN_REACH`; a ghost shows where. A pin stays until Rotate takes the last one back, or its panel falls. Plugs are not thrown. Rotate with empty paws at a lamp pulls its cable out again. | MUST | H (rules), P (feel) |
 | ELE-10 | **Canals.** A drill lies by the lamp crate wherever lamps are wanted. Holding Use with it at a built-in wall, ceiling or floor for `DRILL_SECONDS` drills a canal: not into the edge of an opening, nor where another part is behind it. Use at a canal with a plug in the paws leads the cable through; the plug sticks out on the other side until somebody takes it. Rotate, or Use at the canal it just came through, draws it back. | MUST | H (rules), P (feel) |
@@ -184,7 +184,7 @@ drum and a crate of lamps stand west of the building.
 | CON-04 | Inspection on completion: 0-3 onion stars from quality and time, pay in **bulbles**, a telegram from the Ministry. | MUST | H |
 | CON-05 | The ledger, best stars per contract, bulbles and machines, belongs to a playthrough and is saved with it on the host (SAV-01). | SHOULD | H |
 | CON-06 | A sandbox "free yard" with every mold and no deadline. | SHOULD | H |
-| CON-07 | Categories. **1 small**: a bus stop or up to three rooms, one floor, 2 molds. **2 medium**: 1 to 2 floors, 9 to 46 panels, 3 molds. **3 giant**: 3 to 5 floors, 34 to 130 panels, 4 molds. **Holiday**: the free yard. All contracts are open from the start. | MUST | H |
+| CON-07 | Categories. **1 small**: a bus stop or up to three rooms, one floor, 2 molds. **2 medium**: 1 to 2 floors, 9 to 46 panels, 3 molds. **3 large**: 3 to 5 floors, 34 to 130 panels, 4 molds. **Holiday**: the free yard. All contracts are open from the start. | MUST | H |
 | CON-08 | `RETURN_SECONDS` after the inspection everybody is back in the bureau. The host can go back earlier from the pause menu, which gives the contract up. | MUST | H (return), P (menu) |
 | CON-09 | **Generated contracts.** Each category but the holiday offers `OFFERS` contracts nobody wrote, from little to much work. Ground plans of up to 4 x 3 rooms with courtyards, terraces and towers, windows and doors, land, world (WLD-08), telegram, deadline, quality and pay all come from the contract's number. After every finished contract there are new ones; one that was given up stays. They have no best stars, the ledger counts them. | MUST | H (rules), P (fun) |
 | CON-10 | **Pay follows the work:** `PAY_PANEL` for every panel, `PAY_STOREY` % more for each storey further up, then a few per cent for a hard land, a high quality and a short deadline. The deadline is `PLAN_SECONDS` plus `PANEL_SECONDS` per panel, 15 % less to 20 % more. A site that is away (WLD-10) adds `PAY_FAR` and `FAR_SECONDS`, one across the river `PAY_ACROSS` and `ACROSS_SECONDS`. | MUST | H |
@@ -209,7 +209,7 @@ Changes to names, sizes, dice or `worldgen.cpp` need a new range of numbers besi
 |---|---|---|
 | small | 1, 2 or 3 in a row, some with an open front | 1 |
 | medium | 2x1 to 4x2 | 1 to 2 |
-| giant | 2x2 to 4x3 | 3 to 5; at most 3 if 3 rooms deep, so that the ordinary crane reaches the middle |
+| large | 2x2 to 4x3 | 3 to 5; at most 3 if 3 rooms deep, so that the ordinary crane reaches the middle |
 
 ### Contract list
 
@@ -227,9 +227,9 @@ The ones written by hand. The number is the contract's place in `contracts()` (`
 | 8 | Bus Stop Where No Bus Goes | small | steppe | 2 bays: 5 walls, 2 slabs | 16 min | 0.40 | 2000 |
 | 9 | Polar Station Onion-4 | medium | tundra | 3 rooms, 1 more on top | 32 min | 0.50 | 6500 |
 | 10 | Canteen of the Cosmonaut Onions | medium | steppe | 3 rooms side by side, roof | 26 min | 0.50 | 4200 |
-| 11 | Microdistrict Block K-4 | giant | meadow | 4 storeys, 2 rooms each: 36 panels | 60 min | 0.50 | 16000 |
-| 12 | House of a Thousand Onions | giant | steppe | 5 storeys, 2 rooms each: 45 panels | 75 min | 0.55 | 22000 |
-| 13 | Northern Colossus | giant | tundra | 5 storeys, 3 rooms each: 65 panels | 100 min | 0.55 | 34000 |
+| 11 | Microdistrict Block K-4 | large | meadow | 4 storeys, 2 rooms each: 36 panels | 60 min | 0.50 | 16000 |
+| 12 | House of a Thousand Onions | large | steppe | 5 storeys, 2 rooms each: 45 panels | 75 min | 0.55 | 22000 |
+| 13 | Northern Colossus | large | tundra | 5 storeys, 3 rooms each: 65 panels | 100 min | 0.55 | 34000 |
 | 14 | Onion Depot No. 3 | medium | meadow | 2 rooms, no windows: walls and doors in pairs, 2 slabs. Made for the wide mold | 18 min | 0.45 | 3400 |
 | 15 | Reading Room for the Night Shift | small | meadow | 1 room, 1 lamp | 17 min | 0.40 | 1900 |
 | 16 | Substation "Eternal Onion" | medium | steppe | 2 storeys, 2 rooms each, 4 lamps | 36 min | 0.50 | 7200 |
@@ -337,8 +337,8 @@ Catalogue (`machines()` in `game/sim/rules.cpp`; append only, it is on the wire 
 | cargo truck / express cargo truck | 12000 / 36000 | faster |
 | ultra heavy crane | 180000 | boom 34 m in five sections, lifts 1500 kg, slower on the road |
 
-Prices are measured in work (CON-10). Done well, an ordinary medium contract brings about 11000 and an ordinary giant about 40000: no small
-contract pays for a machine by itself, the cargo truck takes one or two medium ones, the excavator two, a heavy machine one to three giants, the ultra heavy crane four to five.
+Prices are measured in work (CON-10). Done well, an ordinary medium contract brings about 11000 and an ordinary large one about 40000: no small
+contract pays for a machine by itself, the cargo truck takes one or two medium ones, the excavator two, a heavy machine one to three large ones, the ultra heavy crane four to five.
 
 ## 7b. Death
 
@@ -579,7 +579,7 @@ Implemented: every MUST and SHOULD requirement above. NET-07 and VEH-07 (LATER) 
 - Does one find the site by label and road? Is it clear that everything has to be brought from the parking lot, and is it better to cast there or at the site?
 - Is wading through the bog a shortcut worth taking? Is the city too tight for the crane?
 - Are the BREAK_ strengths right? 120 kg break a mortared wall at about 3.2 m/s, a loose one at 1.4, a loose one under a roof at 2.4.
-- Are 36 to 65 panels in an hour or so realistic for 2 to 4 rats, or do giants need longer deadlines or bigger batches? Are generated ones of 130 panels in three hours still fun?
+- Are 36 to 65 panels in an hour or so realistic for 2 to 4 rats, or do large ones need longer deadlines or bigger batches? Are generated ones of 130 panels in three hours still fun?
 - Is the computer readable on small windows, and is choosing with W/S/A/D obvious?
 - Is `RAT_CARRY_FORCE` right? One rat can drag a panel by one side, slowly.
 - Are the prices of machines right, and is the packing list a choice or a chore?

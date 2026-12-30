@@ -414,7 +414,7 @@ namespace {
     }
 
     void test_everything_waits_on_the_lot() {   // WLD-10, SIT-01, SIT-02: away from the parking lot there is nothing but the building place
-        for (int l = 0; l < int(Land::Bureau); l++) for (const Category category : {Category::Small, Category::Giant}) {
+        for (int l = 0; l < int(Land::Bureau); l++) for (const Category category : {Category::Small, Category::Large}) {
             int id = 0;
             for (uint32_t board = 1; !id; board++)
                 if (const int k = offer(board, category, 1); contract_at(k).land == Land(l) && contract_at(k).world->away) id = k;
@@ -1830,7 +1830,7 @@ namespace {
             y.in[0].move_x = y.in[0].move_y = 0.0f;
             y.run(0.1f);
         };
-        const std::vector<int> offered = offers_in(y.s().ledger, Category::Small), giant = offers_in(y.s().ledger, Category::Giant);
+        const std::vector<int> offered = offers_in(y.s().ledger, Category::Small), large = offers_in(y.s().ledger, Category::Large);
         const std::vector<int> small(offered.begin() + tune::OFFERS, offered.end());       // those written by hand
         CHECK(small.size() == contracts_in(Category::Small).size() && is_generated(offered[0]) && by_hand(small.back()) == contracts_in(Category::Small).back());
         // the front page first (BUR-05)
@@ -1851,7 +1851,7 @@ namespace {
         CHECK(y.s().desk.contract == offered[tune::OFFERS - 1]);
         push(1, 0);
         push(1, 0);
-        CHECK(y.s().desk.contract == giant[0]);
+        CHECK(y.s().desk.contract == large[0]);
         CHECK(glm::distance(seat, y.s().players[0].pos) < 0.05f);
         push(0, -1);
         y.press(PressUse);
@@ -1871,15 +1871,15 @@ namespace {
         CHECK(y.s().desk.page == DeskPage::Packing && y.s().desk.row == LoadMachines && y.s().loadout.machine[0] == 0);
         push(0, -1);
         push(-1, 0);
-        CHECK(y.s().loadout.molds == contract_at(giant[1]).molds - 1);
+        CHECK(y.s().loadout.molds == contract_at(large[1]).molds - 1);
         y.press(PressUse);                                                // done with the molds, not signed yet
         CHECK(y.s().desk.row == LoadSign && y.s().desk.signing <= 0.0f);
         y.press(PressUse);
         CHECK(y.s().desk.signing > 0.0f && y.s().bureau);
         const uint32_t heard = y.s().event_seq;
         y.run(tune::SIGN_SECONDS + 0.2f);
-        CHECK(!y.s().bureau && y.s().contract.id == giant[1]);
-        CHECK(y.s().slots.size() == contract_at(giant[1]).slots.size());
+        CHECK(!y.s().bureau && y.s().contract.id == large[1]);
+        CHECK(y.s().slots.size() == contract_at(large[1]).slots.size());
         for (const Vehicle& v : y.s().vehicles) CHECK(!v.model);          // no machines at all: there is the small mixer
         CHECK(y.s().event_seq >= heard && y.s().desk.user == NOBODY);
         for (int p = 0; p < 4; p++) CHECK(y.s().players[p].active && glm::distance(y.s().players[p].pos, spawn_point(y.s(), p)) < 0.6f);
@@ -1922,7 +1922,7 @@ namespace {
             const size_t n = c.slots.size();
             if (c.category == Category::Small) CHECK(c.storeys == 1 && n <= 8);
             if (c.category == Category::Medium) CHECK(c.storeys <= 2 && n >= 9 && n <= 20);
-            if (c.category == Category::Giant) CHECK(c.storeys >= 4 && c.storeys <= 5 && n >= 36);
+            if (c.category == Category::Large) CHECK(c.storeys >= 4 && c.storeys <= 5 && n >= 36);
             CHECK(int(scaffold_modules(c).size()) == c.storeys - 1);
         }
         CHECK(lands[int(Land::Meadow)] && lands[int(Land::Tundra)] && lands[int(Land::Steppe)]);
@@ -2087,7 +2087,7 @@ namespace {
         CHECK(sum == PINNED);
         uint32_t lit = 0;                                                                   // and one with lamps
         const Contract& bright = contract_at(2118135865);
-        CHECK(bright.category == Category::Giant && !bright.lamps.empty());
+        CHECK(bright.category == Category::Large && !bright.lamps.empty());
         for (const Slot& a : bright.slots) lit = lit * 16777619u ^ (uint32_t(a.kind) << 20 ^ uint32_t(std::lround(a.pos.x * 50.0f) + 5000) << 8 ^ uint32_t(std::lround(a.pos.z * 50.0f) + 5000));
         for (int slab : bright.lamps) lit = lit * 31u + uint32_t(slab);
         lit = lit * 31u + uint32_t(bright.base_pay) + uint32_t(bright.deadline);
