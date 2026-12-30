@@ -75,6 +75,8 @@ namespace rats::detail {
                 if (back) open(DeskPage::Packing, LoadMachines);
                 else if (ok) {
                     if (d.row >= ours.size() || !toggle_machine(&sim->state.loadout, book, ours[d.row])) sound = Sound::Buzzer;
+                } else if (step_x) {
+                    if (d.row >= ours.size() || !change_machine(&sim->state.loadout, book, ours[d.row], step_x)) sound = Sound::Buzzer;
                 } else if (step_y) scroll(int(ours.size()));
                 else heard = false;
                 break;
@@ -84,15 +86,14 @@ namespace rats::detail {
                 else if (step_y) scroll(int(pool_of(book).size()));
                 else heard = false;
                 break;
-            case DeskPage::Shop: {                             // SHOP-04
-                const std::vector<int> offers = shop_of(book);
+            case DeskPage::Shop: {                             // SHOP-04: never sold out
+                const std::vector<int> offers = shop_list();
                 if (back) open(DeskPage::Home, HomeShop);
                 else if (ok) {
                     const int chosen = d.row < offers.size() ? offers[d.row] : -1;
-                    if (chosen >= 0 && book.bulbles >= machines()[size_t(chosen)].price) {
+                    if (chosen >= 0 && book.bulbles >= machines()[size_t(chosen)].price && owned_of(book, chosen) < MAX_OWNED) {
                         book.bulbles -= machines()[size_t(chosen)].price;
-                        book.owned |= uint8_t(1 << chosen);
-                        d.row = uint8_t(std::min<int>(d.row, std::max(0, int(offers.size()) - 2)));
+                        book.owned[size_t(chosen)]++;
                         sound = Sound::Fanfare;
                     } else sound = Sound::Buzzer;
                 } else if (step_y) scroll(int(offers.size()));

@@ -129,7 +129,7 @@ namespace rats::client {
         // presentation
         Scene scene;
         RatAnim anim[tune::MAX_PLAYERS];
-        float mixer_drum = 0.0f, mixer_lean = 0.955f, truck_drum = 0.0f, steam_open[tune::MOLDS] = {};   // 0 shut, 1 full pressure
+        float mixer_drum = 0.0f, mixer_lean = 0.955f, truck_drum[tune::VEHICLES] = {}, steam_open[tune::MOLDS] = {};   // 0 shut, 1 full pressure
         float steam_due[tune::MOLDS] = {}, wisp_due[tune::MOLDS] = {}, jet_due[tune::MOLDS] = {}, smoke_due[tune::VEHICLES] = {};
         std::vector<Puff> puffs;
         uint32_t puff_dice = 1;
@@ -139,11 +139,11 @@ namespace rats::client {
         audio::Audio audio;
         std::vector<int> sounds;
         int loop_mixer = -1, loop_steam = -1, loop_crane = -1, loop_drill = -1, loop_roll = -1, loop_tracks = -1, loop_reverse = -1, loop_ambient = -1;
-        int loop_motor[tune::VEHICLES] = {-1, -1, -1, -1};
+        int loop_motor[tune::VEHICLE_KINDS] = {-1, -1, -1, -1};
         int sound_airbrake = -1;
         MotorSound motors[tune::VEHICLES];
         float wheel_spin[tune::VEHICLES] = {};
-        float outriggers = -1.0f;  // of the crane: 0 in, 1 out and down, below 0 not drawn yet
+        float outriggers[tune::VEHICLES] = {-1, -1, -1, -1, -1, -1};  // of cranes: 0 in, 1 out and down, below 0 not drawn yet
         uint32_t heard = 0;                // newest event already played
 
         // menu

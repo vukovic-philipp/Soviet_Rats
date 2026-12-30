@@ -58,10 +58,13 @@ namespace rats::detail {
     bool mold_pour(Sim* sim, int mold, float quality);
 
     // --- vehicles.cpp -----------------------------------------------------------------------------
-    void hoist_toggle(Sim* sim);                         // hook up whatever is near, or let go
-    void hoist_detach(Sim* sim);
-    void hoist_before_step(Sim* sim);
-    void hoist_after_step(Sim* sim);
+    // `crane`: its index in GameState::vehicles
+    void hoist_toggle(Sim* sim, int crane);              // hook up whatever is near, or let go
+    void hoist_detach(Sim* sim, int crane);
+    void hoist_rest(Sim* sim, int crane);
+    void hoist_before_step(Sim* sim, int crane);
+    void hoist_after_step(Sim* sim, int crane);
+    int  crane_holding(const Sim* sim, uint16_t prop);   // or -1
     void vehicles_create(Sim* sim);
     void vehicles_destroy(Sim* sim);
     void vehicle_enter(Sim* sim, int player, int vehicle);

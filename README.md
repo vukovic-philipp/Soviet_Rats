@@ -51,10 +51,10 @@ Whoever loses the connection is let back in automatically if it returns within a
 You start in the bureau, a locked container with a desk and an old computer. Press **E** at the computer. It has three pages:
 
 - **Contracts:** choose with **W/S** and **A/D**, press **E** to take out the paper, and once more for the packing list.
-  Its first line opens your machines: tick the ones that should come along. Below it you set the number of molds and tools.
+  Its first line opens your machines: choose with **A/D** how many of each come along, up to six together. Below it you set the number of molds and tools.
   The last line signs, and everybody is on the site.
 - **Motor pool:** the machines you own. You start with a crane. A small mixer is on every site.
-- **Motor shop:** cement trucks, excavators, cargo trucks and heavier models, for bulbles.
+- **Motor shop:** cranes, cement trucks, excavators, cargo trucks and heavier models, for bulbles. It never sells out: buy as many as you can pay for.
 
 - **Small:** a bus stop or a single room.
 - **Medium:** one or two floors.

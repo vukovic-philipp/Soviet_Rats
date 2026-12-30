@@ -1,4 +1,4 @@
-// Cables and vehicles (ASM-04, VEH). The only cable hangs from the mobile crane.
+// Cables and vehicles (ASM-04, VEH). Every mobile crane has a cable of its own.
 #include <algorithm>
 #include <cmath>
 
@@ -19,20 +19,20 @@ namespace rats::detail {
     }
 
     // --- cables -----------------------------------------------------------------------------------
-    void hoist_detach(Sim* sim) {
-        Hoist& h = mobile_crane(sim->state).hoist;
+    void hoist_detach(Sim* sim, int crane) {
+        Hoist& h = sim->state.vehicles[crane].hoist;
         Prop* prop = find_prop(sim->state, h.attached);
         h.attached = 0;
-        sim->hoist.hook_vel = glm::vec3(0.0f);
+        sim->vehicles[crane].hoist.hook_vel = glm::vec3(0.0f);
         if (!prop) return;
         prop->flags &= uint8_t(~PropOnCrane);
         emit(sim, Sound::Click, prop->pos);
         try_snap(sim, *prop);
     }
 
-    void hoist_toggle(Sim* sim) {
-        Hoist& h = mobile_crane(sim->state).hoist;
-        if (h.attached) { hoist_detach(sim); return; }
+    void hoist_toggle(Sim* sim, int crane) {
+        Hoist& h = sim->state.vehicles[crane].hoist;
+        if (h.attached) { hoist_detach(sim, crane); return; }
         Prop* best = nullptr;
         glm::vec3 point(0.0f);
         float best_d = CRANE_GRAB_RADIUS;
@@ -48,18 +48,17 @@ namespace rats::detail {
         if (!best) { emit(sim, Sound::Buzzer, h.hook); return; }
         h.attached = best->id;
         best->flags |= PropOnCrane;
-        sim->hoist.grip = point;
+        sim->vehicles[crane].hoist.grip = point;
         h.rope = glm::clamp(glm::distance(h.tip, best->pos + best->rot * point), ROPE_MIN, ROPE_MAX);
         const glm::vec3 side = best->rot * glm::vec3(1, 0, 0);
         h.turn = uint8_t(int(std::lround(std::atan2(side.z, side.x) / glm::half_pi<float>())) & 3);
         emit(sim, Sound::Clunk, h.hook);
     }
 
-    void hoist_before_step(Sim* sim) {
-        if (!mobile_crane(sim->state).model) return;
-        Hoist& h = mobile_crane(sim->state).hoist;
-        HoistRuntime& rt = sim->hoist;
-        h.tip = boom_tip(mobile_crane(sim->state));
+    void hoist_before_step(Sim* sim, int crane) {
+        Hoist& h = sim->state.vehicles[crane].hoist;
+        HoistRuntime& rt = sim->vehicles[crane].hoist;
+        h.tip = boom_tip(sim->state.vehicles[crane]);
 
         Prop* load = find_prop(sim->state, h.attached);
         if (!load) {
@@ -81,7 +80,7 @@ namespace rats::detail {
             return;
         }
         const uint32_t body = sim->bodies[load->id].handle;
-        if (glm::distance(load->pos + load->rot * rt.grip, h.tip) > h.rope + 3.0f) { hoist_detach(sim); return; }
+        if (glm::distance(load->pos + load->rot * rt.grip, h.tip) > h.rope + 3.0f) { hoist_detach(sim, crane); return; }
 
         // air drag calms the swing; a tag line turns whatever hangs level to the wanted quarter turn
         glm::vec3 v, w;
@@ -101,40 +100,56 @@ namespace rats::detail {
         physics::body_set_angular_velocity(&sim->world, body, w);
     }
 
-    void hoist_after_step(Sim* sim) {
-        if (!mobile_crane(sim->state).model) return;
-        Hoist& h = mobile_crane(sim->state).hoist;
-        sim->hoist.last_tip = h.tip;
-        if (const Prop* load = find_prop(sim->state, h.attached)) h.hook = load->pos + load->rot * sim->hoist.grip;
+    void hoist_after_step(Sim* sim, int crane) {
+        Hoist& h = sim->state.vehicles[crane].hoist;
+        HoistRuntime& rt = sim->vehicles[crane].hoist;
+        rt.last_tip = h.tip;
+        if (const Prop* load = find_prop(sim->state, h.attached)) h.hook = load->pos + load->rot * rt.grip;
+    }
+
+    int crane_holding(const Sim* sim, uint16_t prop) {
+        for (int k = 0; k < VEHICLES; k++) if (const Vehicle& v = sim->state.vehicles[k]; prop && v.model && v.hoist.attached == prop) return k;
+        return -1;
+    }
+
+    // An empty hook hanging straight down.
+    void hoist_rest(Sim* sim, int crane) {
+        Vehicle& v = sim->state.vehicles[crane];
+        HoistRuntime& rt = sim->vehicles[crane].hoist;
+        v.hoist.tip = rt.last_tip = boom_tip(v);
+        v.hoist.hook = v.hoist.tip - glm::vec3(0, v.hoist.rope, 0);
+        rt.hook_vel = glm::vec3(0.0f);
     }
 
     // --- vehicles ---------------------------------------------------------------------------------
     void vehicles_create(Sim* sim) {
         const Base& base = base_of(sim->state);
+        const std::array<int, VEHICLES> row = line_up(sim->state.loadout);
         for (int i = 0; i < VEHICLES; i++) {
             Vehicle& v = sim->state.vehicles[i];
             VehicleRuntime& rt = sim->vehicles[i];
             rt = VehicleRuntime{};
             v = Vehicle{};
-            v.model = sim->state.loadout.machine[i];
-            if (!v.model) continue;                       // stayed at home
-            v.pos = base.parking[i] + glm::vec3(0, 0.1f, 0);
+            if (row[size_t(i)] < 0) continue;             // nothing stands here
+            v.model = machines()[size_t(row[size_t(i)])].model;
+            v.kind = machines()[size_t(row[size_t(i)])].kind;
+            v.pos = parking_spot(base, i, v.kind) + glm::vec3(0, 0.1f, 0);
             v.rot = yaw_quat(base.parking_yaw[i]);
-            rest_arm(v, i);
-            const std::vector<physics::BoxPart> parts = vehicle_shape(i);
-            const std::vector<physics::WheelDesc> wheels = vehicle_wheels(i);
-            const bool digger = VehicleKind(i) == VehicleKind::Digger;
+            rest_arm(v);
+            const std::vector<physics::BoxPart> parts = vehicle_shape(v.kind);
+            const std::vector<physics::WheelDesc> wheels = vehicle_wheels(v.kind);
+            const bool digger = v.kind == VehicleKind::Digger;
             physics::VehicleDesc d;
             d.chassis.parts = parts.data();
             d.chassis.part_count = uint32_t(parts.size());
             d.chassis.pos = v.pos;
             d.chassis.rot = v.rot;
-            d.chassis.mass = VehicleKind(i) == VehicleKind::Crane ? 3200.0f : digger ? 1800.0f : VehicleKind(i) == VehicleKind::Cargo ? 3000.0f : 2400.0f;
+            d.chassis.mass = v.kind == VehicleKind::Crane ? 3200.0f : digger ? 1800.0f : v.kind == VehicleKind::Cargo ? 3000.0f : 2400.0f;
             d.chassis.friction = 0.5f;
-            d.chassis.com_offset = {0.0f, VehicleKind(i) == VehicleKind::Crane ? -0.75f : -0.55f, 0.0f};   // the crane's house is tall but its weight is not
+            d.chassis.com_offset = {0.0f, v.kind == VehicleKind::Crane ? -0.75f : -0.55f, 0.0f};   // the crane's house is tall but its weight is not
             d.wheels = wheels.data();
             d.wheel_count = uint32_t(wheels.size());
-            d.torque = (digger ? 350.0f : 650.0f) * (top_speed(v, i) > (digger ? DIGGER_SPEED : DRIVE_SPEED) ? 1.15f : 1.0f);
+            d.torque = (digger ? 350.0f : 650.0f) * (top_speed(v) > (digger ? DIGGER_SPEED : DRIVE_SPEED) ? 1.15f : 1.0f);
             d.tracked = digger;
             physics::vehicle_create(&sim->world, &rt.body, d);
             if (digger) {
@@ -145,10 +160,8 @@ namespace rats::detail {
                 s.type = physics::Kinematic;
                 rt.scoop = physics::body_create_mesh(&sim->world, s);
             }
+            if (v.kind == VehicleKind::Crane) hoist_rest(sim, i);
         }
-        Vehicle& c = mobile_crane(sim->state);
-        c.hoist.tip = sim->hoist.last_tip = boom_tip(c);
-        c.hoist.hook = c.hoist.tip - glm::vec3(0, c.hoist.rope, 0);
     }
 
     void vehicles_destroy(Sim* sim) {
@@ -194,21 +207,17 @@ namespace rats::detail {
     void vehicle_home(Sim* sim, int k) {
         Vehicle& v = sim->state.vehicles[k];
         VehicleRuntime& rt = sim->vehicles[k];
-        if (VehicleKind(k) == VehicleKind::Crane && v.hoist.attached) hoist_detach(sim);
-        rest_arm(v, k);
+        if (v.hoist.attached) hoist_detach(sim, k);
+        rest_arm(v);
         rt.lost = 0.0f;
         const Base& base = base_of(sim->state);
-        v.pos = base.parking[k] + glm::vec3(0, 0.2f, 0);
+        v.pos = parking_spot(base, k, v.kind) + glm::vec3(0, 0.2f, 0);
         v.rot = yaw_quat(base.parking_yaw[k]);
         v.vel = glm::vec3(0.0f);
         physics::body_set_transform(&sim->world, rt.body.body, v.pos, v.rot);
         physics::body_set_velocity(&sim->world, rt.body.body, glm::vec3(0.0f));
         physics::body_set_angular_velocity(&sim->world, rt.body.body, glm::vec3(0.0f));
-        if (VehicleKind(k) == VehicleKind::Crane) {
-            v.hoist.tip = sim->hoist.last_tip = boom_tip(v);
-            v.hoist.hook = v.hoist.tip - glm::vec3(0, v.hoist.rope, 0);
-            sim->hoist.hook_vel = glm::vec3(0.0f);
-        }
+        if (v.kind == VehicleKind::Crane) hoist_rest(sim, k);
         emit(sim, Sound::Clunk, v.pos);
     }
 
@@ -229,11 +238,12 @@ namespace rats::detail {
             }
             // straight into a drum if one is below, onto the ground otherwise
             const auto over = [&](glm::vec3 p, float near) { return glm::length(glm::vec2(at.x - p.x, at.z - p.z)) < near && at.y > p.y; };
-            Vehicle& lorry = truck(s);
+            Vehicle* lorry = nullptr;
+            for (Vehicle& t : s.vehicles) if (t.model && t.kind == VehicleKind::Truck && over(hopper(t) - glm::vec3(0, 0.6f, 0), 1.2f)) lorry = &t;
             const Prop* small = find_prop(s, s.mixer.prop);
             const bool into_small = small && over(mixer_mouth(*small), 0.8f);
             while (v.loads > 0) {
-                const bool taken = (lorry.model && over(hopper(lorry) - glm::vec3(0, 0.6f, 0), 1.2f) && mixer_add(sim, lorry.mixer, drum_capacity(lorry), v.load, at))
+                const bool taken = (lorry && mixer_add(sim, lorry->mixer, drum_capacity(*lorry), v.load, at))
                                 || (into_small && mixer_add(sim, s.mixer.drum, MIXER_CAPACITY, v.load, at));
                 if (!taken) {
                     if (count_kind(sim, v.load) >= ITEMS_PER_KIND) { emit(sim, Sound::Buzzer, at); return; }
@@ -272,7 +282,7 @@ namespace rats::detail {
         Vehicle& v = sim->state.vehicles[k];
         VehicleRuntime& rt = sim->vehicles[k];
         if (pressed[PressUse]) { vehicle_leave(sim, player); return; }
-        if (pressed[PressThrow] && VehicleKind(k) != VehicleKind::Cargo) { v.working = !v.working; emit(sim, Sound::Click, v.pos); }
+        if (pressed[PressThrow] && v.kind != VehicleKind::Cargo) { v.working = !v.working; emit(sim, Sound::Click, v.pos); }
         if (pressed[PressBeacon]) { v.beacon = !v.beacon; emit(sim, Sound::Click, v.pos); }
         if (pressed[PressHorn]) emit(sim, Sound::Horn, v.pos);
 
@@ -280,7 +290,7 @@ namespace rats::detail {
         rt.brake = 1.0f;
         if (!v.working) {
             const float speed = glm::dot(v.vel, v.rot * glm::vec3(0, 0, -1));
-            const float top = top_speed(v, k);
+            const float top = top_speed(v);
             rt.throttle = std::fabs(speed) > top && speed * in.move_y > 0.0f ? 0.0f : glm::clamp(in.move_y, -1.0f, 1.0f);
             rt.turn = glm::clamp(in.move_x, -1.0f, 1.0f);
             const bool against = in.move_y * speed < -0.5f;             // braking before going the other way
@@ -289,7 +299,7 @@ namespace rats::detail {
             if (against) rt.throttle = 0.0f;
         }
 
-        switch (VehicleKind(k)) {
+        switch (v.kind) {
             case VehicleKind::Crane:
                 rt.slew += glm::clamp((v.working ? in.move_x * std::min(BOOM_SLEW, BOOM_TIP_SPEED / v.reach) : 0.0f) - rt.slew, -BOOM_SLEW_ACCEL * DT, BOOM_SLEW_ACCEL * DT);
                 v.swing += rt.slew * DT;
@@ -299,7 +309,7 @@ namespace rats::detail {
                     else v.lift = approach(v.lift, -in.move_y, BOOM_LUFF, BOOM_LOW, BOOM_HIGH);
                 }
                 v.hoist.rope = approach(v.hoist.rope, v.working ? held(in, BtnDown, BtnJump) : 0.0f, lift_speed(v), ROPE_MIN, ROPE_MAX);
-                if (pressed[PressGrab]) hoist_toggle(sim);
+                if (pressed[PressGrab]) hoist_toggle(sim, k);
                 if (pressed[PressRotate]) v.hoist.turn = uint8_t((v.hoist.turn + 1) & 3);
                 break;
             case VehicleKind::Truck:
@@ -338,7 +348,7 @@ namespace rats::detail {
             VehicleRuntime& rt = sim->vehicles[k];
             if (!v.model) continue;
             v.steer += glm::clamp(rt.turn - v.steer, -3.0f * DT, 3.0f * DT);
-            const bool digger = VehicleKind(k) == VehicleKind::Digger;
+            const bool digger = v.kind == VehicleKind::Digger;
             physics::vehicle_drive(&sim->world, &rt.body, rt.throttle, digger ? rt.turn : v.steer, rt.brake);
             if (digger) physics::body_move_kinematic(&sim->world, rt.scoop, bucket_at(v), v.rot * yaw_quat(v.swing), DT);
         }
@@ -352,12 +362,12 @@ namespace rats::detail {
             physics::body_get_transform(&sim->world, rt.body.body, &v.pos, &v.rot);
             physics::body_get_velocity(&sim->world, rt.body.body, &v.vel, nullptr);
             v.wheel_drop = 0.0f;
-            const uint32_t wheels = uint32_t(vehicle_wheels(k).size());
+            const uint32_t wheels = uint32_t(vehicle_wheels(v.kind).size());
             for (uint32_t i = 0; i < wheels; i++) v.wheel_drop += physics::vehicle_wheel_drop(&rt.body, i) / float(wheels);
-            if (VehicleKind(k) == VehicleKind::Digger) {
+            if (v.kind == VehicleKind::Digger) {
                 physics::body_get_velocity(&sim->world, rt.scoop, &rt.scoop_vel, nullptr);
             }
-            if (VehicleKind(k) == VehicleKind::Truck) mixer_turn(sim, v.mixer, (glm::length(v.vel) > 1.0f ? 1.5f : 1.0f) * mix_speed(v), v.pos);
+            if (v.kind == VehicleKind::Truck) mixer_turn(sim, v.mixer, (glm::length(v.vel) > 1.0f ? 1.5f : 1.0f) * mix_speed(v), v.pos);
 
             // VEH-06: sunk or overturned vehicles are towed home, so a contract cannot get stuck
             const bool sunk = v.pos.y < WATER_LEVEL - 0.7f && ground_at(sim, v.pos.x, v.pos.z) < WATER_LEVEL;

@@ -18,7 +18,7 @@ Read `docs/GDD.md` first: requirement IDs, constants and invariants live there.
 
 Automated checks without a visible window:
 
-    build\bin\SovietRats.exe --screenshot shot.bmp --view site         # menu | yard | site | mixer | mixing | crane | eyes | cab | seat | haul | truck | cargo | digger | mold | steam | tap | river | hill | dacha | grave | invite | beacon | road | rats | bureau | computer | contracts | paper | packing | machines | pool | shop | wide | tundra | steppe | giant | order | order2 | climb | crash | container | sound | rack | driver | exhaust | smoke | cigarettes | sick | mortar | mud | lamps | cables | plug | canal | drill | settings | game | picture | keys | language | controls | signed | inspection | obituary | play | new | load | slot | join
+    build\bin\SovietRats.exe --screenshot shot.bmp --view site         # menu | yard | site | mixer | mixing | fleet | crane | eyes | cab | seat | haul | truck | cargo | digger | mold | steam | tap | river | hill | dacha | grave | invite | beacon | road | rats | bureau | computer | contracts | paper | packing | machines | pool | shop | wide | tundra | steppe | giant | order | order2 | climb | crash | container | sound | rack | driver | exhaust | smoke | cigarettes | sick | mortar | mud | lamps | cables | plug | canal | drill | settings | game | picture | keys | language | controls | signed | inspection | obituary | play | new | load | slot | join
                                                                        # map | lot | away | on_the_road | around: a generated world; choose it with --land meadow|tundra|steppe|city|bog --seed n
                                                                        # --lang en|de|fr|ru|ro
     build\bin\SovietRats.exe --host 2 --seconds 10                      # on the site of contract 2; --host alone goes on with the newest playthrough
@@ -76,6 +76,7 @@ Look at a screenshot after any change to rendering, HUD or assets.
 - Contracts and machines are numbered by their index: append to `make_contracts` and `machines()`, never reorder.
 - Ask `contract_at(id)` for a contract, not `contracts()[id]`: numbers of generated ones are huge, keep them in 32 bits.
 - What the number of a generated contract stands for must not change (`orders.cpp`, pinned in `sim_test`): saved sites depend on it.
+- The index of a vehicle is its parking place, not its kind: ask `Vehicle::kind`, and expect several of a kind.
 - A vehicle may be absent (`Vehicle::model == 0`): skip it. Its abilities come from `boom_max(v)`, `drum_capacity(v)`, ..., not from `tune::`.
 - Move held or hanging things only through `apply_pulls`; do not set their velocity (only `damage.cpp` does, for a load that broke through).
 - Panel openings are defined twice and must match: `prop_shape` (rules.cpp) and `panels()` (make_assets.py).

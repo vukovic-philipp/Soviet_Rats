@@ -58,11 +58,12 @@ namespace rats::client {
                     sim.state.desk.page = page;
                     sim.state.desk.contract = page == DeskPage::Contracts ? offer(book.board, Category::Medium, 1) : page == DeskPage::Paper ? 15 : 11;
                 }
-                book.owned = 0b10111;
+                book.owned = {2, 1, 1, 0, 1};
                 if (shot == "packing" || shot == "machines") {
                     sim.state.loadout = usual_loadout(book, contracts()[11]);
                     change_loadout(&sim.state.loadout, contracts()[11], LoadWide, 1);
-                    if (shot == "machines") sim.state.desk.row = 1;      // the heavy crane
+                    change_machine(&sim.state.loadout, book, 0, 1);
+                    if (shot == "machines") sim.state.desk.row = 0;
                 }
                 for (int i = 0; i < 40; i++) {
                     for (int k = 0; k < 3; k++) {
@@ -288,7 +289,7 @@ namespace rats::client {
             if (view == "beacon" || view == "haul")
                 for (Vehicle& v : sim.state.vehicles) v.beacon = true;
             if (view == "driver" || view == "exhaust") {      // two drivers looking opposite ways; all engines running
-                const float looks[tune::VEHICLES] = {-0.55f, 1.2f, 0.0f, 0.0f};
+                const float looks[4] = {-0.55f, 1.2f, 0.0f, 0.0f};
                 for (int i = 0; i < (view == "exhaust" ? 4 : 2); i++) {
                     sim.state.players[i].vehicle = uint8_t(i);
                     sim.state.vehicles[i].driver = uint8_t(i);
@@ -591,8 +592,8 @@ namespace rats::client {
                 const glm::vec3 back = -look_dir(app->yaw, app->pitch);
                 // the crane's camera rises with the hook and steps back from a long boom
                 const float high = v.working ? glm::clamp(v.hoist.hook.y - v.pos.y - 3.0f, 0.0f, 12.0f) * 0.75f : 0.0f;
-                const glm::vec3 target = v.pos + glm::vec3(0, VehicleKind(me.vehicle) == VehicleKind::Crane ? 3.0f + high : 2.0f, 0);
-                float wanted = VehicleKind(me.vehicle) == VehicleKind::Crane ? (v.working ? 13.0f + std::max(0.0f, v.reach - 9.0f) * 0.7f : 10.0f) : VehicleKind(me.vehicle) == VehicleKind::Cargo ? 10.0f : 8.0f;
+                const glm::vec3 target = v.pos + glm::vec3(0, v.kind == VehicleKind::Crane ? 3.0f + high : 2.0f, 0);
+                float wanted = v.kind == VehicleKind::Crane ? (v.working ? 13.0f + std::max(0.0f, v.reach - 9.0f) * 0.7f : 10.0f) : v.kind == VehicleKind::Cargo ? 10.0f : 8.0f;
                 physics::World* world = app->mode == Mode::Hosting ? &app->sim->world : &app->predictor.world;
                 const uint32_t own = app->mode == Mode::Hosting ? app->sim->vehicles[me.vehicle].body.body : app->predictor.vehicles[me.vehicle];
                 physics::RayHit hit{};
@@ -620,7 +621,7 @@ namespace rats::client {
                 const float yaw = vehicle_yaw(view, seat);
                 if (seat != app->seat) {
                     // from beside the boom, or it would hide its own hook
-                    app->yaw = VehicleKind(seat) == VehicleKind::Crane ? yaw - 0.55f : yaw;
+                    app->yaw = view.vehicles[seat].kind == VehicleKind::Crane ? yaw - 0.55f : yaw;
                     app->pitch = -0.28f;
                     app->orbit = 5.0f;
                 } else app->yaw = std::remainder(app->yaw + std::remainder(yaw - app->seat_yaw, glm::two_pi<float>()), glm::two_pi<float>());
@@ -635,7 +636,7 @@ namespace rats::client {
             const struct { const char* name; glm::vec3 eye, at; } shots[] = {
                 {"yard", {-9, 9, 19}, {-3, 0.3f, -2}}, {"site", {1.5f, 4.2f, 8.5f}, {3, 0.8f, 0}},
                 {"crane", {-20, 5, 6}, {-12.5f, 1.8f, 13}},
-                {"mixer", {-9.9f, 1.75f, -2.6f}, {-8.0f, 0.65f, -0.6f}}, {"mixing", {-6.4f, 1.5f, -2.5f}, {-8.0f, 0.65f, -0.6f}},
+                {"fleet", {-14.0f, 8.5f, -1.5f}, {-8.5f, 1.0f, 14.0f}}, {"mixer", {-9.9f, 1.75f, -2.6f}, {-8.0f, 0.65f, -0.6f}}, {"mixing", {-6.4f, 1.5f, -2.5f}, {-8.0f, 0.65f, -0.6f}},
                 {"truck", {-7.0f, 2.2f, 8.6f}, {-10.5f, 1.2f, 14}}, {"cargo", {10.5f, 2.2f, 9.0f}, {5.8f, 1.1f, 14.4f}}, {"mold", {-5.2f, 1.7f, 2.0f}, {-1.4f, 0.3f, 4.6f}},
                 {"steam", {-5.4f, 2.0f, -6.6f}, {-1.7f, 0.8f, -4.6f}}, {"tap", {-10.1f, 1.35f, 5.3f}, {-8.9f, 0.6f, 7.0f}},
                 {"digger", {-4.6f, 2.3f, 11.0f}, {-1.5f, 1.4f, 14.6f}},
@@ -696,14 +697,14 @@ namespace rats::client {
 
         // VEH-11: one recording, four voices. The horn belongs to whatever stands where it came from.
         float horn_pitch(const GameState& s, glm::vec3 at) {
-            const float voices[tune::VEHICLES] = {0.86f, 1.14f, 1.5f, 1.0f};       // crane, cement truck, excavator, cargo truck
-            int nearest = int(VehicleKind::Cargo);
+            const float voices[tune::VEHICLE_KINDS] = {0.86f, 1.14f, 1.5f, 1.0f};       // crane, cement truck, excavator, cargo truck
+            VehicleKind nearest = VehicleKind::Cargo;
             float best = 1e9f;
             for (int i = 0; i < tune::VEHICLES; i++) {
                 const float d = glm::distance(s.vehicles[i].pos, at);
-                if (s.vehicles[i].model && d < best) { best = d; nearest = i; }
+                if (s.vehicles[i].model && d < best) { best = d; nearest = s.vehicles[i].kind; }
             }
-            return voices[nearest];
+            return voices[int(nearest)];
         }
 
         void play_events(App* app, const GameState& s) {
@@ -723,8 +724,8 @@ namespace rats::client {
         }
 
         // Engine speed for a road speed: through the gears, falling back at every change.
-        float revs_at(int vehicle, float speed) {
-            if (VehicleKind(vehicle) == VehicleKind::Digger) return speed > 0.2f ? 1.3f + 0.4f * std::min(1.0f, speed / tune::DIGGER_SPEED) : 1.0f;
+        float revs_at(VehicleKind kind, float speed) {
+            if (kind == VehicleKind::Digger) return speed > 0.2f ? 1.3f + 0.4f * std::min(1.0f, speed / tune::DIGGER_SPEED) : 1.0f;
             const float gears[] = {0.0f, 2.4f, 5.2f, tune::DRIVE_SPEED * 1.1f};
             for (int g = 0; g < 3; g++)
                 if (speed < gears[g + 1]) {
@@ -738,6 +739,7 @@ namespace rats::client {
         void vehicle_sounds(App* app, const GameState& s, float dt) {
             if (dt <= 0.0f) return;
             float roll = 0.0f, roll_speed = 0.0f, tracks = 0.0f, track_speed = 0.0f, pump = 0.0f, reverse = 0.0f;
+            struct { float volume = 0.0f, revs = 1.0f; } heard[tune::VEHICLE_KINDS];      // of several of a kind the loudest
             for (int i = 0; i < tune::VEHICLES; i++) {
                 const Vehicle& v = s.vehicles[i];
                 MotorSound& m = app->motors[i];
@@ -756,17 +758,16 @@ namespace rats::client {
                 m.speed = speed;
                 // the starter turns first; when the driver leaves, the engine dies away
                 const bool caught = on && app->clock - m.started > 0.9;
-                const float revs = on ? std::max(revs_at(i, speed) + push, 1.0f + 0.35f * m.pump) : 0.45f;
+                const float revs = on ? std::max(revs_at(v.kind, speed) + push, 1.0f + 0.35f * m.pump) : 0.45f;
                 m.revs += (revs - m.revs) * (1.0f - std::exp(-(on ? 6.0f : 3.0f) * dt));
                 const float loud = caught ? 0.55f + 0.4f * glm::clamp(m.revs - 1.0f, 0.0f, 1.0f) : 0.0f;
                 m.volume += (loud - m.volume) * (1.0f - std::exp(-5.0f * dt));
-                loop(app, app->loop_motor[i], VolEngines, m.volume > 0.01f, m.volume * near, m.revs);
+                if (auto& loudest = heard[int(v.kind)]; v.model && m.volume * near > loudest.volume) loudest = {m.volume * near, m.revs};
 
                 pump = std::max(pump, m.pump * near);
                 if (on && forward < -0.4f) reverse = std::max(reverse, near);
-                if (VehicleKind(i) == VehicleKind::Digger) {
-                    tracks = std::min(1.0f, speed) * near;
-                    track_speed = speed;
+                if (v.kind == VehicleKind::Digger) {
+                    if (const float clank = std::min(1.0f, speed) * near; clank > tracks) { tracks = clank; track_speed = speed; }
                     continue;
                 }
                 const float rumble = std::min(1.0f, speed / 6.0f) * near;
@@ -777,6 +778,7 @@ namespace rats::client {
                     play(app, app->sound_airbrake, VolEngines, 0.5f * near);
                 }
             }
+            for (int k = 0; k < tune::VEHICLE_KINDS; k++) loop(app, app->loop_motor[k], VolEngines, heard[k].volume > 0.01f, heard[k].volume, heard[k].revs);
             loop(app, app->loop_roll, VolEngines, roll > 0.02f, 0.8f * roll, 0.75f + 0.05f * roll_speed);
             loop(app, app->loop_tracks, VolEngines, tracks > 0.02f, 0.8f * tracks, 0.5f + 0.2f * track_speed);
             loop(app, app->loop_crane, VolMachines, pump > 0.02f, 0.8f * pump, 0.9f + 0.1f * pump);
@@ -785,8 +787,8 @@ namespace rats::client {
 
         void loops(App* app, const GameState& s, float dt) {
             const auto near = [&](glm::vec3 p) { return glm::clamp(1.2f - glm::distance(p, app->camera) / 22.0f, 0.0f, 1.0f); };
-            const Vehicle& lorry = s.vehicles[int(VehicleKind::Truck)];
-            float turning = lorry.mixer.state == MixerState::Mixing ? 0.7f * near(lorry.pos) : 0.0f, pitch = 1.0f;
+            float turning = 0.0f, pitch = 1.0f;
+            for (const Vehicle& v : s.vehicles) if (v.model && v.kind == VehicleKind::Truck && v.mixer.state == MixerState::Mixing) turning = std::max(turning, 0.7f * near(v.pos));
             if (const Prop* small = find_prop(s, s.mixer.prop); small && s.mixer.drum.state == MixerState::Mixing && 0.5f * near(small->pos) > turning) {
                 turning = 0.5f * near(small->pos);
                 pitch = 1.35f;                              // a small drum rattles higher
@@ -861,12 +863,14 @@ namespace rats::client {
                 mixer.kind = Kind::Mixer;
                 mixer.pos = classic_world(Land::Meadow).base.mixer;
                 empty.props.push_back(mixer);
-                for (int i = 0; i < tune::VEHICLES; i++) {
+                for (int i = 0; i < tune::VEHICLE_KINDS; i++) {
                     Vehicle& v = empty.vehicles[i];
+                    v.model = 1;
+                    v.kind = VehicleKind(i);
                     v.pos = yard::PARKING[i];
                     v.rot = yaw_quat(yard::PARKING_YAW);
                     v.wheel_drop = 0.3f;
-                    if (VehicleKind(i) == VehicleKind::Digger) { v.lift = 1.0f; v.reach = 2.6f; }
+                    if (v.kind == VehicleKind::Digger) { v.lift = 1.0f; v.reach = 2.6f; }
                 }
                 Vehicle& crane = mobile_crane(empty);
                 crane.hoist.tip = boom_tip(crane);
@@ -962,7 +966,8 @@ namespace rats::client {
         app->sim = std::make_unique<Sim>();
         app->save_path.clear();
         Loadout loadout;
-        if (app->options.view == "wide" && app->options.staged()) loadout = {{2, 2, 2, 2}, 2, 1, 4, 2};
+        if (app->options.view == "wide" && app->options.staged()) loadout = {{0, 0, 0, 0, 1, 1, 1, 1}, 2, 1, 4, 2};
+        if (app->options.view == "fleet" && app->options.staged()) loadout = {{2, 1, 0, 1, 1, 1}, 3, 0, 4, 2};
         if (!sim_create(app->sim.get(), app->options.level, loadout)) { app->sim.reset(); return false; }
         return open_yard(app, e);
     }

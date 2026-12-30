@@ -41,7 +41,7 @@ namespace rats {
             t.scrap = {-2.5f, 0, 11.5f};
             t.office = {5.5f, 0, 15.5f};
             t.spawn = {4, 0.5f, 10.5f};
-            const glm::vec3 tp[tune::VEHICLES] = {{14.2f, 0, 14.6f}, {10.7f, 0, 14.0f}, {1.4f, 0, 15.6f}, {-6.2f, 0, 14.4f}};
+            const glm::vec3 tp[tune::VEHICLES] = {{14.2f, 0, 14.6f}, {10.7f, 0, 14.0f}, {1.4f, 0, 15.6f}, {-6.2f, 0, 14.4f}, {17.9f, 0, 14.6f}, {-10.6f, 0, 14.4f}};
             for (int i = 0; i < tune::VEHICLES; i++) { t.parking[i] = tp[i]; t.parking_yaw[i] = 0.0f; }
             t.mixer = {8.0f, 0.0f, -0.6f};
             t.heaps = {{t.sand, Kind::Sand, 1.0f}, {t.gravel, Kind::Gravel, 1.0f}};
@@ -62,7 +62,7 @@ namespace rats {
             s.scrap = {-13.5f, 0, 3.0f};
             s.office = {14, 0, 9};
             s.spawn = {9, 0.5f, 4};
-            const glm::vec3 sp[tune::VEHICLES] = {{15, 0, 2.2f}, {14.4f, 0, 12.7f}, {15.5f, 0, -1.2f}, {14.6f, 0, 16.3f}};
+            const glm::vec3 sp[tune::VEHICLES] = {{15, 0, 2.2f}, {14.4f, 0, 12.7f}, {15.5f, 0, -1.2f}, {14.6f, 0, 16.3f}, {14.6f, 0, 20.1f}, {15.5f, 0, -5.2f}};
             for (int i = 0; i < tune::VEHICLES; i++) { s.parking[i] = sp[i]; s.parking_yaw[i] = WEST; }
             s.mixer = {0.0f, 0.0f, -8.0f};
             s.heaps = {{s.sand, Kind::Sand, 1.0f}, {s.gravel, Kind::Gravel, 1.0f}};

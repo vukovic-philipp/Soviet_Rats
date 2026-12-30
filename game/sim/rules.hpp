@@ -28,7 +28,8 @@ namespace rats {
         inline const glm::vec3 SCRAP{2.0f, 0.0f, 11.0f};
         inline const glm::vec3 SPAWN{-4.0f, 0.5f, 9.5f};
         inline const glm::vec3 DACHA{64.0f, 2.0f, -14.0f};     // building plot across the river
-        inline const glm::vec3 PARKING[tune::VEHICLES] = {{-13.9f, 0.0f, 14.6f}, {-10.5f, 0.0f, 14.0f}, {-1.4f, 0.0f, 15.6f}, {5.8f, 0.0f, 14.4f}};
+        inline const glm::vec3 PARKING[tune::VEHICLES] = {{-13.9f, 0.0f, 14.6f}, {-10.5f, 0.0f, 14.0f}, {-1.4f, 0.0f, 15.6f}, {5.8f, 0.0f, 14.4f},
+                                                              {-17.6f, 0.0f, 14.6f}, {10.2f, 0.0f, 14.4f}};
         constexpr float PARKING_YAW = 0.0f;                    // beside the office container, facing the yard (WLD-07)
     }
 
@@ -134,25 +135,26 @@ namespace rats {
 
     // --- vehicles ---------------------------------------------------------------------------------
     // Body origin: on the ground between the wheels. Forward is local -Z.
-    const char* vehicle_name(int vehicle);
-    std::vector<physics::BoxPart> vehicle_shape(int vehicle);
-    std::vector<physics::WheelDesc> vehicle_wheels(int vehicle);
+    const char* vehicle_name(VehicleKind kind);
+    std::vector<physics::BoxPart> vehicle_shape(VehicleKind kind);
+    std::vector<physics::WheelDesc> vehicle_wheels(VehicleKind kind);
     glm::vec3 vehicle_eye(const GameState& s, int vehicle);      // the driver's eyes
     glm::quat vehicle_seat(const GameState& s, int vehicle);     // where the seat faces; the digger's turns with its house
-    glm::vec3 vehicle_closest(const Vehicle& v, int vehicle, glm::vec3 p);
-    void rest_arm(Vehicle& v, int vehicle);                      // boom, chute or arm as they are when it is parked
+    glm::vec3 vehicle_closest(const Vehicle& v, glm::vec3 p);
+    void rest_arm(Vehicle& v);                      // boom, chute or arm as they are when it is parked
     glm::vec3 boom_tip(const Vehicle& v);                        // mobile crane
     glm::vec3 chute_tip(const Vehicle& v);                       // cement truck
     glm::vec3 hopper(const Vehicle& v);
     glm::vec3 bucket_at(const Vehicle& v);                       // digger
     inline const glm::vec3 BOOM_PIVOT{0.0f, 2.55f, 1.3f}, CHUTE_PIVOT{0.0f, 1.25f, 2.6f}, ARM_PIVOT{0.0f, 1.1f, -0.55f};
+    // The first vehicle of a kind has a place of its own. Something else may stand there if none of the kind came along.
     inline Vehicle& mobile_crane(GameState& s) { return s.vehicles[int(VehicleKind::Crane)]; }
     inline Vehicle& truck(GameState& s) { return s.vehicles[int(VehicleKind::Truck)]; }
     inline Vehicle& cargo(GameState& s) { return s.vehicles[int(VehicleKind::Cargo)]; }
     inline Vehicle& digger(GameState& s) { return s.vehicles[int(VehicleKind::Digger)]; }
 
     // --- machines ---------------------------------------------------------------------------------
-    // SHOP: everything the motor shop sells. The index is the bit in Ledger::owned: only ever add at the end.
+    // SHOP: everything the motor shop sells. The index is the one in Ledger::owned and Loadout::machine: only ever add at the end.
     struct Machine {
         const char* name;
         VehicleKind kind;
@@ -161,21 +163,28 @@ namespace rats {
         const char* text;           // what is good about it
     };
     const std::vector<Machine>& machines();
-    int machine_of(int vehicle, uint8_t model);                  // index in machines(), or -1
+    int machine_of(VehicleKind kind, uint8_t model);             // index in machines(), or -1
     std::vector<int> pool_of(const Ledger& l);                   // what the bureau owns
-    std::vector<int> shop_of(const Ledger& l);                   // what it could still buy
-    inline bool owns(const Ledger& l, int machine) { return machine >= 0 && l.owned >> machine & 1; }
+    std::vector<int> shop_list();                                // everything there is, the kinds together: nothing ever sells out
+    inline int owned_of(const Ledger& l, int machine) { return machine >= 0 && machine < tune::MACHINES ? l.owned[size_t(machine)] : 0; }
+    inline bool owns(const Ledger& l, int machine) { return owned_of(l, machine) > 0; }
     float boom_max(const Vehicle& v);
     float lift_speed(const Vehicle& v);
     int   drum_capacity(const Vehicle& v);                       // ingredients
     float mix_speed(const Vehicle& v);
     int   scoops_of(const Vehicle& v);
-    float top_speed(const Vehicle& v, int vehicle);
+    float top_speed(const Vehicle& v);
 
     // LOAD-02: the best machine of every kind, as many molds as fit, all tools.
     Loadout usual_loadout(const Ledger& l, const Contract& c);
-    // LOAD-05: ticks a machine or takes its tick away; ticking one leaves the other of its kind at home. False if that cannot be.
+    // LOAD-05: one more or one fewer of a machine; false if there is none left at home, no place on the site or nothing to leave.
+    bool change_machine(Loadout* l, const Ledger& book, int machine, int step);
+    // One more, or none at all once there cannot be more: with a single one this is a tick.
     bool toggle_machine(Loadout* l, const Ledger& book, int machine);
+    int machines_in(const Loadout& l);
+    // WLD-07: which machine stands on which place, -1 = none. The best of each kind has the place of its kind.
+    std::array<int, tune::VEHICLES> line_up(const Loadout& l);
+    glm::vec3 parking_spot(const Base& b, int place, VehicleKind kind);      // wide ones stand clear of the container
     // LOAD-03: one step more or fewer of what a row of the packing list counts; false if there is nothing to change.
     bool change_loadout(Loadout* l, const Contract& c, int row, int step);
     // Never more than fits, never less than it takes to finish: one ordinary mold, a bucket, a trowel.

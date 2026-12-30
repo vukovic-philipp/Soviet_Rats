@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <map>
 #include <memory>
 
@@ -293,9 +294,9 @@ namespace rats {
     glm::vec3 eye_of(const Player& p) { return p.pos + glm::vec3(0, RAT_EYE, 0); }
 
     // --- vehicles ---------------------------------------------------------------------------------
-    const char* vehicle_name(int v) {
+    const char* vehicle_name(VehicleKind kind) {
         static const char* names[] = {"mobile crane", "cement truck", "excavator", "cargo truck"};
-        return v >= 0 && v < VEHICLES ? names[v] : "vehicle";
+        return int(kind) < VEHICLE_KINDS ? names[int(kind)] : "vehicle";
     }
 
     const std::vector<Machine>& machines() {
@@ -311,41 +312,45 @@ namespace rats {
         };
         return list;
     }
-    int machine_of(int vehicle, uint8_t model) {
+    int machine_of(VehicleKind kind, uint8_t model) {
         for (size_t i = 0; i < machines().size(); i++)
-            if (int(machines()[i].kind) == vehicle && machines()[i].model == model) return int(i);
+            if (machines()[i].kind == kind && machines()[i].model == model) return int(i);
         return -1;
     }
     namespace {
-        std::vector<int> sorted_out(const Ledger& l, bool owned) {
+        std::vector<int> sorted_out(const Ledger* l) {                // what it owns, or all of them
             std::vector<int> out;
-            for (int i = 0; i < int(machines().size()); i++) if (owns(l, i) == owned) out.push_back(i);
+            for (int i = 0; i < int(machines().size()); i++) if (!l || owns(*l, i)) out.push_back(i);
             std::stable_sort(out.begin(), out.end(), [](int a, int b) { return machines()[size_t(a)].kind < machines()[size_t(b)].kind; });   // pairs together
             return out;
         }
     }
-    std::vector<int> pool_of(const Ledger& l) { return sorted_out(l, true); }
-    std::vector<int> shop_of(const Ledger& l) { return sorted_out(l, false); }
+    std::vector<int> pool_of(const Ledger& l) { return sorted_out(&l); }
+    std::vector<int> shop_list() { return sorted_out(nullptr); }
 
     float boom_max(const Vehicle& v) { return v.model > 1 ? HEAVY_BOOM_MAX : BOOM_MAX; }
     float lift_speed(const Vehicle& v) { return v.model > 1 ? HEAVY_LIFT_SPEED : CRANE_LIFT_SPEED; }
     int drum_capacity(const Vehicle& v) { return v.model > 1 ? HEAVY_CAPACITY : TRUCK_CAPACITY; }
     float mix_speed(const Vehicle& v) { return v.model > 1 ? HEAVY_MIX : 1.0f; }
     int scoops_of(const Vehicle& v) { return v.model > 1 ? HEAVY_SCOOPS : DIG_SCOOPS; }
-    float top_speed(const Vehicle& v, int vehicle) {
-        const bool fast = v.model > 1 && (VehicleKind(vehicle) == VehicleKind::Cargo || VehicleKind(vehicle) == VehicleKind::Digger);
-        return (VehicleKind(vehicle) == VehicleKind::Digger ? DIGGER_SPEED : DRIVE_SPEED) * (fast ? HEAVY_DRIVE : 1.0f);
+    float top_speed(const Vehicle& v) {
+        const bool fast = v.model > 1 && (v.kind == VehicleKind::Cargo || v.kind == VehicleKind::Digger);
+        return (v.kind == VehicleKind::Digger ? DIGGER_SPEED : DRIVE_SPEED) * (fast ? HEAVY_DRIVE : 1.0f);
     }
 
     Loadout usual_loadout(const Ledger& l, const Contract& c) {
         Loadout out;
-        for (int k = 0; k < VEHICLES; k++) out.machine[k] = owns(l, machine_of(k, 2)) ? 2 : owns(l, machine_of(k, 1)) ? 1 : 0;
+        std::fill(std::begin(out.machine), std::end(out.machine), uint8_t(0));
+        for (int k = 0; k < VEHICLE_KINDS; k++)
+            for (const uint8_t model : {2, 1})
+                if (const int m = machine_of(VehicleKind(k), model); owns(l, m)) { out.machine[m] = 1; break; }
         clamp_loadout(&out, c);
         return out;
     }
 
     void clamp_loadout(Loadout* l, const Contract& c) {
-        for (uint8_t& m : l->machine) m = std::min<uint8_t>(m, 2);
+        int places_left = VEHICLES;
+        for (uint8_t& n : l->machine) { n = uint8_t(std::min<int>(n, places_left)); places_left -= n; }
         const int places = glm::clamp(c.molds, 1, MOLDS);
         l->wide = uint8_t(std::min<int>(l->wide, std::min(WIDE_MOLDS, places - 1)));
         l->molds = uint8_t(glm::clamp<int>(l->molds, 1, places - l->wide));
@@ -354,11 +359,55 @@ namespace rats {
     }
 
     bool toggle_machine(Loadout* l, const Ledger& book, int machine) {
-        if (machine >= int(machines().size()) || !owns(book, machine)) return false;
-        const Machine& m = machines()[size_t(machine)];
-        uint8_t& chosen = l->machine[int(m.kind)];
-        chosen = chosen == m.model ? 0 : m.model;
+        if (change_machine(l, book, machine, 1)) return true;
+        if (!owns(book, machine) || !l->machine[machine]) return false;
+        l->machine[machine] = 0;
         return true;
+    }
+
+    int machines_in(const Loadout& l) {
+        int n = 0;
+        for (uint8_t m : l.machine) n += m;
+        return n;
+    }
+
+    bool change_machine(Loadout* l, const Ledger& book, int machine, int step) {
+        if (!owns(book, machine)) return false;
+        const int now = l->machine[machine] + step;
+        if (now < 0 || now > owned_of(book, machine) || (step > 0 && machines_in(*l) >= VEHICLES)) return false;
+        l->machine[machine] = uint8_t(now);
+        return true;
+    }
+
+    std::array<int, VEHICLES> line_up(const Loadout& l) {
+        std::array<int, VEHICLES> out;
+        out.fill(-1);
+        int left[MACHINES];
+        std::copy(std::begin(l.machine), std::end(l.machine), left);
+        for (int k = 0; k < VEHICLE_KINDS; k++)
+            for (const uint8_t model : {2, 1})
+                if (const int m = machine_of(VehicleKind(k), model); m >= 0 && left[m] > 0) { out[size_t(k)] = m; left[m]--; break; }
+        // the others where there is room; the one right beside the container is the narrowest
+        constexpr int ORDER[] = {4, 5, 3, 0, 1, 2};
+        static_assert(std::size(ORDER) == VEHICLES);
+        for (int m = 0; m < MACHINES; m++)
+            for (; left[m] > 0; left[m]--) {
+                const auto free = std::find_if(std::begin(ORDER), std::end(ORDER), [&](int i) { return out[size_t(i)] < 0; });
+                if (free == std::end(ORDER)) return out;
+                out[size_t(*free)] = m;
+            }
+        return out;
+    }
+
+    glm::vec3 parking_spot(const Base& b, int place, VehicleKind kind) {
+        glm::vec3 at = b.parking[place];
+        float half = 0.0f;
+        for (const BoxPart& p : vehicle_shape(kind)) half = std::max(half, std::fabs(p.center.x) + p.half.x);
+        const glm::vec3 d = at - b.office;                            // the container is 4.8 m long and stands along x
+        if (std::fabs(std::sin(b.parking_yaw[place])) > 0.5f || std::fabs(d.z) > 6.0f) return at;
+        const float need = 2.4f + half + 0.3f;
+        if (std::fabs(d.x) < need) at.x = b.office.x + (d.x < 0.0f ? -need : need);
+        return at;
     }
 
     bool change_loadout(Loadout* l, const Contract& c, int row, int step) {
@@ -379,8 +428,8 @@ namespace rats {
         return !same(before, *l);
     }
 
-    std::vector<BoxPart> vehicle_shape(int v) {
-        switch (VehicleKind(v)) {
+    std::vector<BoxPart> vehicle_shape(VehicleKind kind) {
+        switch (kind) {
             case VehicleKind::Crane:
                 return {{{0, 0.8f, 0.09f}, {0.85f, 0.15f, 2.59f}}, {{0, 1.2f, -1.9f}, {0.85f, 0.3f, 0.6f}}, {{0, 1.95f, -1.3f}, {0.85f, 0.45f, 0.06f}},
                         {{0, 2.44f, -1.89f}, {0.9f, 0.05f, 0.66f}},                                               // roof
@@ -402,14 +451,14 @@ namespace rats {
         }
     }
 
-    std::vector<physics::WheelDesc> vehicle_wheels(int v) {
+    std::vector<physics::WheelDesc> vehicle_wheels(VehicleKind kind) {
         std::vector<physics::WheelDesc> out;
         const auto axle = [&](float z, float radius, bool steer, bool drive, float half = 0.85f) {
             for (float x : {-half, half}) out.push_back({{x, radius + 0.3f, z}, radius, 0.28f, steer, drive});
         };
-        if (VehicleKind(v) == VehicleKind::Digger) {
+        if (kind == VehicleKind::Digger) {
             for (float z : {-1.05f, -0.35f, 0.35f, 1.05f}) axle(z, 0.33f, false, true);
-        } else if (VehicleKind(v) == VehicleKind::Cargo) {
+        } else if (kind == VehicleKind::Cargo) {
             axle(-2.7f, 0.5f, true, true, 1.08f);
             axle(1.5f, 0.5f, false, true, 1.08f);
             axle(2.65f, 0.5f, false, true, 1.08f);
@@ -427,7 +476,7 @@ namespace rats {
 
     glm::vec3 vehicle_eye(const GameState& s, int i) {
         const Vehicle& v = s.vehicles[i];
-        switch (VehicleKind(i)) {
+        switch (v.kind) {
             case VehicleKind::Crane: return from_vehicle(v, {-0.4f, 1.75f, -1.8f});
             case VehicleKind::Truck: return from_vehicle(v, {-0.4f, 1.75f, -1.8f});
             case VehicleKind::Cargo: return from_vehicle(v, {-0.45f, 1.95f, -1.45f});
@@ -436,16 +485,16 @@ namespace rats {
     }
     glm::quat vehicle_seat(const GameState& s, int i) {
         const Vehicle& v = s.vehicles[i];
-        return VehicleKind(i) == VehicleKind::Digger ? v.rot * yaw_quat(v.swing) : v.rot;
+        return v.kind == VehicleKind::Digger ? v.rot * yaw_quat(v.swing) : v.rot;
     }
-    glm::vec3 vehicle_closest(const Vehicle& v, int i, glm::vec3 p) {
-        return from_vehicle(v, closest_in(vehicle_shape(i), glm::inverse(v.rot) * (p - v.pos)));
+    glm::vec3 vehicle_closest(const Vehicle& v, glm::vec3 p) {
+        return from_vehicle(v, closest_in(vehicle_shape(v.kind), glm::inverse(v.rot) * (p - v.pos)));
     }
-    void rest_arm(Vehicle& v, int i) {
+    void rest_arm(Vehicle& v) {
         v.swing = 0.0f;
         v.working = false;
-        if (VehicleKind(i) == VehicleKind::Crane) { v.lift = 0.3f; v.reach = BOOM_MIN; v.hoist.rope = 1.5f; }
-        if (VehicleKind(i) == VehicleKind::Digger) { v.lift = 1.0f; v.reach = 2.6f; }
+        if (v.kind == VehicleKind::Crane) { v.lift = 0.3f; v.reach = BOOM_MIN; v.hoist.rope = 1.5f; }
+        if (v.kind == VehicleKind::Digger) { v.lift = 1.0f; v.reach = 2.6f; }
     }
     glm::vec3 boom_tip(const Vehicle& v) {
         return from_vehicle(v, BOOM_PIVOT + yaw_quat(v.swing) * glm::vec3(0, std::sin(v.lift) * v.reach, -std::cos(v.lift) * v.reach));
@@ -586,8 +635,8 @@ namespace rats {
             if (m.state == MixerState::Loading && m.count[IngCement] > 0 && !held) consider(Act::StartMixer, which, in, REACH);
             if (m.state == MixerState::Ready && empty_bucket) consider(Act::FillConcrete, which, out, REACH);
         };
-        const Vehicle& lorry = s.vehicles[int(VehicleKind::Truck)];
-        if (lorry.model && glm::length(lorry.vel) < 1.0f) mixer(lorry.mixer, int(VehicleKind::Truck), hopper(lorry), chute_tip(lorry));
+        for (int i = 0; i < VEHICLES; i++)
+            if (const Vehicle& v = s.vehicles[i]; v.model && v.kind == VehicleKind::Truck && glm::length(v.vel) < 1.0f) mixer(v.mixer, i, hopper(v), chute_tip(v));
         if (const Prop* small = find_prop(s, s.mixer.prop); small && std::fabs(small->pos.y - p.pos.y) < 2.0f)
             mixer(s.mixer.drum, HAND_MIXER, mixer_mouth(*small), mixer_mouth(*small));
         if (!held)

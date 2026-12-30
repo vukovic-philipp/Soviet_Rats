@@ -154,7 +154,7 @@ namespace rats {
             glm::vec3 vel{0.0f};         // cable: velocity of the other end
             float rope = -1.0f;          // cable length, < 0 for paws
             float limit = 0.0f;          // impulse per step
-            bool crane = false;
+            int crane = -1;              // the vehicle it hangs from
             glm::vec3 total{0.0f};
         };
 
@@ -208,15 +208,16 @@ namespace rats {
                     wrist += is_heavy(prop.kind) ? RAT_WRIST_PANEL : RAT_WRIST;
                     count++;
                 }
-                const Hoist& hoist = mobile_crane(s).hoist;
-                if (hoist.attached == prop.id) {
+                if (const int crane = crane_holding(sim, prop.id); crane >= 0) {
+                    const Hoist& hoist = s.vehicles[crane].hoist;
+                    const HoistRuntime& rt = sim->vehicles[crane].hoist;
                     Pull& pull = pulls[count++];
-                    pull.at = prop.pos + prop.rot * sim->hoist.grip;
+                    pull.at = prop.pos + prop.rot * rt.grip;
                     pull.target = hoist.tip;
-                    pull.vel = (hoist.tip - sim->hoist.last_tip) / DT;
+                    pull.vel = (hoist.tip - rt.last_tip) / DT;
                     pull.rope = hoist.rope;
                     pull.limit = CABLE_FORCE * DT;
-                    pull.crane = true;
+                    pull.crane = crane;
                 }
                 if (taut) {                                       // ELE-04: the end of the cable
                     Pull& pull = pulls[count++];
@@ -258,8 +259,8 @@ namespace rats {
                 }
                 // the mobile crane feels its load
                 for (int k = 0; k < count; k++)
-                    if (pulls[k].crane)
-                        physics::body_add_impulse_at(&sim->world, sim->vehicles[int(VehicleKind::Crane)].body.body,
+                    if (pulls[k].crane >= 0)
+                        physics::body_add_impulse_at(&sim->world, sim->vehicles[pulls[k].crane].body.body,
                                                      -pulls[k].total, pulls[k].target);
             }
             for (Player& p : s.players)
@@ -417,7 +418,7 @@ namespace rats {
                 const glm::vec3 at = beside + along * t;
                 for (int k = 0; k < VEHICLES; k++) {
                     if (!sim->state.vehicles[k].model) continue;
-                    const glm::vec3 near = vehicle_closest(sim->state.vehicles[k], k, at + glm::vec3(0, 1, 0));
+                    const glm::vec3 near = vehicle_closest(sim->state.vehicles[k], at + glm::vec3(0, 1, 0));
                     room = room && glm::length(glm::vec2(near.x - at.x, near.z - at.z)) > 1.3f;
                 }
                 for (const Prop& p : sim->state.props)
@@ -527,10 +528,11 @@ namespace rats {
                     continue;
                 }
 
-                // VEH-03: the hopper of the cement truck
-                bool consumed = false;
-                Vehicle& lorry = truck(sim->state);
-                if (lorry.model && glm::distance(prop.pos, hopper(lorry)) < HOPPER_RADIUS && mixer_take(sim, lorry.mixer, drum_capacity(lorry), prop, hopper(lorry), &consumed)) {
+                // VEH-03: the hopper of a cement truck
+                bool consumed = false, taken = false;
+                for (Vehicle& v : sim->state.vehicles)
+                    taken = taken || (v.model && v.kind == VehicleKind::Truck && glm::distance(prop.pos, hopper(v)) < HOPPER_RADIUS && mixer_take(sim, v.mixer, drum_capacity(v), prop, hopper(v), &consumed));
+                if (taken) {
                     if (consumed) gone.push_back(prop.id);
                     continue;
                 }
@@ -610,9 +612,9 @@ namespace rats {
                 for (int i = 0; i < MAX_PLAYERS; i++) {
                     Player& p = s.players[i];
                     if (!p.active || p.dead > 0.0f || p.vehicle != NOBODY || glm::distance(p.pos, v.pos) > 5.5f) continue;
-                    const glm::vec3 at = vehicle_closest(v, k, p.pos);
+                    const glm::vec3 at = vehicle_closest(v, p.pos);
                     if (hit_speed(sim, i, at, physics::body_point_velocity(&sim->world, body, at)) > KILL_SPEED) kill(sim, i, Death::RunOver);
-                    else if (VehicleKind(k) == VehicleKind::Digger && v.driver != NOBODY) {
+                    else if (v.kind == VehicleKind::Digger && v.driver != NOBODY) {
                         const glm::vec3 scoop = bucket_at(v);
                         const glm::vec3 edge = scoop + clamp_length(p.pos - scoop, 0.4f);
                         if (hit_speed(sim, i, edge, sim->vehicles[k].scoop_vel) > KILL_SPEED) kill(sim, i, Death::Crushed);
@@ -685,10 +687,11 @@ namespace rats {
                 const bool under = eye_of(p).y < WATER_LEVEL && ground_at(sim, p.pos.x, p.pos.z) < WATER_LEVEL;
                 p.breath = glm::clamp(p.breath + (under ? -DT / DROWN_SECONDS : DT), 0.0f, 1.0f);
                 if (p.breath <= 0.0f) kill(sim, i, Death::Drowned);
-                const Vehicle& lorry = truck(sim->state);
-                const glm::vec3 d = p.pos - hopper(lorry);
-                if (lorry.model && lorry.mixer.state == MixerState::Mixing && std::fabs(d.x) < 0.45f && std::fabs(d.z) < 0.45f && std::fabs(d.y) < 0.9f)
-                    kill(sim, i, Death::Mixed);
+                for (const Vehicle& v : sim->state.vehicles) {
+                    if (!v.model || v.kind != VehicleKind::Truck || v.mixer.state != MixerState::Mixing) continue;
+                    const glm::vec3 d = p.pos - hopper(v);
+                    if (std::fabs(d.x) < 0.45f && std::fabs(d.z) < 0.45f && std::fabs(d.y) < 0.9f) kill(sim, i, Death::Mixed);
+                }
             }
         }
 
@@ -797,14 +800,12 @@ namespace rats {
             vehicles_destroy(sim);
             physics::world_destroy(&sim->world);
             sim->bodies.clear();
-            sim->hoist = HoistRuntime{};
         }
     }
 
     bool sim_create(Sim* sim, int level, const Loadout& loadout) {
         sim->state = GameState{};
         sim->state.loadout = loadout;
-        sim->hoist = HoistRuntime{};
         return level_open(sim, level);
     }
 
@@ -958,12 +959,15 @@ namespace rats {
         }
 
         vehicles_before_step(sim);
-        hoist_before_step(sim);
+        const auto cranes = [&](void (*step)(Sim*, int)) {
+            for (int k = 0; k < VEHICLES; k++) if (s.vehicles[k].model && s.vehicles[k].kind == VehicleKind::Crane) step(sim, k);
+        };
+        cranes(hoist_before_step);
         apply_pulls(sim);
         physics::world_step(&sim->world, DT);
         sync_props(sim);
         vehicles_after_step(sim);
-        hoist_after_step(sim);
+        cranes(hoist_after_step);
 
         stations(sim);
         zones(sim);
@@ -1011,7 +1015,7 @@ namespace rats {
     void sim_remove_prop(Sim* sim, uint16_t id) {
         for (int i = 0; i < MAX_PLAYERS; i++)
             if (sim->state.players[i].held == id) sim->state.players[i].held = 0;
-        if (mobile_crane(sim->state).hoist.attached == id) mobile_crane(sim->state).hoist.attached = 0;
+        if (const int crane = crane_holding(sim, id); crane >= 0) sim->state.vehicles[crane].hoist.attached = 0;
         for (SlotState& slot : sim->state.slots)
             if (slot.prop == id) slot = SlotState{};
         const auto it = sim->bodies.find(id);
@@ -1045,7 +1049,7 @@ namespace rats {
         }
         for (int i = 0; i < MAX_PLAYERS; i++)
             if (sim->state.players[i].held == id) sim->state.players[i].held = 0;
-        if (mobile_crane(sim->state).hoist.attached == id) mobile_crane(sim->state).hoist.attached = 0;
+        if (const int crane = crane_holding(sim, id); crane >= 0) sim->state.vehicles[crane].hoist.attached = 0;
         prop->flags = PropSlotted;
         prop->pos = c.slots[size_t(slot)].pos;
         prop->rot = yaw_quat(c.slots[size_t(slot)].yaw);

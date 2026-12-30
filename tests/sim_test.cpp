@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <set>
+#include <sstream>
 #include <string>
 
 #include <glm/gtc/constants.hpp>
@@ -27,6 +28,13 @@ namespace {
     int look_for_away() {          // a small contract whose site is away from the parking lot
         for (uint32_t board = 1;; board++)
             if (const int id = offer(board, Category::Small, 1); contract_at(id).world->away) return id;
+    }
+
+    VehicleKind widest() {
+        const auto width = [](VehicleKind k) { float w = 0.0f; for (const physics::BoxPart& b : vehicle_shape(k)) w = std::max(w, std::fabs(b.center.x) + b.half.x); return w; };
+        VehicleKind best = VehicleKind(0);
+        for (int k = 1; k < tune::VEHICLE_KINDS; k++) if (width(VehicleKind(k)) > width(best)) best = VehicleKind(k);
+        return best;
     }
 
     struct Yard {
@@ -439,7 +447,7 @@ namespace {
             CHECK(wide);
             y.run(3.0f);
             for (size_t i = 0; i < before.size(); i++) CHECK(glm::distance(y.s().props[i].pos, before[i]) < 0.12f);
-            for (int v = 0; v < tune::VEHICLES; v++) if (y.s().vehicles[v].model) CHECK(glm::distance(y.s().vehicles[v].pos, b.parking[v]) < 0.2f);
+            for (int v = 0; v < tune::VEHICLE_KINDS; v++) if (y.s().vehicles[v].model) CHECK(glm::distance(y.s().vehicles[v].pos, b.parking[v]) < 0.2f);
 
             // everything can be reached and gives what it should
             const struct { glm::vec3 at; Kind kind; } supplies[] = {{b.cement, Kind::Cement}, {b.sand, Kind::Sand}, {b.gravel, Kind::Gravel}, {b.rebar, Kind::Rebar}};
@@ -515,17 +523,17 @@ namespace {
         for (const int contract : {10, 11, 12}) {
             Yard y(contract);
             const Base& b = base_of(y.s());
-            for (int k = 0; k < tune::VEHICLES; k++) {
+            for (int k = 0; k < tune::VEHICLE_KINDS; k++) {
                 const glm::vec3 d = glm::abs(b.parking[k] - b.office);
                 CHECK(std::max(d.x, d.z) < 12.0f);
-                CHECK(glm::distance(vehicle_closest(y.s().vehicles[k], k, rack_at(b) + glm::vec3(0, 0.5f, -1.2f)), rack_at(b) + glm::vec3(0, 0.5f, -1.2f)) > 1.5f);   // the rack stays free
+                CHECK(glm::distance(vehicle_closest(y.s().vehicles[k], rack_at(b) + glm::vec3(0, 0.5f, -1.2f)), rack_at(b) + glm::vec3(0, 0.5f, -1.2f)) > 1.5f);   // the rack stays free
                 for (int p = 0; p < tune::MAX_PLAYERS; p++) {
                     const glm::vec3 at = spawn_point(y.s(), p);
-                    CHECK(glm::distance(vehicle_closest(y.s().vehicles[k], k, at), at) > 1.0f);
+                    CHECK(glm::distance(vehicle_closest(y.s().vehicles[k], at), at) > 1.0f);
                 }
             }
             // each gets out while the others still stand there, by going forward with some steering
-            for (int k = 0; k < tune::VEHICLES; k++) {
+            for (int k = 0; k < tune::VEHICLE_KINDS; k++) {
                 float best = 0.0f;
                 for (const float steer : {-1.0f, -0.4f, 0.0f, 0.4f, 1.0f}) {
                     Yard z(contract);
@@ -539,10 +547,108 @@ namespace {
                     z.run(1.5f);
                     best = std::max(best, glm::distance(from, z.s().vehicles[k].pos));
                 }
-                if (best < 6.0f) std::fprintf(stderr, "contract %d: the %s gets only %.1f m far\n", contract, vehicle_name(k), double(best));
+                if (best < 6.0f) std::fprintf(stderr, "contract %d: the %s gets only %.1f m far\n", contract, vehicle_name(VehicleKind(k)), double(best));
                 CHECK(best > 6.0f);
             }
         }
+    }
+
+    // SHOP-02, LOAD-05, WLD-07: any six machines find room, nobody pushes anybody, and each of them gets out.
+    void test_full_fleets() {
+        const int away = look_for_away();
+        for (const int id : {0, 11, 12, away}) for (int m = 0; m < tune::MACHINES; m++) {
+            if (machines()[size_t(m)].model > 1) continue;               // the heavy ones are as large
+            Loadout l;
+            std::fill(std::begin(l.machine), std::end(l.machine), uint8_t(0));
+            l.machine[m] = uint8_t(tune::VEHICLES);
+            Yard y(id);
+            y.s().loadout = l;
+            sim_load(&y.sim, id);
+            const Base& b = base_of(y.s());
+            y.run(1.5f);
+            for (int k = 0; k < tune::VEHICLES; k++) {
+                const Vehicle& v = y.s().vehicles[k];
+                CHECK(v.model == 1 && v.kind == machines()[size_t(m)].kind);
+                const glm::vec3 moved = v.pos - parking_spot(b, k, v.kind);
+                if (glm::length(moved) > 0.15f) std::fprintf(stderr, "level %d: %s on place %d was pushed %.2f m\n", id, vehicle_name(v.kind), k, double(glm::length(moved)));
+                CHECK(glm::length(moved) < 0.15f && (v.rot * glm::vec3(0, 1, 0)).y > 0.99f);
+                for (int p = 0; p < tune::MAX_PLAYERS; p++) CHECK(glm::distance(vehicle_closest(v, spawn_point(y.s(), p)), spawn_point(y.s(), p)) > 0.6f);
+                for (const Prop& p : y.s().props) if (is_heavy(p.kind)) CHECK(glm::distance(vehicle_closest(v, p.pos), p.pos) > (is_mold(p.kind) ? 1.45f : 0.5f));
+            }
+            if (machines()[size_t(m)].kind != widest()) continue;
+            for (int k = 0; k < tune::VEHICLES; k++) {
+                float best = 0.0f;
+                for (const float steer : {0.0f, -0.4f, 0.4f, -1.0f, 1.0f}) {
+                    if (best > 6.0f) break;
+                    sim_load(&y.sim, id);
+                    y.run(0.2f);
+                    rats::detail::vehicle_enter(&y.sim, 0, k);
+                    const glm::vec3 from = y.s().vehicles[k].pos;
+                    y.in[0].move_y = 0.6f;
+                    y.in[0].move_x = steer;
+                    y.run(3.0f);
+                    y.in[0].move_x = 0.0f;
+                    y.run(1.5f);
+                    y.in[0].move_y = 0.0f;
+                    best = std::max(best, glm::distance(from, y.s().vehicles[k].pos));
+                }
+                if (best < 6.0f) std::fprintf(stderr, "level %d, place %d: only %.1f m far\n", id, k, double(best));
+                CHECK(best > 6.0f);
+            }
+        }
+    }
+
+    // Two of a kind on one site work side by side, each with its own hook, drum and load.
+    void test_two_of_a_kind() {
+        Yard y(0, 2);
+        y.s().loadout = Loadout{{1, 2, 0, 0, 1}, 1, 0, 2, 1};
+        sim_load(&y.sim, 0);
+        y.run(0.5f);
+        const std::array<int, tune::VEHICLES> row = line_up(y.s().loadout);
+        CHECK(row[0] == machine_of(VehicleKind::Crane, 2) && row[1] == 1 && row[2] < 0 && row[3] < 0);       // the best one has the place of its kind
+        CHECK(row[4] == 0 && row[5] == 1);
+        // both cranes lift a panel at the same time
+        const int cranes[2] = {0, 4};
+        uint16_t loads[2];
+        y.park(0, {-16.0f, 0.1f, 6.0f}, WEST);
+        y.park(4, {14.0f, 0.1f, -14.0f}, EAST);
+        for (int i = 0; i < 2; i++) {
+            const Vehicle& v = y.s().vehicles[cranes[i]];
+            CHECK(v.kind == VehicleKind::Crane);
+            loads[i] = sim_spawn_prop(&y.sim, Kind::PanelSlab, v.hoist.hook - glm::vec3(0, 0.6f, 0));
+            rats::detail::hoist_toggle(&y.sim, cranes[i]);
+            rats::detail::vehicle_enter(&y.sim, i, cranes[i]);
+            y.press(PressThrow, i);
+            CHECK(v.hoist.attached == loads[i] && v.working);
+        }
+        rats::detail::hoist_toggle(&y.sim, 4);                           // letting go here does not let go there
+        CHECK(y.s().vehicles[4].hoist.attached == 0 && y.s().vehicles[0].hoist.attached == loads[0]);
+        rats::detail::hoist_toggle(&y.sim, 4);
+        CHECK(y.s().vehicles[4].hoist.attached == loads[1]);
+        const float swing = y.s().vehicles[4].swing;
+        y.in[0].move_x = 1.0f;
+        y.run(1.0f);
+        y.in[0].move_x = 0.0f;
+        CHECK(std::fabs(y.s().vehicles[0].swing) > 0.2f && std::fabs(y.s().vehicles[4].swing - swing) < 0.01f);
+        for (int i = 0; i < 2; i++) CHECK(y.s().vehicles[cranes[i]].hoist.attached == loads[i] && (find_prop(y.s(), loads[i])->flags & PropOnCrane));
+        // so do both cement trucks
+        for (int i = 0; i < 2; i++) for (int n = 0; n <= i; n++) {
+            const glm::vec3 at = hopper(y.s().vehicles[i ? 5 : 1]);
+            y.drop(sim_spawn_prop(&y.sim, Kind::Cement, at), at);
+        }
+        CHECK(y.s().vehicles[1].mixer.count[IngCement] == 1 && y.s().vehicles[5].mixer.count[IngCement] == 2);
+        // saved and loaded they are the same
+        y.s().ledger.board = 3;
+        const std::string text = save_write(y.sim, {"x", 1, 0.0});
+        Sim again;
+        Playthrough info;
+        CHECK(save_read(&again, text, &info) && save_write(again, {"x", 1, 0.0}) == text);
+        for (int i = 0; i < 2; i++) CHECK(again.state.vehicles[cranes[i]].hoist.attached == loads[i]);
+        CHECK(again.state.vehicles[5].mixer.count[IngCement] == 2 && again.state.vehicles[4].model == 1 && again.state.vehicles[0].model == 2);
+        sim_destroy(&again);
+        // towed home, each goes to its own place
+        y.press(PressRespawn, 1);
+        CHECK(glm::distance(y.s().vehicles[4].pos, base_of(y.s()).parking[4]) < 0.5f && glm::distance(y.s().vehicles[0].pos, base_of(y.s()).parking[0]) > 3.0f);
     }
 
     void test_debris_container() {   // PRD-12: what is in it goes, what lies beside it stays
@@ -717,18 +823,6 @@ namespace {
         CHECK(again.state.mixer.prop == id && again.state.mixer.drum.count[IngSand] == 2 && !truck(again.state).model);
         CHECK(save_write(again, {"x", 1, 0.0}) == text);
         sim_destroy(&again);
-        // a site from before there was one gets one, and its bureau keeps the cement truck
-        std::string old = text;
-        old.replace(0, old.find('\n'), "SovietRats 1");
-        const size_t line = old.find("\nmixer ") + 1, owned = old.find("\nowned ") + 1;
-        old.erase(line, old.find('\n', line) - line + 1);
-        old.erase(owned, old.find('\n', owned) - owned + 1);
-        CHECK(save_read(&again, old, &info));
-        int mixers = 0;
-        for (const Prop& p : again.state.props) mixers += p.kind == Kind::Mixer;
-        CHECK(mixers == 1 && find_prop(again.state, again.state.mixer.prop) && again.state.mixer.drum.count[IngSand] == 0);
-        CHECK(owns(again.state.ledger, machine_of(int(VehicleKind::Truck), 1)));
-        sim_destroy(&again);
     }
 
     // PRD-17: in every layout there is room around it, and it stays where it is.
@@ -738,7 +832,7 @@ namespace {
             const glm::vec3 at = find_prop(y.s(), y.s().mixer.prop)->pos;
             CHECK(glm::distance(at, base_of(y.s()).mixer) < 0.1f);
             for (const Prop& p : y.s().props) if (p.kind != Kind::Mixer) CHECK(glm::distance(closest_point(p, at), at) > 0.8f);
-            for (int k = 0; k < tune::VEHICLES; k++) if (y.s().vehicles[k].model) CHECK(glm::distance(vehicle_closest(y.s().vehicles[k], k, at), at) > 0.9f);
+            for (int k = 0; k < tune::VEHICLE_KINDS; k++) if (y.s().vehicles[k].model) CHECK(glm::distance(vehicle_closest(y.s().vehicles[k], at), at) > 0.9f);
             for (int p = 0; p < tune::MAX_PLAYERS; p++) CHECK(glm::distance(spawn_point(y.s(), p), at) > 1.2f);
             y.stand(at + glm::vec3(0, 0, -1.4f), glm::pi<float>());      // a rat can stand before its mouth
             CHECK(glm::distance(y.s().players[0].pos * glm::vec3(1, 0, 1), (at + glm::vec3(0, 0, -1.4f)) * glm::vec3(1, 0, 1)) < 0.2f);
@@ -1214,7 +1308,7 @@ namespace {
     }
 
     void test_driving() {   // VEH-01, VEH-06
-        for (int v = 0; v < tune::VEHICLES; v++) {
+        for (int v = 0; v < tune::VEHICLE_KINDS; v++) {
             Yard y;
             y.run(1.0f);
             const float rest = y.s().vehicles[v].pos.y;
@@ -1327,10 +1421,10 @@ namespace {
         Yard y;
         y.press(PressBeacon);                        // on foot the key does nothing
         for (const Vehicle& v : y.s().vehicles) CHECK(!v.beacon);
-        for (int k = 0; k < tune::VEHICLES; k++) {
+        for (int k = 0; k < tune::VEHICLE_KINDS; k++) {
             y.drive(k);
             y.press(PressBeacon);
-            for (int i = 0; i < tune::VEHICLES; i++) CHECK(y.s().vehicles[i].beacon == (i == k));
+            for (int i = 0; i < tune::VEHICLE_KINDS; i++) CHECK(y.s().vehicles[i].beacon == (i == k));
             y.press(PressUse);                       // stays on when the driver gets out
             CHECK(y.s().vehicles[k].beacon && y.s().players[0].vehicle == NOBODY);
             y.drive(k);
@@ -1349,7 +1443,7 @@ namespace {
         };
         y.press(PressHorn);                          // on foot the key does nothing
         CHECK(honks() == 0);
-        for (int k = 0; k < tune::VEHICLES; k++) {
+        for (int k = 0; k < tune::VEHICLE_KINDS; k++) {
             for (const bool working : {false, true}) {
                 y.drive(k);
                 y.s().vehicles[k].working = working;
@@ -1431,7 +1525,7 @@ namespace {
 
     void test_boom_clears_the_cab() {   // VEH-02: however low it swings
         float roof = 0.0f, back = -10.0f;                               // top of what stands in front of the house, its rear edge
-        for (const physics::BoxPart& b : vehicle_shape(int(VehicleKind::Crane))) {
+        for (const physics::BoxPart& b : vehicle_shape(VehicleKind::Crane)) {
             if (b.center.z > 0.0f) continue;
             roof = std::max(roof, b.center.y + b.half.y);
             if (b.center.y > 1.0f) back = std::max(back, b.center.z + b.half.z);
@@ -1774,7 +1868,7 @@ namespace {
                 const glm::vec3 d = y.s().props[i].pos - before[i];
                 CHECK(glm::length(glm::vec2(d.x, d.z)) < 0.12f);
             }
-            for (int v = 0; v < tune::VEHICLES; v++) {
+            for (int v = 0; v < tune::VEHICLE_KINDS; v++) {
                 CHECK(glm::distance(y.s().vehicles[v].pos, b.parking[v]) < 0.2f);
                 CHECK(flat(b.parking[v]));
             }
@@ -1798,7 +1892,7 @@ namespace {
     // Everything about a generated contract that can go wrong on paper, for thousands of them.
     void check_generated_contracts(bool old) {
         int cheapest = 1 << 30, across = 0, terraces = 0;
-        for (const int m : shop_of(Ledger{})) cheapest = std::min(cheapest, machines()[size_t(m)].price);
+        for (const int m : shop_list()) cheapest = std::min(cheapest, machines()[size_t(m)].price);
         std::set<std::string> plans[3];
         std::set<int> pays;
         bool lands[int(Land::Count)] = {};
@@ -1885,7 +1979,7 @@ namespace {
                     };
                     if (c.world || !far) {
                         for (int i = 0; i < c.molds; i++) CHECK(away(b.mold_home[i]) > 1.42f);
-                        for (int i = 0; i < tune::VEHICLES; i++) CHECK(away(b.parking[i]) > 3.0f);
+                        for (int i = 0; i < tune::VEHICLE_KINDS; i++) CHECK(away(b.parking[i]) > 3.0f);
                         for (const glm::vec3& at : {b.cement, b.sand, b.gravel, b.rebar, b.tap, b.scrap, rack_at(b)}) CHECK(away(at) > 1.5f);
                         for (int p = 0; p < tune::MAX_PLAYERS; p++) CHECK(away(b.spawn + glm::vec3(float(p) - 1.5f, 0, 0)) > 0.5f);
                     }
@@ -2069,7 +2163,7 @@ namespace {
 
     // WLD-10: every vehicle gets from its parking spot to the site, on the road.
     void test_worlds_are_driven() {
-        for (int l = 0; l < int(Land::Bureau); l++) for (int k = 0; k < tune::VEHICLES; k++) {
+        for (int l = 0; l < int(Land::Bureau); l++) for (int k = 0; k < tune::VEHICLE_KINDS; k++) {
             // a small contract in this land with a site that is away
             int id = 0;
             for (uint32_t board = 10u + uint32_t(k) * 1000u; !id; board++) {
@@ -2114,7 +2208,7 @@ namespace {
                 y.run(1.0f / 60.0f);
             }
             const bool arrived = next == route.size() && worst < SITE_ROAD_HALF;
-            if (!arrived) std::fprintf(stderr, "land %d, the %s: %d of %d points, %.1f m off the road\n", l, vehicle_name(k), int(next), int(route.size()), double(worst));
+            if (!arrived) std::fprintf(stderr, "land %d, the %s: %d of %d points, %.1f m off the road\n", l, vehicle_name(VehicleKind(k)), int(next), int(route.size()), double(worst));
             CHECK(arrived);
             if (load) CHECK(y.s().vehicles[k].hoist.attached == load && glm::distance(find_prop(y.s(), load)->pos, y.s().vehicles[k].pos) < 14.0f);
         }
@@ -2679,8 +2773,8 @@ namespace {
         sim_move_prop(&y.sim, load, s.pos + glm::vec3(0, 0.3f, -0.75f));
         crane.hoist.attached = load;
         find_prop(y.s(), load)->flags |= PropOnCrane;
-        y.sim.hoist.grip = lift_points(kind)[0];
-        crane.hoist.rope = glm::distance(boom_tip(crane), find_prop(y.s(), load)->pos + y.sim.hoist.grip);
+        y.sim.vehicles[0].hoist.grip = lift_points(kind)[0];
+        crane.hoist.rope = glm::distance(boom_tip(crane), find_prop(y.s(), load)->pos + y.sim.vehicles[0].hoist.grip);
         physics::body_set_velocity(&y.sim.world, y.sim.bodies[load].handle, {0, 0, speed});
         y.run(0.6f);
     }
@@ -2878,11 +2972,11 @@ namespace {
         Loadout l = usual_loadout(book, medium);
         CHECK(l.machine[0] == 1 && l.machine[1] == 0 && l.machine[2] == 0 && l.machine[3] == 0);
         CHECK(l.molds == medium.molds && l.wide == 0 && l.buckets == tune::BUCKETS && l.trowels == tune::TROWELS);
-        const int crane = machine_of(0, 1), big_crane = machine_of(0, 2);
-        CHECK(!toggle_machine(&l, book, machine_of(2, 1)) && l.machine[2] == 0);       // not ours
-        CHECK(!toggle_machine(&l, book, machine_of(1, 1)) && l.machine[1] == 0);
-        CHECK(toggle_machine(&l, book, crane) && l.machine[0] == 0);
-        CHECK(toggle_machine(&l, book, crane) && l.machine[0] == 1);
+        const int crane = machine_of(VehicleKind::Crane, 1), big_crane = machine_of(VehicleKind::Crane, 2), digger = machine_of(VehicleKind::Digger, 1);
+        CHECK(!toggle_machine(&l, book, digger) && l.machine[digger] == 0);            // not ours
+        CHECK(toggle_machine(&l, book, crane) && l.machine[crane] == 0);
+        CHECK(toggle_machine(&l, book, crane) && l.machine[crane] == 1);
+        CHECK(!change_machine(&l, book, crane, 1) && l.machine[crane] == 1);           // there is no second one
         CHECK(!toggle_machine(&l, book, -1) && !toggle_machine(&l, book, int(machines().size())));
         CHECK(!change_loadout(&l, medium, LoadMachines, 1) && !change_loadout(&l, medium, LoadSign, 1));
         CHECK(!change_loadout(&l, medium, LoadMolds, 1));
@@ -2890,17 +2984,24 @@ namespace {
         CHECK(!change_loadout(&l, medium, LoadWide, 1));
         for (int i = 0; i < 9; i++) for (int row : {LoadMolds, LoadBuckets, LoadTrowels}) change_loadout(&l, medium, row, -1);
         CHECK(l.molds == 1 && l.buckets == 1 && l.trowels == 1);
-        book.owned = 0b11110010;                                          // a heavy crane and no ordinary one
+        book.owned = {0, 1, 0, 0, 1, 1, 1, 1};                            // the best of each kind comes along
         l = usual_loadout(book, medium);
-        CHECK(l.machine[0] == 2 && l.machine[1] == 2 && l.machine[2] == 2 && l.machine[3] == 2);
-        CHECK(!toggle_machine(&l, book, crane));
-        CHECK(toggle_machine(&l, book, big_crane) && l.machine[0] == 0);
-        CHECK(toggle_machine(&l, book, big_crane) && l.machine[0] == 2);
-        book.owned = 0b11111111;                                          // of two of a kind only one comes, also of the trucks
-        for (int k = 0; k < tune::VEHICLES; k++) {
-            CHECK(toggle_machine(&l, book, machine_of(k, 1)) && l.machine[k] == 1);
-            CHECK(toggle_machine(&l, book, machine_of(k, 2)) && l.machine[k] == 2);
-        }
+        CHECK(machines_in(l) == 4 && l.machine[1] == 0);
+        for (int k = 0; k < tune::VEHICLE_KINDS; k++) CHECK(l.machine[machine_of(VehicleKind(k), 2)] == 1);
+        // LOAD-05: any number of any machine, as long as there is a place
+        book.owned = {4, 3, 0, 0, 1};
+        l = usual_loadout(book, medium);
+        CHECK(machines_in(l) == 2 && l.machine[big_crane] == 1 && l.machine[1] == 1);
+        for (int i = 0; i < 3; i++) CHECK(change_machine(&l, book, crane, 1) && l.machine[crane] == i + 1);
+        CHECK(change_machine(&l, book, 1, 1) && machines_in(l) == tune::VEHICLES);
+        CHECK(!change_machine(&l, book, crane, 1) && !change_machine(&l, book, 1, 1));               // full
+        CHECK(toggle_machine(&l, book, crane) && l.machine[crane] == 0);                             // Use goes round
+        CHECK(toggle_machine(&l, book, crane) && l.machine[crane] == 1);
+        CHECK(change_machine(&l, book, crane, -1) && !change_machine(&l, book, crane, -1));
+        Loadout heap;
+        for (uint8_t& n : heap.machine) n = 200;
+        clamp_loadout(&heap, medium);
+        CHECK(machines_in(heap) == tune::VEHICLES);
 
         // only what was packed is there, and the site works without the rest
         Yard y;
@@ -2936,11 +3037,11 @@ namespace {
     }
 
     void test_motor_shop() {   // SHOP-01 .. SHOP-04
-        CHECK(machines().size() <= 8);
-        for (int k = 0; k < tune::VEHICLES; k++)
-            for (uint8_t m : {1, 2}) CHECK(machine_of(k, m) >= 0);
+        CHECK(machines().size() == size_t(tune::MACHINES));
+        for (int k = 0; k < tune::VEHICLE_KINDS; k++)
+            for (uint8_t m : {1, 2}) CHECK(machine_of(VehicleKind(k), m) >= 0);
         Yard y(BUREAU);
-        CHECK(pool_of(y.s().ledger).size() == 1 && shop_of(y.s().ledger).size() == machines().size() - 1);
+        CHECK(pool_of(y.s().ledger).size() == 1 && shop_list().size() == machines().size());
         y.stand({-1.1f, 0, 0}, WEST);
         y.press(PressUse);
         CHECK(y.s().desk.user == 0);
@@ -2954,24 +3055,28 @@ namespace {
         down();
         y.press(PressUse);
         CHECK(y.s().desk.page == DeskPage::Shop);
-        const int first = shop_of(y.s().ledger)[0], price = machines()[size_t(first)].price;
+        down();                                                           // cranes come first, this is the heavy one
+        const int first = shop_list()[1], price = machines()[size_t(first)].price;
+        CHECK(first == machine_of(VehicleKind::Crane, 2));
         y.s().ledger.bulbles = price - 1;
         y.press(PressUse);
         CHECK(!owns(y.s().ledger, first) && y.s().ledger.bulbles == price - 1);
-        y.s().ledger.bulbles = price + 5;
-        y.press(PressUse);
-        CHECK(owns(y.s().ledger, first) && y.s().ledger.bulbles == 5 && pool_of(y.s().ledger).size() == 2);
-        y.s().ledger.bulbles = 1000000;                                   // buy the shop empty
-        for (int i = 0; i < 9; i++) { down(); y.press(PressUse); }
-        CHECK(shop_of(y.s().ledger).empty() && y.s().ledger.bulbles >= 0);
+        // the shop never runs out: as many as one can pay for
+        y.s().ledger.bulbles = 3 * price + 5;
+        for (int i = 0; i < 4; i++) y.press(PressUse);
+        CHECK(owned_of(y.s().ledger, first) == 3 && y.s().ledger.bulbles == 5 && pool_of(y.s().ledger).size() == 2);
+        CHECK(y.s().desk.row == 1 && shop_list().size() == machines().size());
+        y.s().ledger.bulbles = 1000000;                                   // one more of everything
+        for (int i = 0; i < int(machines().size()); i++) { y.press(PressUse); down(); }
+        CHECK(owned_of(y.s().ledger, first) == 4 && owned_of(y.s().ledger, 0) == 2 && pool_of(y.s().ledger).size() == machines().size() && y.s().ledger.bulbles >= 0);
         y.press(PressThrow);
         CHECK(y.s().desk.page == DeskPage::Home && y.s().desk.row == HomeShop);
 
         // machines have to be worked for: no small contract buys one, however well it is done
-        int cheapest = machines()[size_t(shop_of(Ledger{})[0])].price;
-        for (const int m : shop_of(Ledger{})) cheapest = std::min(cheapest, machines()[size_t(m)].price);
+        int cheapest = machines()[0].price;
+        for (const int m : shop_list()) cheapest = std::min(cheapest, machines()[size_t(m)].price);
         for (const int id : contracts_in(Category::Small)) CHECK(contracts()[size_t(id)].base_pay * 3 / 2 < cheapest);
-        for (int k = 0; k < tune::VEHICLES; k++) CHECK(machines()[size_t(machine_of(k, 2))].price >= 2 * machines()[size_t(machine_of(k, 1))].price);
+        for (int k = 0; k < tune::VEHICLE_KINDS; k++) CHECK(machines()[size_t(machine_of(VehicleKind(k), 2))].price >= 2 * machines()[size_t(machine_of(VehicleKind(k), 1))].price);
 
         // the heavy ones are better at what they do
         Vehicle a, b;
@@ -2982,7 +3087,8 @@ namespace {
             Yard z;
             sim_destroy(&z.sim);
             Loadout l;
-            l.machine[int(VehicleKind::Cargo)] = uint8_t(m + 1);
+            l.machine[machine_of(VehicleKind::Cargo, 1)] = 0;
+            l.machine[machine_of(VehicleKind::Cargo, uint8_t(m + 1))] = 1;
             CHECK(sim_create(&z.sim, 0, l));
             sim_add_player(&z.sim, "tester");
             z.run(0.3f);
@@ -3030,7 +3136,7 @@ namespace {
         s.ledger.bulbles = 4321;
         s.ledger.board = 77;
         s.ledger.orders = 5;
-        s.ledger.owned = 0b11110011;
+        s.ledger.owned = {3, 1, 0, 0, 1, 1, 1, 12};
         s.ledger.stars[2] = 3;
         s.contract.deaths = 2;
         y.run(1.0f);
@@ -3067,14 +3173,14 @@ namespace {
     void test_saves() {   // SAV-01, SAV-02
         Yard y(13);
         sim_destroy(&y.sim);
-        CHECK(sim_create(&y.sim, 13, Loadout{{2, 1, 2, 1}, 2, 1, 3, 2}));
+        CHECK(sim_create(&y.sim, 13, Loadout{{0, 1, 0, 1, 1, 0, 1, 1}, 2, 1, 3, 2}));
         sim_add_player(&y.sim, "tester");
         y.run(0.5f);
         busy_site(y);
         // something on the hook
         Vehicle& crane = mobile_crane(y.s());
         const uint16_t load = sim_spawn_prop(&y.sim, Kind::PanelSlab, crane.hoist.hook - glm::vec3(0, 0.3f, 0));
-        rats::detail::hoist_toggle(&y.sim);
+        rats::detail::hoist_toggle(&y.sim, 0);
         CHECK(crane.hoist.attached == load);
         y.run(1.0f);
 
@@ -3106,9 +3212,10 @@ namespace {
         for (int i = 0; i < tune::MOLDS; i++)
             CHECK(a.molds[i].prop == b.molds[i].prop && a.molds[i].type == b.molds[i].type && a.molds[i].rebar == b.molds[i].rebar && a.molds[i].buckets == b.molds[i].buckets
                   && std::fabs(a.molds[i].cure - b.molds[i].cure) < 1e-4f && std::fabs(a.molds[i].mix - b.molds[i].mix) < 1e-4f);
-        for (int i = 0; i < tune::VEHICLES; i++)
-            CHECK(a.vehicles[i].model == b.vehicles[i].model && a.vehicles[i].beacon == b.vehicles[i].beacon && glm::distance(a.vehicles[i].pos, b.vehicles[i].pos) < 0.001f);
+        for (int i = 0; i < tune::VEHICLE_KINDS; i++)
+            CHECK(a.vehicles[i].model == b.vehicles[i].model && a.vehicles[i].kind == b.vehicles[i].kind && a.vehicles[i].beacon == b.vehicles[i].beacon && glm::distance(a.vehicles[i].pos, b.vehicles[i].pos) < 0.001f);
         CHECK(b.slots[4].joints == 2 && b.tub.prop == a.tub.prop && b.tub.dollops == 5 && b.tub.cement == 1 && b.tub.stirred == a.tub.stirred);
+        CHECK(b.vehicles[4].model == 1 && b.vehicles[4].kind == VehicleKind::Cargo);
         CHECK(b.vehicles[1].mixer.count[IngSand] == 3 && b.vehicles[2].loads == 5 && b.vehicles[2].load == Kind::Gravel);
         CHECK(b.vehicles[0].hoist.attached == load && b.contract.deaths == 2 && std::fabs(b.contract.time - a.contract.time) < 0.01f);
         CHECK(b.ledger.owned == a.ledger.owned && b.ledger.bulbles == 4321 && b.ledger.board == 77 && b.ledger.orders == 5);
@@ -3160,10 +3267,51 @@ namespace {
         sim_destroy(&again);
     }
 
+    // A save of version 1: one of each machine at most, no small mixer, vehicles known by their kind.
+    void test_old_saves() {   // SAV-02
+        Yard y(13);
+        sim_destroy(&y.sim);
+        CHECK(sim_create(&y.sim, 13, Loadout{{0, 1, 0, 0, 1, 0, 1}, 2, 1, 3, 2}));
+        sim_add_player(&y.sim, "tester");
+        y.run(0.5f);
+        y.s().ledger.board = 9;
+        y.s().vehicles[1].mixer.count[IngSand] = 3;
+        y.s().vehicles[2].loads = 5;
+        const uint16_t load = sim_spawn_prop(&y.sim, Kind::PanelSlab, y.s().vehicles[0].hoist.hook - glm::vec3(0, 0.3f, 0));
+        rats::detail::hoist_toggle(&y.sim, 0);
+        y.run(0.5f);
+        std::istringstream now(save_write(y.sim, {"old", 1, 0.0}));
+        std::string old, row;
+        while (std::getline(now, row)) {
+            const auto starts = [&](const char* with) { return row.rfind(with, 0) == 0; };
+            if (starts("SovietRats")) row = "SovietRats 1";
+            if (starts("owned")) row = "owned 83";                       // 0b01010011
+            if (starts("loadout")) row = "loadout 2 1 2 0 2 1 3 2";
+            if (starts("machines") || starts("mixer") || row.find(" mixer ") != std::string::npos) continue;
+            for (const char* word : {"drum ", "scoop ", "hoist "}) if (starts(word)) row.erase(std::strlen(word), 2);      // no place
+            old += row + "\n";
+        }
+        Sim again;
+        Playthrough info;
+        CHECK(save_read(&again, old, &info));
+        const GameState& b = again.state;
+        CHECK(b.ledger.owned == (std::array<uint16_t, tune::MACHINES>{1, 1, 0, 0, 1, 0, 1}));
+        for (int i = 0; i < tune::VEHICLES; i++) CHECK(b.vehicles[i].model == y.s().vehicles[i].model && (!b.vehicles[i].model || (b.vehicles[i].kind == VehicleKind(i) && glm::distance(b.vehicles[i].pos, y.s().vehicles[i].pos) < 0.001f)));
+        CHECK(b.vehicles[1].mixer.count[IngSand] == 3 && b.vehicles[2].loads == 5 && b.vehicles[0].hoist.attached == load);
+        int mixers = 0;
+        for (const Prop& p : b.props) mixers += p.kind == Kind::Mixer;
+        CHECK(mixers == 1 && find_prop(b, b.mixer.prop) && b.mixer.drum.count[IngSand] == 0);
+        sim_destroy(&again);
+        // a bureau so old that it never wrote down its machines
+        CHECK(save_read(&again, "SovietRats 1\nname x\nlevel -1\nbulbles 5\nend\n", &info));
+        CHECK(owned_of(again.state.ledger, 0) == 1 && owned_of(again.state.ledger, 1) == 1 && pool_of(again.state.ledger).size() == 2);
+        sim_destroy(&again);
+    }
+
     void test_damaged_saves() {   // SAV-02: refused or repaired, never a crash
         Yard y(13);
         sim_destroy(&y.sim);
-        CHECK(sim_create(&y.sim, 13, Loadout{{2, 1, 2, 1}, 2, 1, 3, 2}));
+        CHECK(sim_create(&y.sim, 13, Loadout{{0, 1, 0, 1, 1, 0, 1, 1}, 2, 1, 3, 2}));
         sim_add_player(&y.sim, "tester");
         y.run(0.3f);
         busy_site(y);
@@ -3223,7 +3371,7 @@ int main(int argc, char** argv) {
         T(test_crane_drags_what_it_hooks_at_one_side), T(test_walk_and_jump), T(test_respawn), T(test_grab_carry_throw),
         T(test_things_hang_from_where_they_are_held), T(test_panel_needs_two), T(test_dispenser_and_scrap), T(test_debris_container), T(test_vehicles_wait_at_the_container), T(test_tool_rack), T(test_cigarettes), T(test_everything_waits_on_the_lot), T(test_smoking_too_much), T(test_site_fence),
         T(test_snap_and_order), T(test_mortar_and_loose_panels), T(test_mortar_tub), T(test_mortar_in_the_face), T(test_joints), T(test_a_lamp_from_crate_to_light), T(test_shocks_and_cables), T(test_pins_and_canals), T(test_where_canals_go), T(test_cable_has_an_end), T(test_power_places), T(test_cables_reach), T(test_saved_cables), T(test_knockdown), T(test_players_come_and_go),
-        T(test_wide_parts), T(test_loadout), T(test_motor_shop), T(test_saves), T(test_damaged_saves),
+        T(test_wide_parts), T(test_loadout), T(test_motor_shop), T(test_saves), T(test_old_saves), T(test_damaged_saves), T(test_full_fleets), T(test_two_of_a_kind),
         T(test_terrain), T(test_run_over), T(test_seats), T(test_bridge), T(test_site_road), T(test_beacons), T(test_horns), T(test_mold_on_the_truck), T(test_mobile_molds),
         T(test_loading_the_truck_by_paw), T(test_hitboxes_match_the_models),
         T(test_bureau), T(test_back_to_the_bureau), T(test_categories_and_lands), T(test_climbing_the_scaffold), T(test_generated_contracts), T(test_old_generated_contracts), T(test_worlds), T(test_pinned_worlds), T(test_city_and_bog), T(test_worlds_are_driven), T(test_contracts_by_hand_elsewhere), T(test_generated_contracts_are_built),

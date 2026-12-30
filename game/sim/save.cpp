@@ -16,7 +16,7 @@ namespace rats {
     using namespace detail;
 
     namespace {
-        constexpr int SAVE_VERSION = 2;                         // 2: the small mixer; a cement truck is no longer a matter of course
+        constexpr int SAVE_VERSION = 2;                         // 2: the small mixer, any number of each machine
         constexpr int MAX_SAVED_PROPS = 1000;
 
         struct SavedProp {
@@ -35,6 +35,12 @@ namespace rats {
             glm::quat rot{1.0f, 0.0f, 0.0f, 0.0f};
             float swing = 0.0f, lift = 0.0f, reach = 0.0f;
             int beacon = 0;
+            Mixer mixer;
+            int loads = 0;
+            Kind load = Kind::Sand;
+            float rope = 1.5f;
+            int attached = 0, turn = 0;
+            glm::vec3 grip{0.0f};
             bool known = false;
         };
         struct Saved {
@@ -49,13 +55,8 @@ namespace rats {
             SavedMold molds[MOLDS];
             SavedVehicle vehicles[VEHICLES];
             std::vector<int> resting, parked;               // things and vehicles that lay or stood still
-            Mixer mixer;
             HandMixer small;
-            int loads = 0;
-            Kind load = Kind::Sand;
-            float rope = 1.5f;
-            int attached = 0, turn = 0, next = 1;
-            glm::vec3 grip{0.0f};
+            int next = 1;
         };
 
         // Reads the values of one line; `good` drops when one is missing, not a number or out of range.
@@ -114,7 +115,11 @@ namespace rats {
                 std::istringstream head(row);
                 if (!(head >> word >> version) || word != "SovietRats" || version < 1 || version > SAVE_VERSION) return false;
             }
-            if (version < 2) out->top.ledger.owned = 0b11;         // every bureau had a cement truck then
+            // Before version 2 a bureau had one of each at most, noted as bits, and always a crane and a cement truck. The place
+            // of a vehicle was its kind.
+            const bool singles = version < 2;
+            if (singles) out->top.ledger.owned = {1, 1};
+            const auto place = [singles](Line& l, VehicleKind kind) { return singles ? int(kind) : l.number(0, VEHICLES - 1); };
             const int contracts_known = int(contracts().size());
             const auto drum = [](Line& l, Mixer& m) {
                 m.state = MixerState(l.number(0, int(MixerState::Ready)));
@@ -139,16 +144,28 @@ namespace rats {
                 else if (word == "bulbles") top.ledger.bulbles = l.number(0, 2000000000);
                 else if (word == "board") { if (!(l.in >> top.ledger.board)) return false; }
                 else if (word == "orders") top.ledger.orders = l.number(0, 2000000000);
-                else if (word == "owned") top.ledger.owned = uint8_t(l.number(0, 255) | FIRST_FLEET);
+                else if (word == "owned" && singles) {
+                    const int bits = l.number(0, 255) | 0b11;
+                    for (int m = 0; m < 8; m++) top.ledger.owned[size_t(m)] = uint16_t(bits >> m & 1);
+                } else if (word == "owned") {
+                    top.ledger.owned.fill(0);
+                    for (int m = 0; m < MACHINES && !(l.in >> std::ws).eof(); m++) top.ledger.owned[size_t(m)] = uint16_t(l.number(0, MAX_OWNED));
+                }
                 else if (word == "stars") {
                     const int id = l.number(0, contracts_known - 1);
                     top.ledger.stars[id] = uint8_t(l.number(0, 3) + 1);
                 } else if (word == "loadout") {
-                    for (uint8_t& m : out->loadout.machine) m = uint8_t(l.number(0, 2));
+                    std::fill(std::begin(out->loadout.machine), std::end(out->loadout.machine), uint8_t(0));
+                    if (singles) {
+                        for (int k = 0; k < 4; k++)
+                            if (const int m = machine_of(VehicleKind(k), uint8_t(l.number(0, 2))); m >= 0) out->loadout.machine[m] = 1;
+                    }
                     out->loadout.molds = uint8_t(l.number(0, MOLDS));
                     out->loadout.wide = uint8_t(l.number(0, WIDE_MOLDS));
                     out->loadout.buckets = uint8_t(l.number(0, BUCKETS));
                     out->loadout.trowels = uint8_t(l.number(0, TROWELS));
+                } else if (word == "machines") {                       // after "loadout"
+                    for (int m = 0; m < MACHINES && !(l.in >> std::ws).eof(); m++) out->loadout.machine[m] = uint8_t(l.number(0, VEHICLES));
                 } else if (word == "contract") {
                     ContractState& c = out->contract;
                     c.time = l.real(0.0f, 1e7f);
@@ -238,19 +255,22 @@ namespace rats {
                     std::vector<int>& list = word == "parked" ? out->parked : out->resting;
                     while (!(l.in >> std::ws).eof() && l.good && list.size() < MAX_SAVED_PROPS) list.push_back(l.number(0, 65535));
                 } else if (word == "drum") {
-                    drum(l, out->mixer);
+                    const int at = place(l, VehicleKind::Truck);
+                    drum(l, out->vehicles[at].mixer);
                 } else if (word == "mixer") {
                     out->small.prop = uint16_t(l.number(1, 65535));
                     drum(l, out->small.drum);
                 } else if (word == "scoop") {
-                    out->load = l.kind();
-                    out->loads = l.number(0, HEAVY_SCOOPS);
-                    if (out->load != Kind::Sand && out->load != Kind::Gravel) l.good = false;
+                    SavedVehicle& v = out->vehicles[place(l, VehicleKind::Digger)];
+                    v.load = l.kind();
+                    v.loads = l.number(0, HEAVY_SCOOPS);
+                    if (v.load != Kind::Sand && v.load != Kind::Gravel) l.good = false;
                 } else if (word == "hoist") {
-                    out->rope = l.real(ROPE_MIN, ROPE_MAX);
-                    out->turn = l.number(0, 3);
-                    out->attached = l.number(0, 65535);
-                    out->grip = l.point();
+                    SavedVehicle& v = out->vehicles[place(l, VehicleKind::Crane)];
+                    v.rope = l.real(ROPE_MIN, ROPE_MAX);
+                    v.turn = l.number(0, 3);
+                    v.attached = l.number(0, 65535);
+                    v.grip = l.point();
                 } else if (word == "next") out->next = l.number(0, 65535);
                 if (!l.good) return false;
             }
@@ -266,7 +286,9 @@ namespace rats {
         const auto turn = [&](glm::quat q) { out << ' ' << q.w << ' ' << q.x << ' ' << q.y << ' ' << q.z; };
 
         out << "SovietRats " << SAVE_VERSION << "\nname " << printable(info.name) << "\nsaved " << info.saved << "\nplayed " << std::lround(info.played) << '\n';
-        out << "level " << level_of(s) << "\nbulbles " << s.ledger.bulbles << "\nowned " << int(s.ledger.owned) << '\n';
+        out << "level " << level_of(s) << "\nbulbles " << s.ledger.bulbles << "\nowned";
+        for (uint16_t n : s.ledger.owned) out << ' ' << n;
+        out << '\n';
         if (s.ledger.board) out << "board " << s.ledger.board << '\n';
         if (s.ledger.orders) out << "orders " << s.ledger.orders << '\n';
         for (size_t i = 0; i < contracts().size(); i++)
@@ -274,9 +296,9 @@ namespace rats {
         if (s.bureau) { out << "end\n"; return out.str(); }
 
         const Loadout& load = s.loadout;
-        out << "loadout";
-        for (uint8_t m : load.machine) out << ' ' << int(m);
-        out << ' ' << int(load.molds) << ' ' << int(load.wide) << ' ' << int(load.buckets) << ' ' << int(load.trowels) << '\n';
+        out << "loadout " << int(load.molds) << ' ' << int(load.wide) << ' ' << int(load.buckets) << ' ' << int(load.trowels) << "\nmachines";
+        for (uint8_t n : load.machine) out << ' ' << int(n);
+        out << '\n';
         const ContractState& c = s.contract;
         out << "contract " << c.time << ' ' << int(c.deaths) << ' ' << c.done << ' ' << int(c.stars) << ' ' << c.pay << ' ' << c.quality << ' ' << c.home << '\n';
         for (const Prop& p : s.props) {
@@ -341,16 +363,19 @@ namespace rats {
             for (uint8_t n : m.count) out << ' ' << int(n);
             out << ' ' << m.progress << ' ' << m.quality << ' ' << int(m.buckets_left) << '\n';
         };
-        out << "drum ";
-        drum(s.vehicles[int(VehicleKind::Truck)].mixer);
+        for (int i = 0; i < VEHICLES; i++) {
+            const Vehicle& v = s.vehicles[i];
+            if (!v.model) continue;
+            if (v.kind == VehicleKind::Truck) { out << "drum " << i << ' '; drum(v.mixer); }
+            if (v.kind == VehicleKind::Digger) out << "scoop " << i << ' ' << prop_model(v.load) << ' ' << int(v.loads) << '\n';
+            if (v.kind != VehicleKind::Crane) continue;
+            out << "hoist " << i << ' ' << glm::clamp(v.hoist.rope, ROPE_MIN, ROPE_MAX) << ' ' << int(v.hoist.turn & 3) << ' ' << v.hoist.attached;
+            point(sim.vehicles[i].hoist.grip);
+            out << '\n';
+        }
         out << "mixer " << s.mixer.prop << ' ';
         drum(s.mixer.drum);
-        const Vehicle& digger = s.vehicles[int(VehicleKind::Digger)];
-        out << "scoop " << prop_model(digger.load) << ' ' << int(digger.loads) << '\n';
-        const Hoist& h = s.vehicles[int(VehicleKind::Crane)].hoist;
-        out << "hoist " << glm::clamp(h.rope, ROPE_MIN, ROPE_MAX) << ' ' << int(h.turn & 3) << ' ' << h.attached;
-        point(sim.hoist.grip);
-        out << "\nnext " << sim.next_id << "\nend\n";
+        out << "next " << sim.next_id << "\nend\n";
         return out.str();
     }
 
@@ -488,38 +513,31 @@ namespace rats {
             v.rot = from.rot;
             v.beacon = from.beacon;
             v.swing = std::remainder(from.swing, glm::two_pi<float>());
-            if (VehicleKind(i) == VehicleKind::Crane) {
+            if (v.kind == VehicleKind::Crane) {
                 v.lift = glm::clamp(from.lift, BOOM_LOW, BOOM_HIGH);
                 v.reach = glm::clamp(from.reach, BOOM_MIN, boom_max(v));
-            } else if (VehicleKind(i) == VehicleKind::Digger) {
+            } else if (v.kind == VehicleKind::Digger) {
                 v.lift = glm::clamp(from.lift, DIG_LOW, DIG_HIGH);
                 v.reach = glm::clamp(from.reach, DIG_REACH_MIN, DIG_REACH_MAX);
+                v.load = from.load;
+                v.loads = uint8_t(std::min(from.loads, scoops_of(v)));
+            } else if (v.kind == VehicleKind::Truck) {
+                int items = 0;
+                for (uint8_t n : from.mixer.count) items += n;
+                if (items <= drum_capacity(v)) v.mixer = from.mixer;
             }
             physics::body_set_transform(&sim->world, sim->vehicles[i].body.body, v.pos, v.rot);
-        }
-        Vehicle& lorry = truck(s);
-        lorry.mixer = in.mixer;
-        int items = 0;
-        for (uint8_t n : lorry.mixer.count) items += n;
-        if (items > drum_capacity(lorry)) lorry.mixer = Mixer{};
-        Vehicle& digger = s.vehicles[int(VehicleKind::Digger)];
-        digger.load = in.load;
-        digger.loads = uint8_t(digger.model ? std::min(in.loads, scoops_of(digger)) : 0);
-
-        Vehicle& crane = mobile_crane(s);
-        if (crane.model) {
-            Hoist& h = crane.hoist;
-            h.rope = in.rope;
-            h.turn = uint8_t(in.turn);
-            h.tip = sim->hoist.last_tip = boom_tip(crane);
-            h.hook = h.tip - glm::vec3(0, h.rope, 0);
-            sim->hoist.hook_vel = glm::vec3(0.0f);
-            Prop* load = find_prop(s, uint16_t(in.attached));
-            if (load && !(load->flags & (PropSlotted | PropHung)) && glm::length(in.grip) < 4.0f) {
+            if (v.kind != VehicleKind::Crane) continue;
+            Hoist& h = v.hoist;
+            h.rope = from.rope;
+            h.turn = uint8_t(from.turn);
+            hoist_rest(sim, i);
+            Prop* load = find_prop(s, uint16_t(from.attached));
+            if (load && !(load->flags & (PropSlotted | PropHung | PropOnCrane)) && glm::length(from.grip) < 4.0f) {
                 h.attached = load->id;
                 load->flags |= PropOnCrane;
-                sim->hoist.grip = in.grip;
-                h.hook = load->pos + load->rot * in.grip;
+                sim->vehicles[i].hoist.grip = from.grip;
+                h.hook = load->pos + load->rot * from.grip;
             }
         }
         // last, because placing things wakes them

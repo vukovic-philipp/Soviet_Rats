@@ -307,7 +307,8 @@ namespace rats::client {
         // VEH-02: everything of the mobile crane above and beside its carrier. The numbers are those of
         // art/vehicles/mobile_crane.blend. `body` draws in the paint of the model.
         template <class Body>
-        void draw_crane(Painter& p, const GameState& s, const Vehicle& v, float dt, const Body& body) {
+        void draw_crane(Painter& p, const GameState& s, int which, float dt, const Body& body) {
+            const Vehicle& v = s.vehicles[which];
             const auto at = [&](glm::vec3 local) { return v.pos + v.rot * local; };
             const glm::quat house = v.rot * yaw_quat(v.swing), boom = house * about(X, v.lift);
             const glm::vec3 pivot = at(BOOM_PIVOT), foot = at({BOOM_PIVOT.x, 0, BOOM_PIVOT.z});
@@ -334,10 +335,10 @@ namespace rats::client {
             draw_rope(p, foot + house * glm::vec3(0, 2.79f, 0.86f), guide, 0.8f);
             draw_rope(p, guide, tip + boom * glm::vec3(0, 0.18f, 0), 0.8f);
             for (float k : {-1.0f, 1.0f}) draw_rope(p, tip + side * k, v.hoist.hook + glm::vec3(0, 0.42f, 0) + side * k, 0.8f);
-            p.draw("crane_hook", v.hoist.hook, yaw_quat(vehicle_yaw(s, int(VehicleKind::Crane))));
+            p.draw("crane_hook", v.hoist.hook, yaw_quat(vehicle_yaw(s, which)));
 
             // outriggers come out and stand on the ground while the boom is in use
-            float& out = p.app->outriggers;
+            float& out = p.app->outriggers[which];
             out = out < 0.0f ? float(v.working) : glm::clamp(out + (v.working ? dt : -dt) / 0.8f, 0.0f, 1.0f);
             const float slide = std::min(1.0f, out * 2.0f), down = std::max(0.0f, out * 2.0f - 1.0f);
             for (float z : {0.3f, 2.56f})
@@ -393,8 +394,8 @@ namespace rats::client {
         }
 
         // VEH-09: where the beacons stand on the roof. The excavator's turns with its house.
-        std::vector<glm::vec3> beacon_mounts(int vehicle) {
-            switch (VehicleKind(vehicle)) {
+        std::vector<glm::vec3> beacon_mounts(VehicleKind kind) {
+            switch (kind) {
                 case VehicleKind::Crane: return {{-0.72f, 2.48f, -2.35f}, {0.72f, 2.48f, -2.35f}};
                 case VehicleKind::Truck: return {{-0.65f, 2.48f, -1.9f}, {0.65f, 2.48f, -1.9f}};
                 case VehicleKind::Cargo: return {{-0.8f, 2.52f, -1.8f}, {0.8f, 2.52f, -1.8f}};
@@ -403,9 +404,9 @@ namespace rats::client {
         }
 
         void draw_beacons(Painter& p, const Vehicle& v, int i) {
-            const glm::quat rot = VehicleKind(i) == VehicleKind::Digger ? v.rot * yaw_quat(v.swing) : v.rot;
+            const glm::quat rot = v.kind == VehicleKind::Digger ? v.rot * yaw_quat(v.swing) : v.rot;
             const float angle = std::fmod(float(p.app->clock) * 5.0f + float(i) * 1.3f, glm::two_pi<float>());
-            const std::vector<glm::vec3> mounts = beacon_mounts(i);
+            const std::vector<glm::vec3> mounts = beacon_mounts(v.kind);
             glm::vec3 middle(0.0f);
             for (size_t k = 0; k < mounts.size(); k++) {
                 const glm::vec3 at = v.pos + rot * mounts[k];
@@ -438,10 +439,10 @@ namespace rats::client {
                 const glm::quat house = v.rot * yaw_quat(v.swing);
                 draw_beacons(p, v, i);
                 app.wheel_spin[i] = std::fmod(app.wheel_spin[i] + glm::dot(v.vel, v.rot * glm::vec3(0, 0, -1)) * dt / 0.42f, glm::two_pi<float>());
-                if (VehicleKind(i) != VehicleKind::Digger) {
+                if (v.kind != VehicleKind::Digger) {
                     glm::vec3 left(0.0f);
                     int n = 0;
-                    for (const physics::WheelDesc& w : vehicle_wheels(i)) {
+                    for (const physics::WheelDesc& w : vehicle_wheels(v.kind)) {
                         renderer::Renderable* r = p.draw("wheel", at(w.pos - glm::vec3(0, v.wheel_drop, 0)),
                                                          v.rot * about(Y, w.steer ? -v.steer * 0.6f : 0.0f) * about(X, -app.wheel_spin[i]));
                         r->scale = w.radius;
@@ -451,21 +452,21 @@ namespace rats::client {
                     }
                 }
                 // SHOP-02: the heavy ones have a paint of their own
-                const glm::vec4 paints[tune::VEHICLES] = {{1.25f, 0.6f, 0.45f, 1}, {1.9f, 1.15f, 0.6f, 1}, {1.15f, 2.1f, 0.6f, 1}, {0.7f, 0.9f, 1.9f, 1}};
+                const glm::vec4 paints[tune::VEHICLE_KINDS] = {{1.25f, 0.6f, 0.45f, 1}, {1.9f, 1.15f, 0.6f, 1}, {1.15f, 2.1f, 0.6f, 1}, {0.7f, 0.9f, 1.9f, 1}};
                 const auto body = [&](const char* model, glm::vec3 pos, glm::quat rot) {
-                    if (v.model > 1) p.draw(model, pos, rot)->tint = paints[i];
+                    if (v.model > 1) p.draw(model, pos, rot)->tint = paints[int(v.kind)];
                     else p.draw(model, pos, rot);
                 };
-                switch (VehicleKind(i)) {
+                switch (v.kind) {
                     case VehicleKind::Crane:
-                        draw_crane(p, s, v, dt, body);
+                        draw_crane(p, s, i, dt, body);
                         draw_sling(p, s, v.hoist);
                         break;
                     case VehicleKind::Truck: {
                         body("truck_body", v.pos, v.rot);
-                        if (v.mixer.state == MixerState::Mixing) app.truck_drum += dt * 4.0f;
-                        else if (v.driver != NOBODY) app.truck_drum += dt * 0.8f;
-                        p.draw("truck_drum", at({0, 1.66f, 0.52f}), v.rot * about(X, 1.33f) * about(Y, app.truck_drum));
+                        if (v.mixer.state == MixerState::Mixing) app.truck_drum[i] += dt * 4.0f;
+                        else if (v.driver != NOBODY) app.truck_drum[i] += dt * 0.8f;
+                        p.draw("truck_drum", at({0, 1.66f, 0.52f}), v.rot * about(X, 1.33f) * about(Y, app.truck_drum[i]));
                         p.draw("truck_chute", at(CHUTE_PIVOT), house);
                         if (v.working && v.mixer.state == MixerState::Ready) {
                             const glm::vec3 tip = chute_tip(v);
@@ -507,7 +508,7 @@ namespace rats::client {
         // VEH-12: thin grey smoke out of the exhaust pipe while the engine runs. More and darker the harder it works, and
         // one dark cough when it starts. Mouths and directions of the pipes are those of art/vehicles/*.blend.
         void smoke_exhausts(App& app, const GameState& s, float dt) {
-            const struct { glm::vec3 mouth, way; } pipes[tune::VEHICLES] = {
+            const struct { glm::vec3 mouth, way; } pipes[tune::VEHICLE_KINDS] = {
                 {{-0.60f, 2.34f, -0.87f}, {0, 0.90f, 0.44f}}, {{-0.70f, 2.66f, -1.01f}, {0, 0.60f, 0.80f}},
                 {{0.60f, 2.06f, 0.73f}, {0, 0.60f, 0.80f}}, {{0.80f, 2.69f, -0.67f}, {0, 0.70f, 0.71f}}};
             for (int i = 0; i < tune::VEHICLES; i++) {
@@ -518,13 +519,14 @@ namespace rats::client {
                 if (!v.model || v.driver == NOBODY || !(m.running || staged) || since < 0.7f) continue;      // the starter still turns
                 if (glm::distance(v.pos, app.camera) > 60.0f) continue;
                 const float work = staged ? 0.4f : glm::clamp(m.revs - 1.0f, 0.0f, 1.0f), cough = since < 1.3f ? 1.0f : 0.0f;
-                const glm::quat rot = VehicleKind(i) == VehicleKind::Digger ? v.rot * yaw_quat(v.swing) : v.rot;
+                const glm::quat rot = v.kind == VehicleKind::Digger ? v.rot * yaw_quat(v.swing) : v.rot;
+                const auto& pipe = pipes[int(v.kind)];
                 const float speed = glm::length(v.vel);
                 while (puff_due(app, app.smoke_due[i], 9.0f + 13.0f * work + 14.0f * cough + 1.5f * speed, dt, 600)) {
                     const glm::vec3 stray(dice(app, -0.12f, 0.12f), dice(app, -0.05f, 0.05f), dice(app, -0.12f, 0.12f));
                     const float shade = 0.5f - 0.2f * work - 0.25f * cough;
-                    const glm::vec3 from = v.pos + rot * pipes[i].mouth - v.vel * dice(app, 0.0f, dt);     // no gaps at speed
-                    app.puffs.push_back({from, rot * pipes[i].way * dice(app, 0.7f, 1.0f) * (1.0f + work + 0.6f * cough) + stray + v.vel * 0.4f,
+                    const glm::vec3 from = v.pos + rot * pipe.mouth - v.vel * dice(app, 0.0f, dt);     // no gaps at speed
+                    app.puffs.push_back({from, rot * pipe.way * dice(app, 0.7f, 1.0f) * (1.0f + work + 0.6f * cough) + stray + v.vel * 0.4f,
                                          0.0f, dice(app, 1.0f, 1.7f) + 0.4f * work, 0.13f, dice(app, 0.3f, 0.44f), 0.5f + 0.2f * work + 0.2f * cough,
                                          dice(app, 0.0f, 6.28f), glm::vec3(shade, shade, shade * 1.05f)});
                 }
@@ -730,8 +732,7 @@ namespace rats::client {
                 shadow->stretch = {0.35f, 0.02f, 0.35f};
                 shadow->tint = {0.3f, 0.1f, 0.1f, 0.6f};
             };
-            const Vehicle& lifter = s.vehicles[int(VehicleKind::Crane)];
-            if (lifter.driver != NOBODY && lifter.working) spot(lifter.hoist.hook);
+            for (const Vehicle& v : s.vehicles) if (v.model && v.kind == VehicleKind::Crane && v.driver != NOBODY && v.working) spot(v.hoist.hook);
         }
 
         void draw_slots(Painter& p, const GameState& s, int local) {
@@ -740,7 +741,7 @@ namespace rats::client {
             // the slot the panel in our paws (or on our crane) would snap into
             std::array<int, 2> target = {-1, -1};
             const Player& me = s.players[local];
-            const uint16_t carried = me.vehicle == uint8_t(VehicleKind::Crane) ? s.vehicles[0].hoist.attached : me.held;
+            const uint16_t carried = me.vehicle < tune::VEHICLES ? s.vehicles[me.vehicle].hoist.attached : me.held;
             if (const Prop* prop = find_prop(s, carried)) target = snap_slots(s, *prop);
 
             for (int i = 0; i < int(c.slots.size()); i++) {
@@ -961,33 +962,33 @@ namespace rats::client {
 
     float vehicle_yaw(const GameState& s, int i) {
         const glm::vec3 f = s.vehicles[i].rot * glm::vec3(0, 0, -1);
-        return std::atan2(f.x, -f.z) + (VehicleKind(i) == VehicleKind::Digger || VehicleKind(i) == VehicleKind::Crane ? s.vehicles[i].swing : 0.0f);
+        return std::atan2(f.x, -f.z) + (s.vehicles[i].kind == VehicleKind::Digger || s.vehicles[i].kind == VehicleKind::Crane ? s.vehicles[i].swing : 0.0f);
     }
 
     int machine_shown(const GameState& s, int player) {
         if (!s.bureau || s.desk.user != player || s.desk.signing > 0.0f) return -1;
         std::vector<int> list;
         if (s.desk.page == DeskPage::Pool || s.desk.page == DeskPage::Machines) list = pool_of(s.ledger);
-        else if (s.desk.page == DeskPage::Shop) list = shop_of(s.ledger);
+        else if (s.desk.page == DeskPage::Shop) list = shop_list();
         return s.desk.row < list.size() ? list[s.desk.row] : -1;
     }
 
     namespace {
         // SHOP-05: where the middle of each kind is, up and to the rear, and how far away to stand.
         struct TableView { float up, back, away; };
-        const TableView TABLE_VIEWS[tune::VEHICLES] = {{1.9f, -0.2f, 13.5f}, {1.45f, 0.95f, 15.0f}, {1.45f, -0.6f, 10.5f}, {1.2f, 0.0f, 14.5f}};
+        const TableView TABLE_VIEWS[tune::VEHICLE_KINDS] = {{1.9f, -0.2f, 13.5f}, {1.45f, 0.95f, 15.0f}, {1.45f, -0.6f, 10.5f}, {1.2f, 0.0f, 14.5f}};
 
         // The machine on the screen of the computer, on a turntable.
         void draw_model(Painter p, int machine, float dt) {
             const Machine& m = machines()[size_t(machine)];
             const int kind = int(m.kind);
             GameState table;                   // nothing else is on it
-            for (Vehicle& v : table.vehicles) v.model = 0;
-            Vehicle& v = table.vehicles[kind];
+            Vehicle& v = table.vehicles[0];
             v.model = m.model;
+            v.kind = m.kind;
             v.rot = yaw_quat(float(std::fmod(p.app->clock * 0.6 + 0.7, glm::two_pi<double>())));
             v.pos = v.rot * glm::vec3(0, 0, -TABLE_VIEWS[kind].back);
-            rest_arm(v, kind);
+            rest_arm(v);
             v.hoist.tip = boom_tip(v);
             v.hoist.hook = v.hoist.tip - glm::vec3(0, v.hoist.rope, 0);
             p.inset = true;
@@ -1188,8 +1189,8 @@ namespace rats::client {
             app->loop_reverse = load("reverse_loop");
             app->loop_ambient = load("ambient_loop");
             app->sound_airbrake = load("airbrake");
-            const char* const motors[tune::VEHICLES] = {"motor_crane", "motor_truck", "motor_digger", "motor_cargo"};   // as VehicleKind
-            for (int i = 0; i < tune::VEHICLES; i++) app->loop_motor[i] = load(motors[i]);
+            const char* const motors[tune::VEHICLE_KINDS] = {"motor_crane", "motor_truck", "motor_digger", "motor_cargo"};   // as VehicleKind
+            for (int i = 0; i < tune::VEHICLE_KINDS; i++) app->loop_motor[i] = load(motors[i]);
         }
         return true;
     }

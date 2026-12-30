@@ -103,12 +103,14 @@ namespace rats::tune {
     constexpr float HEAVY_BOOM_MAX = 21.0f, HEAVY_LIFT_SPEED = 2.8f;
     constexpr int   HEAVY_CAPACITY = 36, HEAVY_SCOOPS = 8;
     constexpr float HEAVY_MIX = 1.6f, HEAVY_DRIVE = 1.35f;
-    constexpr unsigned char FIRST_FLEET = 0b0001;     // a new bureau owns a crane; the small mixer is on every site
 
     constexpr float VEHICLE_LOST_SECONDS = 5.0f;      // sunk or overturned
 
     constexpr int   MAX_PLAYERS = 4;
-    constexpr int   VEHICLES = 4;
+    constexpr int   VEHICLE_KINDS = 4;
+    constexpr int   VEHICLES = 6;                     // places for vehicles on a site, for any mix of them
+    constexpr int   MACHINES = 8;                     // entries of machines()
+    constexpr int   MAX_OWNED = 999;                  // of each: what the pool can count
     constexpr float AUTOSAVE_SECONDS = 60.0f;
     constexpr int   BUCKETS = 4, TROWELS = 2;         // on the rack, at most
     constexpr int   WIDE_MOLDS = 1;                   // per site, at most

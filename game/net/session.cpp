@@ -126,6 +126,7 @@ namespace rats {
             const Vehicle& v = s.vehicles[i];
             w.u8(v.model);
             if (!v.model) continue;
+            w.u8(uint8_t(v.kind));
             w.vec(v.pos);
             w.quat(v.rot);
             w.qvec(v.vel);
@@ -137,9 +138,9 @@ namespace rats {
             w.f32(v.swing);
             w.f32(v.lift);
             w.f32(v.reach);
-            if (VehicleKind(i) == VehicleKind::Crane) write_hoist(w, v.hoist);
-            if (VehicleKind(i) == VehicleKind::Truck) write_mixer(w, v.mixer);
-            if (VehicleKind(i) == VehicleKind::Digger) { w.u8(uint8_t(v.load)); w.u8(v.loads); }
+            if (v.kind == VehicleKind::Crane) write_hoist(w, v.hoist);
+            if (v.kind == VehicleKind::Truck) write_mixer(w, v.mixer);
+            if (v.kind == VehicleKind::Digger) { w.u8(uint8_t(v.load)); w.u8(v.loads); }
         }
         w.u16(s.mixer.prop);
         write_mixer(w, s.mixer.drum);
@@ -192,9 +193,9 @@ namespace rats {
             for (uint8_t stars : s.ledger.stars) w.u8(stars);
             w.u32(s.ledger.board);
             w.i32(s.ledger.orders);
+            for (uint16_t n : s.ledger.owned) w.u16(n);
         }
         w.i32(s.ledger.bulbles);
-        w.u8(s.ledger.owned);
         for (uint8_t m : s.loadout.machine) w.u8(m);
         for (uint8_t n : {s.loadout.molds, s.loadout.wide, s.loadout.buckets, s.loadout.trowels}) w.u8(n);
 
@@ -270,6 +271,9 @@ namespace rats {
             Vehicle& v = s.vehicles[i];
             v.model = std::min<uint8_t>(r.u8(), 2);
             if (!v.model) continue;
+            const uint8_t kind = r.u8();
+            if (kind >= tune::VEHICLE_KINDS) return false;
+            v.kind = VehicleKind(kind);
             v.pos = r.vec();
             v.rot = r.quat();
             v.vel = r.qvec();
@@ -281,9 +285,9 @@ namespace rats {
             v.swing = r.f32();
             v.lift = r.f32();
             v.reach = r.f32();
-            if (VehicleKind(i) == VehicleKind::Crane) read_hoist(r, &v.hoist);
-            if (VehicleKind(i) == VehicleKind::Truck) read_mixer(r, &v.mixer);
-            if (VehicleKind(i) == VehicleKind::Digger) {
+            if (v.kind == VehicleKind::Crane) read_hoist(r, &v.hoist);
+            if (v.kind == VehicleKind::Truck) read_mixer(r, &v.mixer);
+            if (v.kind == VehicleKind::Digger) {
                 const uint8_t load = r.u8();
                 if (load >= uint8_t(Kind::Count)) return false;
                 v.load = Kind(load);
@@ -366,10 +370,10 @@ namespace rats {
             for (uint8_t& stars : s.ledger.stars) stars = std::min<uint8_t>(r.u8(), 4);
             s.ledger.board = r.u32();
             s.ledger.orders = r.i32();
+            for (uint16_t& n : s.ledger.owned) n = r.u16();
         }
         s.ledger.bulbles = r.i32();
-        s.ledger.owned = r.u8();
-        for (uint8_t& m : s.loadout.machine) m = std::min<uint8_t>(r.u8(), 2);
+        for (uint8_t& n : s.loadout.machine) n = std::min<uint8_t>(r.u8(), tune::VEHICLES);
         for (uint8_t* n : {&s.loadout.molds, &s.loadout.wide, &s.loadout.buckets, &s.loadout.trowels}) *n = std::min<uint8_t>(r.u8(), 9);
         if (!r.ok() || !contract_exists(s.contract.id) || !contract_exists(s.desk.contract)) return false;
         if (s.slots.size() != (s.bureau ? 0 : contract_at(s.contract.id).slots.size())) return false;
@@ -677,16 +681,7 @@ namespace rats {
         p->position = start;
         for (uint32_t& v : p->vehicles) v = physics::INVALID_BODY;
         if (level == BUREAU) return true;
-        const Base& base = world_at(level).base;
-        for (int i = 0; i < tune::VEHICLES; i++) {
-            const std::vector<physics::BoxPart> parts = vehicle_shape(i);
-            physics::BoxBodyDesc d;
-            d.parts = parts.data();
-            d.part_count = uint32_t(parts.size());
-            d.pos = base.parking[i] - glm::vec3(0, 60, 0);          // below the ground until the host reports it
-            d.type = physics::Kinematic;
-            p->vehicles[i] = physics::body_create(&p->world, d);
-        }
+        // the vehicles follow with the first state: only the host knows what came along
         return true;
     }
 
@@ -721,6 +716,16 @@ namespace rats {
         if (s.bureau) return;
         for (int i = 0; i < tune::VEHICLES; i++) {
             if (!s.vehicles[i].model) continue;
+            if (p->vehicles[i] == physics::INVALID_BODY) {
+                const std::vector<physics::BoxPart> parts = vehicle_shape(s.vehicles[i].kind);
+                physics::BoxBodyDesc d;
+                d.parts = parts.data();
+                d.part_count = uint32_t(parts.size());
+                d.pos = s.vehicles[i].pos;
+                d.rot = s.vehicles[i].rot;
+                d.type = physics::Kinematic;
+                p->vehicles[i] = physics::body_create(&p->world, d);
+            }
             physics::body_set_transform(&p->world, p->vehicles[i], s.vehicles[i].pos, s.vehicles[i].rot);
             physics::body_set_velocity(&p->world, p->vehicles[i], s.vehicles[i].vel);   // carries a rat on its deck
         }

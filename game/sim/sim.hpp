@@ -43,6 +43,7 @@ namespace rats {
         uint32_t scoop = physics::INVALID_BODY;   // the digger's bucket: a kinematic body that shoves things
         glm::vec3 scoop_vel{0.0f};
         float slew = 0.0f;          // crane: current turning speed of the boom
+        HoistRuntime hoist;
     };
 
     struct Sim {
@@ -50,7 +51,6 @@ namespace rats {
         GameState state;
         std::unordered_map<uint16_t, Body> bodies;
         PlayerRuntime players[tune::MAX_PLAYERS];
-        HoistRuntime hoist;
         VehicleRuntime vehicles[tune::VEHICLES];
         uint16_t next_id = 1;
     };

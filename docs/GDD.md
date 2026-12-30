@@ -291,7 +291,7 @@ hilly landscape of `WORLD_HALF` metres each way.
 | SIT-02 | **Cigarette machine** under the window of the office container in every land, with two brands: *Rote Fackel* (red pack, a torch) and *Der Stahlmann* (steel blue pack, a man in a helmet). Use with empty paws in front of a drawer takes one, free of charge. The rat smokes it for `CIGARETTE_SECONDS` while it works; everybody sees it burn down to the filter and vanish. It goes out under water and is gone when the rat dies. | COULD | H (taking, burning down), P (looks) |
 | SIT-03 | **Smoking too much.** Every cigarette lit counts; a rat gets over one in `SMOKE_FADE`. Whoever lights one that takes it above `SMOKE_LIMIT` (the third in a row, or the fourth when each is smoked to the end) is unwell for `SICK_SECONDS`: the picture blurs, doubles and sways, and the rat coughs, which everybody hears and sees. Texts stay sharp. It passes by itself and costs nothing else. | COULD | H (when), P (looks, sound) |
 | SIT-01 | **Tool rack** on the yard side of the office container in every land: trowels hang on hooks, the buckets stand on a shelf below. Grab takes a trowel off; letting go of it within `HOOK_REACH` of a free hook hangs it up again. Trowels that are lost or scrapped return to a hook. | SHOULD | H |
-| WLD-07 | In every land the vehicles start parked beside the office container, also on the parking lot (WLD-10), clear of the tool rack and the rats' spawn, and each can drive out on its own. Where they are needed the rats have to take them. | MUST | H |
+| WLD-07 | In every land the vehicles start parked beside the office container, also on the parking lot (WLD-10), clear of the tool rack and the rats' spawn, and each can drive out on its own. There are `VEHICLES` places for any mix of them: the best of each kind has the place of its kind, the others take what is free. Where they are needed the rats have to take them. | MUST | H |
 | WLD-06 | A construction site fence around the yard: wire panels in tube frames on rubber feet, an onion sign on each. You can see through it, but nothing gets through. | SHOULD | H |
 
 ## 7a. Vehicles
@@ -299,7 +299,7 @@ hilly landscape of `WORLD_HALF` metres each way.
 | ID | Requirement | Pri | Check |
 |---|---|---|---|
 | VEH-01 | Wheeled or tracked physics vehicles, one driver each. **Third-person** camera circling the vehicle with the mouse; it turns along with the vehicle and its boom or arm, and moves in when something static is behind it. The driver sits still and faces the way the seat does; only the head follows the view. Throw switches between driving and the tool. | MUST | H (driving), P (camera) |
-| VEH-02 | **Mobile crane.** Boom swings, luffs and extends; same cable and hooking as ASM-04; the chassis feels the load. It reaches over a fifth storey; a long boom swings slower (`BOOM_TIP_SPEED`), and the camera rises with the hook. The boom passes over the cab at its lowest. It is drawn as a working machine: sections that slide out of each other evenly (3, the long boom 4), a lift cylinder, rope from the winch over the head to the hook block, and outriggers that stand on the ground while the boom is in use (looks only: they carry nothing). | MUST | H (function), P (looks) |
+| VEH-02 | **Mobile crane.** Each has a hook of its own, several can work side by side. Boom swings, luffs and extends; same cable and hooking as ASM-04; the chassis feels the load. It reaches over a fifth storey; a long boom swings slower (`BOOM_TIP_SPEED`), and the camera rises with the hook. The boom passes over the cab at its lowest. It is drawn as a working machine: sections that slide out of each other evenly (3, the long boom 4), a lift cylinder, rope from the winch over the head to the hook block, and outriggers that stand on the ground while the boom is in use (looks only: they carry nothing). | MUST | H (function), P (looks) |
 | VEH-03 | **Cement truck.** The large mixer, `TRUCK_CAPACITY` ingredients; loaded through the hopper at the back by paw or excavator. | MUST | H |
 | VEH-04 | Its chute swings and pours straight into a mold or bucket below. | MUST | H |
 | VEH-05 | **Excavator.** Digs `DIG_SCOOPS` scoops from a sand or gravel heap and dumps them into a drum or on the ground. Its bucket shoves things. Hydraulic cylinders at boom, stick and bucket extend with the arm (looks only). | MUST | H |
@@ -315,16 +315,16 @@ hilly landscape of `WORLD_HALF` metres each way.
 
 | ID | Requirement | Pri | Check |
 |---|---|---|---|
-| SHOP-01 | The bureau owns machines; they belong to the ledger. A new one has a mobile crane (`FIRST_FLEET`) and the small mixer (PRD-17), the rest is bought. Playthroughs from before 0.18 keep their cement truck. | MUST | H |
-| SHOP-02 | Of each vehicle there is an ordinary model and a heavy one in another colour that does its job better (`HEAVY_*`). At most one of each vehicle is on a site. | MUST | H (stats), P (looks) |
-| SHOP-03 | **Motor pool:** lists every machine the bureau owns, with what it can do. | MUST | H (list), P (readable) |
-| SHOP-04 | **Motor shop:** lists the machines it does not own with their prices. Use buys the selected one if the bulbles suffice. | MUST | H |
+| SHOP-01 | The bureau owns machines; they belong to the ledger. A new one has a mobile crane and the small mixer (PRD-17), the rest is bought. Playthroughs from before 0.18 keep their cement truck. | MUST | H |
+| SHOP-02 | Of each vehicle there is an ordinary model and a heavy one in another colour that does its job better (`HEAVY_*`). | MUST | H (stats), P (looks) |
+| SHOP-03 | **Motor pool:** lists every machine the bureau owns, how many of each, with what it can do. | MUST | H (list), P (readable) |
+| SHOP-04 | **Motor shop:** lists every machine there is with its price. It never sells out: Use buys one more of the selected one as often as the bulbles suffice (up to `MAX_OWNED` of each). | MUST | H |
 | SHOP-05 | **Miniature:** the motor pool, the motor shop and the machines of the packing list (LOAD-05) show the selected machine turning beside the list: the real model in its own paint, parked. | SHOULD | P |
 | LOAD-01 | **Packing list.** Before signing, the rat at the computer chooses what comes along: machines (LOAD-05), and how many molds, wide molds, buckets and trowels. The last line signs; Use on a number goes there. Everybody sees it. | MUST | H |
 | LOAD-02 | Molds and wide molds share the mold places of the contract; at most `WIDE_MOLDS` wide ones. | MUST | H |
 | LOAD-03 | The small mixer, one ordinary mold, one bucket and one trowel always come along: without them nothing can be built. Machines are never needed. | MUST | H |
-| LOAD-04 | Only what was packed is on the site. The list starts with the best machines owned and as many molds and tools as fit. | MUST | H |
-| LOAD-05 | **Machines for the contract**, a page of the packing list: every machine the bureau owns with a box to tick. Use ticks or unticks; ticking one of a kind unticks the other. Throw goes back to the packing list. | MUST | H (rules), P (readable) |
+| LOAD-04 | Only what was packed is on the site. The list starts with the best machine owned of each kind and as many molds and tools as fit. | MUST | H |
+| LOAD-05 | **Machines for the contract**, a page of the packing list: every machine the bureau owns and how many of it come along: any mix, as many as are owned, together at most `VEHICLES`. Left/right take one more or one fewer; Use takes one more and, when there cannot be more, none, so that a single machine is simply ticked. Throw goes back to the packing list. | MUST | H (rules), P (readable) |
 
 Catalogue (`machines()` in `game/sim/rules.cpp`; append only, it is on the wire and in saves):
 
@@ -531,13 +531,13 @@ Invariants (do not break):
 | HEAVY_BOOM_MAX / HEAVY_LIFT_SPEED | 21 / 2.8 | m / m/s |
 | HEAVY_CAPACITY / HEAVY_SCOOPS | 36 / 8 | items |
 | HEAVY_MIX / HEAVY_DRIVE | 1.6 / 1.35 | x speed |
-| FIRST_FLEET | 0b0001 | bits of `machines()` |
+| MAX_OWNED | 999 | of each machine |
 | VEHICLE_LOST_SECONDS | 5 | s |
 | NET_PORT | 27015 | UDP |
 | SNAPSHOT_HZ | 30 | Hz |
 | NET_TIMEOUT / NET_REJOIN | 5 / 20 | s |
 | NET_DATAGRAM | 1200 | bytes |
-| MAX_PLAYERS / VEHICLES | 4 / 4 | - |
+| MAX_PLAYERS / VEHICLES | 4 / 6 | - / places on a site |
 | YARD_HALF / OUTPOST_HALF / WORLD_HALF | 24 / 22.5 / 100 | m |
 | LOT_HALF | 16 | m |
 | FAR_CHANCE | 55 | % of the worlds |
@@ -583,6 +583,7 @@ Implemented: every MUST and SHOULD requirement above. NET-07 and VEH-07 (LATER) 
 - Can two rats steer a panel into its slot by paw, or does it need more help lining up?
 - Is building with only the mobile crane fun, and is the crane camera good enough to aim the hook?
 - Do loads stay on the cargo truck without straps, or should there be some?
+- Are six places for vehicles enough, and are two cranes on one site fun or chaos?
 - Is the small mixer enough to start with, and is a cement truck worth its price after it?
 - Is the excavator worth driving compared to carrying sand by paw?
 - Is the crane fun for the operator, or should it move faster?

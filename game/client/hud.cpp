@@ -1,5 +1,6 @@
 // Screen-space interface: order slip, prompts, station signs, menu and pause screen. The building blocks are in ui.cpp.
 #include <algorithm>
+#include <numeric>
 #include <cmath>
 #include <ctime>
 #include <string>
@@ -150,9 +151,9 @@ namespace rats::client {
             return format(tr("concrete: %s, quality %d%%"), trn(m.buckets_left, "%d bucket", "%d buckets").c_str(), int(m.quality * 100));
         }
 
-        const char* title_of(const Vehicle& v, int vehicle) {
-            const int m = machine_of(vehicle, v.model);
-            return m >= 0 ? machines()[size_t(m)].name : vehicle_name(vehicle);
+        const char* title_of(const Vehicle& v) {
+            const int m = machine_of(v.kind, v.model);
+            return m >= 0 ? machines()[size_t(m)].name : vehicle_name(v.kind);
         }
 
         void station_signs(Ui& ui, const App& app, const GameState& s) {
@@ -195,8 +196,8 @@ namespace rats::client {
             for (int i = 0; i < tune::VEHICLES; i++) {
                 const Vehicle& v = s.vehicles[i];
                 if (!v.model || v.driver != NOBODY || !near(v.pos) || s.players[app.local].vehicle == i) continue;
-                std::string sign = tr(title_of(v, i));
-                if (VehicleKind(i) == VehicleKind::Truck)      // PRD-02
+                std::string sign = tr(title_of(v));
+                if (v.kind == VehicleKind::Truck)      // PRD-02
                     sign += "\n" + drum_text(v.mixer);
                 ui.world_label(v.pos + glm::vec3(0, 2.9f, 0), 0.42f, MUSTARD, sign);
             }
@@ -219,10 +220,10 @@ namespace rats::client {
                 if (near(sg.at)) ui.world_label(sg.at + glm::vec3(0, 1.55f, 0), 0.42f, MUSTARD, sg.name);
         }
 
-        std::string driver_prompt(const Vehicle& v, int k) {
+        std::string driver_prompt(const Vehicle& v) {
             std::string first, p;
             const auto add = [&](const std::string& key) { p += (p.empty() ? "" : "   ") + key; };
-            switch (VehicleKind(k)) {
+            switch (v.kind) {
                 case VehicleKind::Crane:
                     if (v.working) first = tr("BOOM   A/D swing   W/S lower, raise   Shift+W/S extend   Space/Ctrl hook up, down");
                     if (v.hoist.attached) { add(tr("[LMB] release")); add(tr("[R] turn the load")); }
@@ -242,7 +243,7 @@ namespace rats::client {
             }
             if (!v.working) add(tr("WASD drive   Space brake"));
             const char* tools[] = {tr("[RMB] use the boom"), tr("[RMB] use the chute"), tr("[RMB] use the arm")};
-            if (VehicleKind(k) != VehicleKind::Cargo) add(v.working ? tr("[RMB] drive") : tools[k]);
+            if (v.kind != VehicleKind::Cargo) add(v.working ? tr("[RMB] drive") : tools[int(v.kind)]);
             add(tr("[H] horn   [L] beacon   [E] get out   [F5] tow home"));
             return first.empty() ? p : first + "\n" + p;
         }
@@ -272,7 +273,7 @@ namespace rats::client {
                 case Act::Cigarette: return format(tr("smoke a %s"), brand_name(Brand(i.index)));
                 case Act::Computer: return tr("sit down at the computer");
                 case Act::LockedDoor: return tr("try the door");
-                case Act::Drive: return format(tr("drive the %s"), tr(title_of(s.vehicles[i.index], i.index)));
+                case Act::Drive: return format(tr("drive the %s"), tr(title_of(s.vehicles[i.index])));
                 default: return "";
             }
         }
@@ -355,7 +356,7 @@ namespace rats::client {
             const struct { const char* name; std::string what; } rows[HomeRows] = {
                 {tr("CONTRACTS"), finished_text(book)},
                 {tr("MOTOR POOL"), trn(int(pool_of(book).size()), "%d machine of our own", "%d machines of our own")},
-                {tr("MOTOR SHOP"), trn(int(shop_of(book).size()), "%d machine for sale", "%d machines for sale")}};
+                {tr("MOTOR SHOP"), trn(int(shop_list().size()), "%d machine for sale", "%d machines for sale")}};
             for (int i = 0; i < HomeRows; i++) {
                 const bool on = s.desk.row == i;
                 const float middle = tube.line(25 + 19 * float(i), 17, on);
@@ -427,7 +428,8 @@ namespace rats::client {
         std::string specs(const Machine& m) {
             Vehicle v;
             v.model = m.model;
-            const std::string speed = format(tr("%d km/h"), int(std::lround(top_speed(v, int(m.kind)) * 3.6f)));
+            v.kind = m.kind;
+            const std::string speed = format(tr("%d km/h"), int(std::lround(top_speed(v) * 3.6f)));
             switch (m.kind) {
                 case VehicleKind::Crane: return format(tr("boom %d m, hook %d cm/s"), int(boom_max(v)), int(std::lround(lift_speed(v) * 100)));
                 case VehicleKind::Truck: return format(tr("drum: %d ingredients, mixes in %d s"), drum_capacity(v), int(std::lround(tune::MIX_SECONDS / mix_speed(v))));
@@ -441,20 +443,19 @@ namespace rats::client {
             Ui& ui = tube.ui;
             const float u = tube.u;
             const bool shop = s.desk.page == DeskPage::Shop, pick = s.desk.page == DeskPage::Machines;
-            const std::vector<int> list = shop ? shop_of(s.ledger) : pool_of(s.ledger);
+            const std::vector<int> list = shop ? shop_list() : pool_of(s.ledger);
             if (pick) {
                 const std::string whose = title_of(contract_at(s.desk.contract));
                 ui.at(tube.left, tube.y0 + 15 * u, tube.width() * 0.6f, 0.68f * tube.t, PHOSPHOR, tr("MACHINES FOR THE CONTRACT"), Face::Poster);
                 ui.at(tube.right, tube.y0 + 15 * u, tube.width() * 0.37f, 0.5f * tube.t, DIM, whose, Face::Body, Side::Right);
                 ui.rect(tube.left, tube.y0 + 19.5f * u, tube.width(), 0.4f * u, DIM);
             } else tube.title(shop ? tr("MOTOR SHOP") : tr("MOTOR POOL"));
-            if (list.empty()) ui.at(tube.left, tube.y0 + 40 * u, tube.width(), 0.6f * tube.t, PHOSPHOR, tr("Sold out. You own everything with wheels."));
 
             constexpr float LIST = 0.56f;                                       // part of the width
             const float end = tube.left + tube.width() * LIST, name_x = tube.left + (pick ? 11.5f : 5.5f) * u, price = shop ? 27 * u : 0.0f;
             for (size_t i = 0; i < list.size(); i++) {
                 const Machine& m = machines()[size_t(list[i])];
-                const bool on = s.desk.row == i, comes = pick && s.loadout.machine[int(m.kind)] == m.model;
+                const bool on = s.desk.row == i, comes = pick && s.loadout.machine[list[i]] > 0;
                 const float middle = tube.line(21.5f + 6.4f * float(i), 6.4f, on, LIST);
                 if (pick) {
                     const float half = 1.9f * u, x = tube.left + 7.5f * u;
@@ -471,9 +472,7 @@ namespace rats::client {
                 const float x = end + 2 * u, y = tube.y0 + 22 * u, w = tube.right - x, h = 49 * u, edge = 0.4f * u;
                 ui.rect(x, y, w, h, DIM);
                 draw_miniature(e, x + edge, y + edge, w - 2 * edge, h - 2 * edge, list[s.desk.row]);
-                // SHOP-02: what a tick does to another one
-                const bool pair = owns(s.ledger, machine_of(int(m.kind), 1)) && owns(s.ledger, machine_of(int(m.kind), 2));
-                const char* text = pick && pair ? tr("Only one of each kind: a tick here leaves the other one at home.") : tr(m.text);
+                const char* text = tr(m.text);
                 ui.rect(tube.left, tube.y0 + 74 * u, tube.width(), 0.4f * u, DIM);
                 ui.at(tube.left, tube.y0 + 78.5f * u, tube.width(), 0.5f * tube.t, PHOSPHOR, specs(m), Face::Poster);
                 ui.at(tube.left, tube.y0 + 85 * u, tube.width(), 0.5f * tube.t, DIM, text);
@@ -491,12 +490,9 @@ namespace rats::client {
             ui.at(tube.right, tube.y0 + 15 * u, tube.width() * 0.55f, 0.5f * tube.t, DIM, title_of(c), Face::Body, Side::Right);
 
             std::string along;
-            int coming = 0;
-            for (int k = 0; k < tune::VEHICLES; k++) {
-                const int m = machine_of(k, l.machine[k]);
-                if (m < 0) continue;
-                along += (coming++ ? ", " : "") + std::string(tr(machines()[size_t(m)].name));
-            }
+            const int coming = machines_in(l);
+            for (int m = 0; m < tune::MACHINES; m++)
+                if (l.machine[m]) along += (along.empty() ? "" : ", ") + (l.machine[m] > 1 ? format("%d x ", l.machine[m]) : std::string()) + tr(machines()[size_t(m)].name);
             const char* const names[] = {tr("machines"), tr("molds"), tr("wide molds (2x1)"), tr("buckets"), tr("trowels")};
             const int counts[] = {coming, l.molds, l.wide, l.buckets, l.trowels};
             for (int i = 0; i < LoadSign; i++) {
@@ -747,7 +743,7 @@ namespace rats::client {
                 {tr("Place"), site ? title_of(contract_at(f.top.level)) : std::string(tr("in the bureau"))},
                 {site ? tr("Standing") : tr("Contracts"), site ? format("%d / %d", f.top.placed, int(contract_at(f.top.level).slots.size())) : finished_text(book)},
                 {tr("Stars"), format("%d", stars)}, {tr("Cash"), trn(book.bulbles, "%d bulble", "%d bulbles")},
-                {tr("Machines"), format("%d", int(pool_of(book).size()))}, {tr("Played"), clock_text(f.top.info.played)}, {tr("Saved"), date}};
+                {tr("Machines"), format("%d", std::accumulate(book.owned.begin(), book.owned.end(), 0))}, {tr("Played"), clock_text(f.top.info.played)}, {tr("Saved"), date}};
             float at = y + 52 * k;
             for (const auto& [name, value] : lines) {
                 ui.at(x + 22 * k, at, 130 * k, 0.48f, FADED, name);
@@ -860,7 +856,7 @@ namespace rats::client {
         // prompts
         std::string prompt;
         if (me.vehicle < tune::VEHICLES) {
-            prompt = driver_prompt(s.vehicles[me.vehicle], me.vehicle);
+            prompt = driver_prompt(s.vehicles[me.vehicle]);
         } else if (me.dead > 0.0f) {
         } else {
             const Interaction it = find_interaction(s, app->local);

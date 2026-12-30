@@ -1,5 +1,6 @@
 #pragma once
 // The replicated game state: plain data, filled by the host's simulation and mirrored to clients.
+#include <array>
 #include <cstdint>
 #include <vector>
 
@@ -114,9 +115,10 @@ namespace rats {
 
     enum class VehicleKind : uint8_t { Crane, Truck, Digger, Cargo };   // Truck mixes cement, Cargo hauls
 
-    // One struct for all of them; each kind uses its part. Index in GameState::vehicles == kind.
+    // One struct for all of them; each kind uses its part. The index in GameState::vehicles is the parking place.
     struct Vehicle {
-        uint8_t model = 1;         // SHOP-01: 0 = stayed at home, 1 = standard, 2 = heavy
+        uint8_t model = 0;         // SHOP-01: 0 = nothing stands here, 1 = standard, 2 = heavy
+        VehicleKind kind = VehicleKind::Crane;
         glm::vec3 pos{0.0f};
         glm::quat rot{1.0f, 0.0f, 0.0f, 0.0f};
         glm::vec3 vel{0.0f};
@@ -188,7 +190,7 @@ namespace rats {
 
     // LOAD: what comes along to the site.
     struct Loadout {
-        uint8_t machine[tune::VEHICLES] = {1, 1, 1, 1};    // per VehicleKind, as Vehicle::model
+        uint8_t machine[tune::MACHINES] = {1, 1, 1, 1};    // how many of each entry of machines(), together at most tune::VEHICLES
         uint8_t molds = tune::MOLDS;                       // the contract says how many fit
         uint8_t wide = 0;                                  // wide molds, they take up a place each
         uint8_t buckets = tune::BUCKETS, trowels = tune::TROWELS;
@@ -211,7 +213,7 @@ namespace rats {
     struct Ledger {
         uint8_t stars[tune::MAX_CONTRACTS] = {};   // best so far + 1, 0 = never finished
         int32_t bulbles = 0;
-        uint8_t owned = tune::FIRST_FLEET;         // a bit per entry of machines()
+        std::array<uint16_t, tune::MACHINES> owned{1};     // how many of each entry of machines(); a new bureau has one crane
         uint32_t board = 0;                        // CON-09: decides which generated contracts are on offer
         int32_t orders = 0;                        // generated contracts finished
     };

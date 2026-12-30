@@ -137,7 +137,7 @@ namespace {
         CHECK(contract_at(chosen).category == Category::Medium);
         for (int i = 0; i < 2; i++) { g.input[0].presses[PressUse]++; play(10); }
         CHECK(c.state.desk.page == DeskPage::Packing && c.state.loadout.machine[0] == 1 && c.state.loadout.machine[2] == 0);
-        CHECK(c.state.ledger.owned == tune::FIRST_FLEET);
+        CHECK(c.state.ledger.owned == g.sim.state.ledger.owned && owned_of(c.state.ledger, 0) == 1);
         g.input[0].presses[PressUse]++;
         play(10);
         CHECK(c.state.desk.page == DeskPage::Machines);

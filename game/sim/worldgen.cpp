@@ -306,7 +306,7 @@ namespace rats {
             b.mold_home[2] = {5.4f, 0.0f, 9.6f};
             b.mold_home[3] = {10.6f, 0.0f, 9.6f};
             b.mixer = {2.7f, 0.0f, 6.2f};                   // behind the excavator
-            const float x[VEHICLES] = {-9.5f, -4.75f, 4.75f, 9.5f};
+            const float x[VEHICLES] = {-9.5f, -4.75f, 4.75f, 9.5f, 0.0f, -13.9f};
             for (int i = 0; i < VEHICLES; i++) {
                 b.parking[i] = {x[i], 0.0f, 3.0f};
                 b.parking_yaw[i] = 0.0f;
