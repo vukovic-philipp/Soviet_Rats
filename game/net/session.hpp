@@ -16,14 +16,23 @@ namespace rats {
 
     enum class Msg : uint8_t { Hello = 1, Welcome, Reject, Input, Snapshot, Bye, Part, Query, Yard };
 
-    void write_state(std::vector<uint8_t>* out, const GameState& s, uint32_t tick, uint32_t ack);
-    bool read_state(const uint8_t* data, size_t size, GameState* s, uint32_t* tick, uint32_t* ack);
+    // NET-12: the building only travels while the other side does not have it as it is now. It is known by a number made
+    // from its contents; the client tells the host with every input which one it has.
+    struct Building {
+        uint32_t revision = 0;           // 0 = none
+        std::vector<SlotState> slots;
+        std::vector<Prop> panels;        // the ones in the slots
+    };
+    void write_state(std::vector<uint8_t>* out, const GameState& s, uint32_t tick, uint32_t ack, uint32_t known = 0);
+    // `have`: the last building that came, replaced if there is another one in here.
+    bool read_state(const uint8_t* data, size_t size, GameState* s, uint32_t* tick, uint32_t* ack, Building* have = nullptr);
 
     struct Peer {
         net::Address address;
         int player = -1;
         double last_heard = 0.0;
         uint32_t last_input = 0;
+        uint32_t building = 0;           // the revision it has
     };
 
     struct Host {
@@ -50,6 +59,7 @@ namespace rats {
         GameState state;                 // latest snapshot
         uint32_t tick = 0;
         uint32_t ack = 0;                // newest input the host has applied
+        Building building;
         double last_heard = 0.0, last_hello = 0.0;
         bool rejoining = false;          // was in, lost the host, knocks again
 
@@ -90,7 +100,7 @@ namespace rats {
         physics::Character character{};
         RatMotion motion;
         glm::vec3 position{0.0f};
-        struct Proxy { uint32_t body; bool slotted; };
+        struct Proxy { uint32_t body; bool slotted; glm::vec3 pos; };
         std::unordered_map<uint16_t, Proxy> proxies;
         uint32_t vehicles[tune::VEHICLES] = {};
         struct Past { uint32_t seq = 0; glm::vec3 pos{0.0f}; };

@@ -17,7 +17,7 @@ namespace rats {
 
     namespace {
         constexpr int SAVE_VERSION = 2;                         // 2: the small mixer, any number of each machine
-        constexpr int MAX_SAVED_PROPS = 1000;
+        constexpr int MAX_SAVED_PROPS = MAX_SLOTS + 1000;
 
         struct SavedProp {
             Prop prop;
@@ -192,10 +192,10 @@ namespace rats {
                     for (const SavedProp& other : out->props) if (other.prop.id == p.prop.id) return false;
                     out->props.push_back(p);
                 } else if (word == "slot") {
-                    const int slot = l.number(0, 1000), prop = l.number(1, 65535);
+                    const int slot = l.number(0, MAX_SLOTS - 1), prop = l.number(1, 65535);
                     out->slots[slot] = {prop, l.number(0, 1) != 0};
                 } else if (word == "joints") {
-                    const int slot = l.number(0, 1000);
+                    const int slot = l.number(0, MAX_SLOTS - 1);
                     out->joints[slot] = l.number(0, 255);
                 } else if (word == "tub") {
                     Tub& t = out->tub;

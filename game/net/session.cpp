@@ -4,6 +4,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <random>
+#include <unordered_map>
+#include <unordered_set>
 
 #include "wire.hpp"
 
@@ -73,9 +75,82 @@ namespace rats {
             h->attached = r.u16();
             h->turn = r.u8();
         }
+
+        // NET-12: what stands in its slots needs no position. A slot is the number of its panel, and then a byte: joints with
+        // mortar, whether this is the second half of a wide part, whether the panel holds. A panel is written with its first slot.
+        constexpr uint8_t SLOT_JOINTS = 0x1F, SLOT_WIDE = 0x20, SLOT_AGAIN = 0x40, SLOT_HOLDS = 0x80;
+
+        // The things that are described by their slot: everything that sits in one, as it should.
+        std::unordered_map<uint16_t, const Prop*> seated(const GameState& s, const Contract& c) {
+            std::unordered_map<uint16_t, const Prop*> out;
+            for (const Prop& p : s.props) if (p.flags == PropSlotted && is_panel(p.kind) && p.content == Content::Empty) out[p.id] = &p;
+            std::unordered_map<uint16_t, int> fills;
+            for (size_t i = 0; i < s.slots.size(); i++) {
+                const auto p = out.find(s.slots[i].prop);
+                if (p == out.end()) continue;
+                fills[p->first]++;
+                if (narrow(p->second->kind) != c.slots[i].kind) out.erase(p);
+            }
+            std::erase_if(out, [&](const auto& p) { return fills[p.first] != (is_wide(p.second->kind) ? 2 : 1); });
+            return out;
+        }
+
+        Writer write_building(const GameState& s, const std::unordered_map<uint16_t, const Prop*>& panels) {
+            Writer w;
+            w.u16(uint16_t(s.slots.size()));
+            std::unordered_set<uint16_t> seen;
+            for (const SlotState& slot : s.slots) {
+                w.u16(slot.prop);
+                if (!slot.prop) continue;
+                const auto p = panels.find(slot.prop);
+                const bool again = p == panels.end() || !seen.insert(slot.prop).second;      // or it is among the other things
+                w.u8(uint8_t((slot.joints & SLOT_JOINTS) | (!again && is_wide(p->second->kind) ? SLOT_WIDE : 0) | (again ? SLOT_AGAIN : 0) | (slot.mortared ? SLOT_HOLDS : 0)));
+                if (!again) w.unit(p->second->quality);
+            }
+            return w;
+        }
+
+        bool read_building(Reader& r, const Contract* c, Building* out) {
+            const size_t slots = r.u16();
+            if (slots != (c ? c->slots.size() : 0)) return false;
+            std::unordered_map<uint16_t, size_t> first;                    // panels that wait for their second slot
+            for (size_t i = 0; i < slots && r.ok(); i++) {
+                SlotState slot;
+                slot.prop = r.u16();
+                if (slot.prop) {
+                    const uint8_t what = r.u8();
+                    slot.mortared = what & SLOT_HOLDS;
+                    slot.joints = what & SLOT_JOINTS;
+                    if (!(what & SLOT_AGAIN)) {
+                        Prop p;
+                        p.id = slot.prop;
+                        p.kind = what & SLOT_WIDE ? widened(c->slots[i].kind) : c->slots[i].kind;
+                        p.quality = r.unit();
+                        p.flags = PropSlotted;
+                        const Seat seat = seat_of(*c, int(i));
+                        p.pos = seat.pos;
+                        p.rot = seat.rot;
+                        if (is_wide(p.kind)) first[p.id] = i;
+                        out->panels.push_back(p);
+                    } else if (const auto half = first.find(slot.prop); half != first.end()) {
+                        const Seat seat = seat_of(*c, int(half->second), int(i));
+                        for (Prop& p : out->panels) if (p.id == slot.prop) { p.pos = seat.pos; p.rot = seat.rot; }
+                        first.erase(half);
+                    }
+                }
+                out->slots.push_back(slot);
+            }
+            return r.ok() && first.empty();
+        }
+
+        uint32_t number_of(const std::vector<uint8_t>& data, int32_t contract) {       // FNV-1a
+            uint32_t h = 2166136261u ^ uint32_t(contract);
+            for (uint8_t b : data) h = (h ^ b) * 16777619u;
+            return h ? h : 1;
+        }
     }
 
-    void write_state(std::vector<uint8_t>* out, const GameState& s, uint32_t tick, uint32_t ack) {
+    void write_state(std::vector<uint8_t>* out, const GameState& s, uint32_t tick, uint32_t ack, uint32_t known) {
         Writer w = message(Msg::Snapshot);
         w.u32(tick);
         w.u32(ack);
@@ -100,8 +175,17 @@ namespace rats {
             w.unit(p.sick / tune::SICK_SECONDS);
             w.unit(p.muddy / tune::MUD_SECONDS);
         }
-        w.u16(uint16_t(s.props.size()));
+        w.i32(s.contract.id);
+        w.u8(s.bureau);
+        const auto panels = seated(s, contract_at(s.contract.id));
+        const Writer building = write_building(s, panels);
+        const uint32_t revision = number_of(building.data, s.contract.id);
+        w.u32(revision);
+        w.u8(revision != known);
+        if (revision != known) w.data.insert(w.data.end(), building.data.begin(), building.data.end());
+        w.u16(uint16_t(s.props.size() - panels.size()));
         for (const Prop& p : s.props) {
+            if ((p.flags & PropSlotted) && panels.contains(p.id)) continue;
             w.u16(p.id);
             w.u8(uint8_t(p.kind));
             w.qvec(p.pos);
@@ -144,12 +228,6 @@ namespace rats {
         }
         w.u16(s.mixer.prop);
         write_mixer(w, s.mixer.drum);
-        w.u8(uint8_t(s.slots.size()));
-        for (const SlotState& slot : s.slots) {
-            w.u16(slot.prop);
-            w.u8(slot.mortared);
-            w.u8(slot.joints);
-        }
         w.u16(s.tub.prop);
         for (uint8_t n : {s.tub.cement, s.tub.sand, s.tub.water, s.tub.dollops}) w.u8(n);
         w.unit(s.tub.stirred);
@@ -175,7 +253,6 @@ namespace rats {
         }
         w.u8(uint8_t(s.power.canals.size()));
         for (const Canal& c : s.power.canals) { w.u16(c.panel); w.qvec(c.at); }
-        w.i32(s.contract.id);
         w.f32(s.contract.time);
         w.u8(s.contract.done);
         w.u8(s.contract.stars);
@@ -183,7 +260,6 @@ namespace rats {
         w.unit(s.contract.quality);
         w.u8(s.contract.deaths);
         w.unit(s.contract.home / tune::RETURN_SECONDS);
-        w.u8(s.bureau);
         w.u8(s.desk.user);
         w.u8(uint8_t(s.desk.page));
         w.u8(s.desk.row);
@@ -211,7 +287,7 @@ namespace rats {
         *out = std::move(w.data);
     }
 
-    bool read_state(const uint8_t* data, size_t size, GameState* out, uint32_t* tick, uint32_t* ack) {
+    bool read_state(const uint8_t* data, size_t size, GameState* out, uint32_t* tick, uint32_t* ack, Building* have) {
         Reader r(data, size);
         if (r.u32() != PROTOCOL_MAGIC || r.u8() != uint8_t(Msg::Snapshot)) return false;
         *tick = r.u32();
@@ -240,6 +316,20 @@ namespace rats {
             p.sick = r.unit() * tune::SICK_SECONDS;
             p.muddy = r.unit() * tune::MUD_SECONDS;
         }
+        s.contract.id = r.i32();
+        s.bureau = r.u8() != 0;
+        const uint32_t revision = r.u32();
+        const bool comes = r.u8() != 0;
+        if (!r.ok() || !contract_exists(s.contract.id)) return false;
+        Building fresh;
+        if (comes) {
+            if (!read_building(r, s.bureau ? nullptr : &contract_at(s.contract.id), &fresh)) return false;
+            fresh.revision = revision;
+        } else if (!have || have->revision != revision) {
+            return false;                                 // not ours: the host will notice and send it
+        }
+        const Building& building = comes ? fresh : *have;
+        s.slots = building.slots;
         const int props = r.u16();
         for (int i = 0; i < props && r.ok(); i++) {
             Prop p;
@@ -254,6 +344,7 @@ namespace rats {
             p.flags = r.u8();
             s.props.push_back(p);
         }
+        s.props.insert(s.props.end(), building.panels.begin(), building.panels.end());
         for (Mold& m : s.molds) {
             m.prop = r.u16();
             const uint8_t type = r.u8();
@@ -296,14 +387,6 @@ namespace rats {
         }
         s.mixer.prop = r.u16();
         read_mixer(r, &s.mixer.drum);
-        const int slots = r.u8();
-        for (int i = 0; i < slots && r.ok(); i++) {
-            SlotState slot;
-            slot.prop = r.u16();
-            slot.mortared = r.u8() != 0;
-            slot.joints = r.u8();
-            s.slots.push_back(slot);
-        }
         s.tub.prop = r.u16();
         for (uint8_t* n : {&s.tub.cement, &s.tub.sand, &s.tub.water, &s.tub.dollops}) *n = r.u8();
         s.tub.stirred = r.unit();
@@ -352,7 +435,6 @@ namespace rats {
             c.at = r.qvec();
             s.power.canals.push_back(c);
         }
-        s.contract.id = r.i32();
         s.contract.time = r.f32();
         s.contract.done = r.u8() != 0;
         s.contract.stars = r.u8();
@@ -360,7 +442,6 @@ namespace rats {
         s.contract.quality = r.unit();
         s.contract.deaths = r.u8();
         s.contract.home = r.unit() * tune::RETURN_SECONDS;
-        s.bureau = r.u8() != 0;
         s.desk.user = r.u8();
         s.desk.page = DeskPage(std::min<uint8_t>(r.u8(), uint8_t(DeskPage::Count) - 1));
         s.desk.row = r.u8();
@@ -375,7 +456,7 @@ namespace rats {
         s.ledger.bulbles = r.i32();
         for (uint8_t& n : s.loadout.machine) n = std::min<uint8_t>(r.u8(), tune::VEHICLES);
         for (uint8_t* n : {&s.loadout.molds, &s.loadout.wide, &s.loadout.buckets, &s.loadout.trowels}) *n = std::min<uint8_t>(r.u8(), 9);
-        if (!r.ok() || !contract_exists(s.contract.id) || !contract_exists(s.desk.contract)) return false;
+        if (!r.ok() || !contract_exists(s.desk.contract)) return false;
         if (s.slots.size() != (s.bureau ? 0 : contract_at(s.contract.id).slots.size())) return false;
 
         s.event_seq = r.u32();
@@ -388,6 +469,7 @@ namespace rats {
             s.events[e.seq % EVENT_HISTORY] = e;
         }
         if (!r.ok()) return false;
+        if (comes && have) *have = std::move(fresh);
         *out = std::move(s);
         return true;
     }
@@ -447,11 +529,13 @@ namespace rats {
                 in.pitch = r.f32();
                 in.buttons = r.u8();
                 for (uint8_t& c : in.presses) c = r.u8();
+                const uint32_t building = r.u32();
                 if (!r.ok() || seq <= peer->last_input) continue;
                 // presses count up: whoever rejoins carries on counting, those were not pressed just now
                 if (peer->last_input == 0)
                     std::copy(std::begin(in.presses), std::end(in.presses), h->sim->players[peer->player].seen);
                 peer->last_input = seq;
+                peer->building = building;
                 sim_set_input(h->sim, peer->player, in);
             } else if (type == Msg::Bye) {
                 sim_remove_player(h->sim, peer->player);
@@ -469,7 +553,7 @@ namespace rats {
         h->tick++;
         std::vector<uint8_t> packet;
         for (const Peer& p : h->peers) {
-            write_state(&packet, h->sim->state, h->tick, p.last_input);
+            write_state(&packet, h->sim->state, h->tick, p.last_input, p.building);
             if (packet.size() <= size_t(tune::NET_DATAGRAM)) {
                 net::udp_send(&h->socket, p.address, packet.data(), packet.size());
                 continue;
@@ -506,7 +590,7 @@ namespace rats {
         bool take_snapshot(Client* c, const uint8_t* data, size_t size) {
             GameState s;
             uint32_t tick = 0, ack = 0;
-            if (!read_state(data, size, &s, &tick, &ack) || tick <= c->tick) return false;
+            if (!read_state(data, size, &s, &tick, &ack, &c->building) || tick <= c->tick) return false;
             c->state = std::move(s);
             c->tick = tick;
             c->ack = ack;
@@ -619,6 +703,7 @@ namespace rats {
         w.f32(in.pitch);
         w.u8(in.buttons);
         for (uint8_t p : in.presses) w.u8(p);
+        w.u32(c->building.revision);
         send(&c->socket, c->server, w);
     }
 
@@ -703,13 +788,14 @@ namespace rats {
             const bool slotted = prop.flags & PropSlotted;
             auto it = p->proxies.find(prop.id);
             if (it != p->proxies.end() && it->second.slotted == slotted) {
-                physics::body_set_transform(&p->world, it->second.body, prop.pos, prop.rot);
+                if (!slotted || it->second.pos != prop.pos) physics::body_set_transform(&p->world, it->second.body, prop.pos, prop.rot);
+                it->second.pos = prop.pos;
                 keep.insert(*it);
                 p->proxies.erase(it);
                 continue;
             }
             // the same shapes as on the host, or the prediction would disagree at every edge
-            keep[prop.id] = {make_prop_body(&p->world, prop, physics::Kinematic), slotted};
+            keep[prop.id] = {make_prop_body(&p->world, prop, physics::Kinematic), slotted, prop.pos};
         }
         for (const auto& [id, proxy] : p->proxies) physics::body_destroy(&p->world, proxy.body);
         p->proxies = std::move(keep);

@@ -706,10 +706,12 @@ namespace rats {
             int placed = 0;
             bool complete = !c.slots.empty();
             float quality = 0.0f;
-            for (const SlotState& slot : sim->state.slots) {
-                const Prop* panel = find_prop(sim->state, slot.prop);
-                if (panel) { quality += panel->quality; placed++; }
-                complete = complete && panel && slot.mortared;
+            for (const SlotState& slot : sim->state.slots) complete = complete && slot.prop && slot.mortared;
+            for (const Prop& p : sim->state.props) {
+                if (!(p.flags & PropSlotted)) continue;
+                const int fills = is_wide(p.kind) ? 2 : 1;
+                quality += p.quality * float(fills);
+                placed += fills;
             }
             complete = complete && lamps_lit(sim->state) == int(c.lamps.size());        // ELE-06
             st.quality = placed ? quality / float(placed) : 0.0f;
@@ -1054,14 +1056,11 @@ namespace rats {
             if (sim->state.players[i].held == id) sim->state.players[i].held = 0;
         if (const int crane = crane_holding(sim, id); crane >= 0) sim->state.vehicles[crane].hoist.attached = 0;
         prop->flags = PropSlotted;
-        prop->pos = c.slots[size_t(slot)].pos;
-        prop->rot = yaw_quat(c.slots[size_t(slot)].yaw);
-        if (is_wide(prop->kind)) {
-            const glm::vec3 to = c.slots[size_t(second)].pos - prop->pos;
-            prop->pos += to * 0.5f;
-            if (std::fabs(glm::dot(glm::normalize(to), axis)) < 0.5f) prop->rot = yaw_quat(c.slots[size_t(slot)].yaw + glm::half_pi<float>());
-            sim->state.slots[size_t(second)] = {id, false};
-        }
+        if (!is_wide(prop->kind)) second = -1;
+        const Seat seat = seat_of(c, slot, second);
+        prop->pos = seat.pos;
+        prop->rot = seat.rot;
+        if (second >= 0) sim->state.slots[size_t(second)] = {id, false};
         rebuild_body(sim, *prop);
         sim->state.slots[size_t(slot)] = {id, false};
         emit(sim, Sound::Clunk, prop->pos);

@@ -281,6 +281,9 @@ namespace rats {
     int next_slot(const Contract& c, int index, glm::vec3 along);   // the same kind of slot one step further, or -1
     std::vector<int> carriers(const Contract& c, int index);   // the slots this one physically rests on
     bool slot_stands(const Contract& c, const std::vector<SlotState>& slots, int index);   // enough of them left?
+    // Where a panel is that fills this slot, or this one and a second (wide parts).
+    struct Seat { glm::vec3 pos; glm::quat rot; };
+    Seat seat_of(const Contract& c, int slot, int second = -1);
     // Index of the open, empty slot this panel is close enough to snap into, or -1.
     int snap_slot(const GameState& s, const Prop& panel);
     // ASM-10: both slots of a wide panel; the second is -1 for an ordinary one. {-1, -1}: nothing in reach.

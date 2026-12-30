@@ -415,7 +415,7 @@ The usual keys; UI-05 lets players choose others.
 | NET-01 | Listen server: the host simulates all physics and game rules. Clients send input, never state. | MUST | H |
 | NET-02 | UDP, default port `NET_PORT`. Join by IPv4 address or host name, with `:port` if it is not the usual one. No third-party service. | MUST | H |
 | NET-03 | 2-4 players. A fifth is refused with a reason. A version mismatch is refused. | MUST | H |
-| NET-04 | Host sends snapshots at `SNAPSHOT_HZ`: level, rats, bodies, stations, slots, contract, desk. Lost packets are harmless: a snapshot is complete for what it lists. | MUST | H |
+| NET-04 | Host sends snapshots at `SNAPSHOT_HZ`: level, rats, bodies, stations, slots, contract, desk. Lost packets are harmless: a snapshot is complete for what it lists, except for a building the client has already (NET-12). | MUST | H |
 | NET-05 | Clients interpolate remote state. The local rat responds immediately (client-side prediction, smoothed correction). | SHOULD | H |
 | NET-06 | A disconnect drops whatever that rat held; the game carries on. Timeout `NET_TIMEOUT`. | MUST | H |
 | NET-07 | Hole punching, IPv6, internet lobby browser, host migration. | LATER | - |
@@ -423,6 +423,7 @@ The usual keys; UI-05 lets players choose others.
 | NET-09 | A client that hears nothing for `NET_TIMEOUT` keeps knocking for `NET_REJOIN` and gets back in by itself. | SHOULD | H |
 | NET-10 | Snapshots larger than `NET_DATAGRAM` are sent in parts, because VPNs and some routers drop fragmented packets. | MUST | H |
 | NET-11 | The host asks the home router (UPnP) to forward the port while the yard is open, and closes it again. The pause screen shows the addresses to send to friends, copies them, and says what to do when the router will not help. `--no-upnp` turns it off. | SHOULD | H (router dialogue), P (real routers) |
+| NET-12 | **Large buildings.** A panel in its slot is described by the slot. The whole building has a revision (a number made from its contents); clients name the one they have with every input, and the host leaves the building out of the snapshot while it is still the same. Works for `MAX_SLOTS` panels. | MUST | H |
 
 Internet play needs a router that opens the port (NET-11), a port forwarded by hand, or a virtual LAN. Behind a provider
 that shares one IPv4 address among customers (carrier NAT, DS-Lite) only the virtual LAN works.
@@ -545,6 +546,7 @@ Invariants (do not break):
 | MAX_OWNED | 999 | of each machine |
 | VEHICLE_LOST_SECONDS | 5 | s |
 | NET_PORT | 27015 | UDP |
+| MAX_SLOTS | 1200 | panels of a building |
 | SNAPSHOT_HZ | 30 | Hz |
 | NET_TIMEOUT / NET_REJOIN | 5 / 20 | s |
 | NET_DATAGRAM | 1200 | bytes |

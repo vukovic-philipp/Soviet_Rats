@@ -271,6 +271,16 @@ namespace rats {
         return true;
     }
 
+    Seat seat_of(const Contract& c, int slot, int second) {
+        const Slot& at = c.slots[size_t(slot)];
+        Seat out{at.pos, yaw_quat(at.yaw)};
+        if (second < 0) return out;
+        const glm::vec3 to = c.slots[size_t(second)].pos - at.pos;
+        out.pos += to * 0.5f;
+        if (std::fabs(glm::dot(glm::normalize(to), out.rot * glm::vec3(1, 0, 0))) < 0.5f) out.rot = yaw_quat(at.yaw + glm::half_pi<float>());
+        return out;
+    }
+
     int next_slot(const Contract& c, int index, glm::vec3 along) {
         const Slot& from = c.slots[size_t(index)];
         for (int i = 0; i < int(c.slots.size()); i++) {

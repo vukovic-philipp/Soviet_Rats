@@ -1,6 +1,7 @@
 // Loads the models and sounds and turns a GameState into renderables.
 #include <algorithm>
 #include <cmath>
+#include <unordered_set>
 
 #include <glm/gtc/constants.hpp>
 
@@ -790,6 +791,31 @@ namespace rats::client {
             for (const Vehicle& v : s.vehicles) if (v.model && is_crane(v.kind) && v.driver != NOBODY && v.working) spot(v.hoist.hook);
         }
 
+        // Where two walls of a plan meet. Worked out once for each building: there can be hundreds of walls.
+        struct Corner { size_t a, b; glm::vec3 at; };
+        const std::vector<Corner>& corners_of(int contract) {
+            static int known = -1;
+            static std::vector<Corner> corners;
+            if (known == contract) return corners;
+            known = contract;
+            corners.clear();
+            const Contract& c = contract_at(contract);
+            const auto wall = [](const Slot& slot) { return !is_slab(slot.kind) && slot.kind != Kind::PanelStairs; };
+            for (size_t a = 0; a < c.slots.size(); a++) {
+                for (size_t b = a + 1; b < c.slots.size(); b++) {
+                    const Slot &u = c.slots[a], &v = c.slots[b];
+                    if (!wall(u) || !wall(v) || u.storey != v.storey || std::fabs(u.yaw - v.yaw) < 0.1f) continue;
+                    const Slot& along_x = u.yaw == 0.0f ? u : v;
+                    const Slot& along_z = u.yaw == 0.0f ? v : u;
+                    const glm::vec3 corner(along_z.pos.x, along_x.pos.y, along_x.pos.z);
+                    const float half = (tune::PANEL_W + tune::PANEL_T) / 2;
+                    if (std::fabs(corner.x - along_x.pos.x) > half + 0.05f || std::fabs(corner.z - along_z.pos.z) > half + 0.05f) continue;
+                    corners.push_back({a, b, corner});
+                }
+            }
+            return corners;
+        }
+
         void draw_slots(Painter& p, const GameState& s, int local) {
             const Contract& c = contract_of(s);
             if (s.slots.size() != c.slots.size()) return;
@@ -810,23 +836,15 @@ namespace rats::client {
                             : open ? glm::vec4(0.6f, 1.1f, 1.8f, 0.26f) : glm::vec4(0.6f, 1.1f, 1.8f, 0.08f);
             }
             // mortar fills the corner between two finished walls
-            for (size_t a = 0; a < c.slots.size(); a++) {
-                for (size_t b = a + 1; b < c.slots.size(); b++) {
-                    const Slot &u = c.slots[a], &v = c.slots[b];
-                    if (is_slab(u.kind) || is_slab(v.kind) || u.kind == Kind::PanelStairs || v.kind == Kind::PanelStairs || u.storey != v.storey) continue;
-                    if (std::fabs(u.yaw - v.yaw) < 0.1f || !s.slots[a].mortared || !s.slots[b].mortared) continue;
-                    const Slot& along_x = u.yaw == 0.0f ? u : v;
-                    const Slot& along_z = u.yaw == 0.0f ? v : u;
-                    const glm::vec3 corner(along_z.pos.x, along_x.pos.y, along_x.pos.z);
-                    const float half = (tune::PANEL_W + tune::PANEL_T) / 2;
-                    if (std::fabs(corner.x - along_x.pos.x) > half + 0.05f || std::fabs(corner.z - along_z.pos.z) > half + 0.05f) continue;
-                    const auto fills = [&](uint16_t id) {               // a wide wall has no gap there
-                        const Prop* wall = find_prop(s, id);
-                        return wall && is_wide(wall->kind) && glm::distance(wall->pos, corner) < 0.2f;
-                    };
-                    if (fills(s.slots[a].prop) || fills(s.slots[b].prop)) continue;
-                    p.draw("mortar_post", corner);
-                }
+            std::vector<const Prop*> wide;
+            for (const Prop& prop : s.props) if ((prop.flags & PropSlotted) && is_wide(prop.kind)) wide.push_back(&prop);
+            for (const Corner& k : corners_of(s.contract.id)) {
+                if (!s.slots[k.a].mortared || !s.slots[k.b].mortared) continue;
+                const auto fills = [&](uint16_t id) {                   // a wide wall has no gap there
+                    return std::any_of(wide.begin(), wide.end(), [&](const Prop* w) { return w->id == id && glm::distance(w->pos, k.at) < 0.2f; });
+                };
+                if (fills(s.slots[k.a].prop) || fills(s.slots[k.b].prop)) continue;
+                p.draw("mortar_post", k.at);
             }
         }
 
@@ -996,15 +1014,14 @@ namespace rats::client {
 
         void draw_props(Painter& p, const GameState& s, int local) {
             const Player& me = s.players[local];
+            std::unordered_set<uint16_t> holds;                             // mortared panels
+            for (const SlotState& slot : s.slots) if (slot.mortared) holds.insert(slot.prop);
             const uint16_t target = me.held || me.dead > 0.0f || me.vehicle != NOBODY ? 0 : find_grab_target(s, local);
             for (const Prop& prop : s.props) {
                 renderer::Renderable* r = p.draw(prop_model(prop.kind), prop.pos, prop.rot);
                 if (prop.id == target) r->tint = {1.3f, 1.3f, 1.1f, 1.0f};
                 if (prop.flags & PropSlotted) {
-                    bool mortared = false;
-                    for (const SlotState& slot : s.slots)
-                        if (slot.prop == prop.id) mortared = slot.mortared;
-                    if (!mortared) r->tint = {1.12f, 1.02f, 0.82f, 1.0f};   // still loose
+                    if (!holds.contains(prop.id)) r->tint = {1.12f, 1.02f, 0.82f, 1.0f};   // still loose
                 } else if (is_panel(prop.kind)) {
                     const float q = 0.82f + prop.quality * 0.18f;           // sloppy panels look grubby
                     r->tint *= glm::vec4(q, q, q * 0.97f, 1.0f);

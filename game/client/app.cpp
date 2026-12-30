@@ -578,6 +578,7 @@ namespace rats::client {
                 if (a.players[i].active && b.players[i].active && glm::distance(a.players[i].pos, b.players[i].pos) < 2.0f)
                     out.players[i].pos = glm::mix(a.players[i].pos, b.players[i].pos, t);
             for (Prop& p : out.props) {
+                if (p.flags & PropSlotted) continue;             // stands still, and there may be a thousand
                 const Prop* old = prop_in(a, p.id);
                 if (!old || glm::distance(old->pos, p.pos) > 2.0f) continue;
                 p.pos = glm::mix(old->pos, p.pos, t);

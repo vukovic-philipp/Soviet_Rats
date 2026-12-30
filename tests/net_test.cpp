@@ -179,6 +179,10 @@ namespace {
         sim_create(&sim, 3);
         sim_add_player(&sim, "a");
         sim.state.vehicles[1].beacon = true;
+        const Contract& plan = contracts()[3];
+        const uint16_t loose = sim_spawn_prop(&sim, plan.slots[2].kind, plan.slots[2].pos);
+        find_prop(sim.state, loose)->quality = 0.6f;
+        CHECK(sim_place_panel(&sim, loose, 2));
         sim.state.slots[2].joints = 5;
         sim.state.players[0].muddy = 2.5f;
         for (int i = 0; i < 30; i++) sim_step(&sim);
@@ -213,6 +217,59 @@ namespace {
         CHECK(!read_state(noise.data(), noise.size(), &back, &tick, &ack));
         CHECK(packet.size() < 8000);
         sim_destroy(&sim);
+    }
+
+    void test_buildings_travel_once() {   // NET-12
+        Game g;
+        CHECK(sim_load(&g.sim, 13));                                        // the depot: two walls in a row for a wide one
+        const Contract& plan = contracts()[13];
+        const auto put = [&](Kind kind, int slot) {
+            const uint16_t id = sim_spawn_prop(&g.sim, kind, plan.slots[size_t(slot)].pos);
+            find_prop(g.sim.state, id)->quality = 0.5f;
+            CHECK(sim_place_panel(&g.sim, id, slot));
+            return id;
+        };
+        const uint16_t wide = put(Kind::PanelWall2, 0);
+        put(Kind::PanelDoor, 2);
+        CHECK(g.join(0));
+        g.run(20);
+        const Client& c = g.clients[0];
+        const auto same = [&] {
+            const GameState &a = g.sim.state, &b = c.state;
+            bool ok = a.props.size() == b.props.size() && a.slots.size() == b.slots.size();
+            for (size_t i = 0; ok && i < a.slots.size(); i++) ok = a.slots[i].prop == b.slots[i].prop && a.slots[i].mortared == b.slots[i].mortared && a.slots[i].joints == b.slots[i].joints;
+            for (const Prop& p : a.props) {
+                const Prop* q = find_prop(b, p.id);
+                ok = ok && q && q->kind == p.kind && q->flags == p.flags && glm::distance(q->pos, p.pos) < 0.05f && std::fabs(glm::dot(q->rot, p.rot)) > 0.999f && std::fabs(q->quality - p.quality) < 0.01f;
+            }
+            return ok;
+        };
+        CHECK(same() && c.state.slots[0].prop == wide && c.state.slots[1].prop == wide);
+        // it is left out as long as nothing changes, and there again at once when something does
+        std::vector<uint8_t> with, without;
+        write_state(&with, g.sim.state, 1, 1);
+        write_state(&without, g.sim.state, 1, 1, c.building.revision);
+        CHECK(c.building.revision && without.size() < with.size());
+        CHECK(g.host.peers[0].building == c.building.revision);
+        GameState back;
+        uint32_t tick = 0, ack = 0;
+        CHECK(!read_state(without.data(), without.size(), &back, &tick, &ack));       // without the building it is useless
+        Building other = c.building;
+        other.revision++;
+        CHECK(!read_state(without.data(), without.size(), &back, &tick, &ack, &other));
+        g.sim.state.slots[2].joints = 3;
+        put(Kind::PanelDoor, 3);
+        g.run(6);
+        CHECK(same() && c.state.slots[2].joints == 3);
+        sim_remove_prop(&g.sim, wide);
+        g.run(6);
+        CHECK(same() && !c.state.slots[0].prop && !c.state.slots[1].prop);
+        for (size_t i = 0; i < with.size(); i++) {                          // damaged ones are refused or harmless
+            std::vector<uint8_t> bad = with;
+            bad[i] ^= 0x55;
+            Building have;
+            read_state(bad.data(), bad.size(), &back, &tick, &ack, &have);
+        }
     }
 
     void test_prediction_follows_the_host() {   // NET-05
@@ -484,6 +541,7 @@ int main() {
     test_join_play_leave();
     test_guests_follow_to_the_site();
     test_wire_rejects_damage();
+    test_buildings_travel_once();
     test_prediction_follows_the_host();
     test_addresses();
     test_big_snapshots_arrive_in_parts();

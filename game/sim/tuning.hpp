@@ -122,6 +122,7 @@ namespace rats::tune {
     constexpr int   BUCKETS = 4, TROWELS = 2;         // on the rack, at most
     constexpr int   WIDE_MOLDS = 1;                   // per site, at most
     constexpr int   MOLDS = 4;                        // at most; a contract says how many it gets
+    constexpr int   MAX_SLOTS = 1200;                 // of one building
     constexpr int   MAX_CONTRACTS = 32;               // written by hand
     // CON-09, CON-10: generated contracts
     constexpr int   OFFERS = 4;                       // on the board, per category
